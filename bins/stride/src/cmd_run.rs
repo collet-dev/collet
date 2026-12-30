@@ -84,14 +84,19 @@ pub fn run_prompt(
         git: git.clone(),
         context: context.clone(),
         style: PromptStyleOpts {
-            layout: if cfg.compact {
+            layout: if cfg.style.compact {
                 PromptLayout::Compact
             } else {
                 PromptLayout::TwoLine
             },
-            stamp_label: cfg.stamp_label.clone(),
+            style: cfg.style.style.unwrap_or(env_snap.host.prompt_style),
+            stamp_label: cfg
+                .style
+                .stamp_label
+                .clone()
+                .or_else(|| env_snap.host.prompt_stamp.clone()),
             min_duration_ms: 2_000,
-            clock_hhmm: cfg.clock_hhmm.clone(),
+            clock_hhmm: cfg.style.clock_hhmm.clone(),
         },
     };
     let budget = PromptBudgetCols::clamped(cfg.cols_override.unwrap_or(env_snap.host.cols));

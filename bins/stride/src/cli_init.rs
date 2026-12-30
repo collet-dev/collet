@@ -83,13 +83,27 @@ __stride_prompt_hook() {
     fi
   fi
 
+  local -a extra_args=()
+  if [[ -n "${STRIDE_STAMP:-}" ]]; then
+    extra_args+=(--stamp "$STRIDE_STAMP")
+  fi
+  if [[ "${STRIDE_CLOCK:-0}" == "1" ]]; then
+    local __stride_clock=""
+    printf -v __stride_clock '%(%H:%M)T' -1
+    extra_args+=(--clock "$__stride_clock")
+  fi
+  if [[ -n "${STRIDE_STYLE:-}" ]]; then
+    extra_args+=(--style "$STRIDE_STYLE")
+  fi
+
   PS1="$("$__STRIDE_BIN" hook \
     --status "$last_status" \
     --duration-ms "$dur_ms" \
     --jobs "$job_count" \
     --cols "${COLUMNS:-80}" \
     --session "$$" \
-    --cmd "$cmd_to_record" 2>/dev/null)" || PS1='\$ '
+    --cmd "$cmd_to_record" \
+    "${extra_args[@]}" 2>/dev/null)" || PS1='\$ '
 }
 
 __stride_ctrl_r() {

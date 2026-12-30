@@ -2,8 +2,16 @@
 
 use std::path::PathBuf;
 
-use collet_index::HistoryScopeWire;
+use collet_index::{HistoryScopeWire, PromptStyle};
 use collet_term::PaletteId;
+
+#[derive(Debug, Clone, Default)]
+pub struct PromptStyleArgs {
+    pub compact: bool,
+    pub style: Option<PromptStyle>,
+    pub stamp_label: Option<String>,
+    pub clock_hhmm: Option<String>,
+}
 
 #[derive(Debug, Clone)]
 pub struct PromptArgs {
@@ -13,9 +21,7 @@ pub struct PromptArgs {
     pub cwd_override: Option<PathBuf>,
     pub cols_override: Option<u16>,
     pub vi_normal: bool,
-    pub compact: bool,
-    pub stamp_label: Option<String>,
-    pub clock_hhmm: Option<String>,
+    pub style: PromptStyleArgs,
     pub palette: Option<PaletteId>,
     pub stat_budget_us: u64,
     pub json: bool,
@@ -30,9 +36,7 @@ impl Default for PromptArgs {
             cwd_override: None,
             cols_override: None,
             vi_normal: false,
-            compact: false,
-            stamp_label: None,
-            clock_hhmm: None,
+            style: PromptStyleArgs::default(),
             palette: None,
             stat_budget_us: 800,
             json: false,
@@ -139,7 +143,15 @@ fn parse_one_prompt_flag(
     match flag {
         "--json" => cfg.json = true,
         "--vi-normal" => cfg.vi_normal = true,
-        "--compact" => cfg.compact = true,
+        "--compact" => cfg.style.compact = true,
+        "--style" => {
+            i = i.saturating_add(1);
+            let name = next_val(args, i, flag)?;
+            cfg.style.style = Some(
+                PromptStyle::from_name(name)
+                    .ok_or_else(|| format!("unknown prompt style: {name}"))?,
+            );
+        }
         "--status" => {
             i = i.saturating_add(1);
             cfg.status = next_val(args, i, flag)?
@@ -172,11 +184,11 @@ fn parse_one_prompt_flag(
         }
         "--stamp" => {
             i = i.saturating_add(1);
-            cfg.stamp_label = Some(next_val(args, i, flag)?.to_string());
+            cfg.style.stamp_label = Some(next_val(args, i, flag)?.to_string());
         }
         "--clock" => {
             i = i.saturating_add(1);
-            cfg.clock_hhmm = Some(next_val(args, i, flag)?.to_string());
+            cfg.style.clock_hhmm = Some(next_val(args, i, flag)?.to_string());
         }
         "--palette" => {
             i = i.saturating_add(1);

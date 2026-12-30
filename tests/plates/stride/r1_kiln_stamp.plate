@@ -1,0 +1,8 @@
+# plate: stride/r1_kiln_stamp · size: 114x3 · palette: strop-copper
+| TAREK  ~/workspace/collet/crates/collet-proc  main *+⇡1   rust-1.98  grove:alder-dev                 1.4s · 18:42|
+|▸ cargo test -p collet-proc -- --nocapture                                                                        |
+|                                                                                                                  |
+
+00: 1:-/focus 5:on_focus/focus+b 1:-/focus 1:-/ground 12:muted/ground 6:ink/ground+b 19:secondary/ground 2:-/ground 4:warn/ground 1:-/ground 4:focus/ground 2:-/ground 1:-/raised 9:ok/raised 1:-/raised 1:-/ground 15:info/ground 17:-/ground 4:muted/ground 1:-/ground 1:border/ground 1:-/ground 5:faint/ground+d
+01: 1:focus/ground+b 1:-/ground 5:ink/ground 1:-/ground 4:ink/ground 1:-/ground 2:ink/ground 1:-/ground 11:ink/ground 1:-/ground 2:ink/ground 1:-/ground 11:ink/ground 72:-/ground
+02: 114:-/ground

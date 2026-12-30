@@ -15,8 +15,8 @@ use collet_diff::{
 use collet_index::{
     Completeness, F_MAX_Q16, GIT_STATUS_MODIFIED, GitPromptWire, HALF_LIFE_MS, IncompleteReason,
     KeymapMode, LineEditor, PersistDecision, PromptBudgetCols, PromptContextWire, PromptInputs,
-    PromptLayout, PromptStyleOpts, UndoCapacity, check_completeness, decay_frecency, decay_q16,
-    decide_persist, fit_prompt, score_single, step_frecency,
+    PromptLayout, PromptStyle, PromptStyleOpts, UndoCapacity, check_completeness, decay_frecency,
+    decay_q16, decide_persist, fit_prompt, score_single, step_frecency,
 };
 use collet_proc::{
     AttrProc, CgroupPath, ContainerRuntime, CoreCount, CoreTicks, GroupKey, GroveHint,
@@ -1382,6 +1382,7 @@ proptest! {
             },
             style: PromptStyleOpts {
                 layout: PromptLayout::TwoLine,
+                style: PromptStyle::KilnStamp,
                 stamp_label: None,
                 min_duration_ms: 2_000,
                 clock_hhmm: Some("12:00".to_string()),

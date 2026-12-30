@@ -23,6 +23,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use collet_index::PromptStyle;
 use collet_schema::{EXIT_ERROR, EXIT_OK, EXIT_USAGE};
 use rustix::time::{ClockId, clock_gettime};
 
@@ -67,7 +68,7 @@ pub struct TermSnapshot {
     pub theme_dir: PathBuf,
 }
 
-/// Host & badge context captured at startup.
+/// Host & badge context captured at startup (`8` fields <= 12).
 #[derive(Debug, Clone)]
 pub struct HostCtx {
     pub cols: u16,
@@ -76,6 +77,8 @@ pub struct HostCtx {
     pub container_runtime: Option<String>,
     pub ssh_host: Option<String>,
     pub cross_fs: bool,
+    pub prompt_stamp: Option<String>,
+    pub prompt_style: PromptStyle,
 }
 
 /// Tier 2 completion environment captured once in `#[tauten::startup]`.
@@ -155,6 +158,11 @@ fn capture_startup_env() -> StartupEnv {
         .filter(|s| !s.is_empty())
         .and_then(|_| read_short_hostname());
     let cross_fs = env::var("STRIDE_CROSS_FS").ok().as_deref() == Some("1");
+    let prompt_stamp = env::var("STRIDE_STAMP").ok().filter(|s| !s.is_empty());
+    let prompt_style = env::var("STRIDE_STYLE")
+        .ok()
+        .and_then(|s| PromptStyle::from_name(&s))
+        .unwrap_or(PromptStyle::KilnStamp);
     let complete = capture_complete_env(&home_dir);
 
     StartupEnv {
@@ -173,6 +181,8 @@ fn capture_startup_env() -> StartupEnv {
             container_runtime,
             ssh_host,
             cross_fs,
+            prompt_stamp,
+            prompt_style,
         },
         complete,
     }

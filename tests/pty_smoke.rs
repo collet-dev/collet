@@ -1802,3 +1802,82 @@ fn stride_libstride_issue_31_no_dangling_gaugeog_pty() {
     assert!(status.success(), "bash exited non-zero: {trace_str:?}");
     assert!(trace_str.contains("ISSUE_31_CLEAN"));
 }
+
+#[test]
+fn stride_init_bash_stamp_zero_fork_clock_and_hairline_style() {
+    let bin = stride_bin_path();
+    let td = TempDir::new().expect("tempdir");
+    let db = td.path().join("stride-v1.sqlite");
+    let idx = td.path().join("stride-index.bin");
+
+    // 1. Inspect generated script for zero-fork Bash clock & env hooks.
+    let init_out = std::process::Command::new(&bin)
+        .args(["init", "bash"])
+        .output()
+        .expect("stride init bash");
+    assert!(init_out.status.success());
+    let script = String::from_utf8(init_out.stdout).expect("utf8");
+    assert!(script.contains("STRIDE_STAMP"));
+    assert!(script.contains("printf -v __stride_clock '%(%H:%M)T' -1"));
+    assert!(script.contains("STRIDE_STYLE"));
+
+    // 2. Run __stride_prompt_hook in real Bash with STRIDE_STAMP=TAREK & STRIDE_CLOCK=1 (R1).
+    let r1 = std::process::Command::new("/bin/bash")
+        .args([
+            "--noprofile",
+            "--norc",
+            "-c",
+            r#"eval "$("$1" init bash)"; COLUMNS=114 __stride_prompt_hook; printf '%s' "$PS1""#,
+            "bash",
+            bin.to_str().expect("utf8 bin"),
+        ])
+        .env("HOME", td.path())
+        .env("STRIDE_DB", &db)
+        .env("STRIDE_INDEX", &idx)
+        .env("STRIDE_DISABLE_BUILTIN", "1")
+        .env("STRIDE_STAMP", "TAREK")
+        .env("STRIDE_CLOCK", "1")
+        .env("TERM", "xterm-256color")
+        .env("COLORTERM", "truecolor")
+        .env_remove("NO_COLOR")
+        .output()
+        .expect("run bash r1 hook");
+    assert!(r1.status.success());
+    let r1_ps1 = String::from_utf8(r1.stdout).expect("utf8");
+    assert_readline_escapes_framed(&r1_ps1);
+    let r1_vis = collet_term::strip_readline_ignored(&r1_ps1).expect("valid framing");
+    assert!(r1_vis.contains(" TAREK "), "missing kiln stamp: {r1_vis:?}");
+    assert!(r1_vis.contains(':'), "missing HH:MM clock: {r1_vis:?}");
+
+    // 3. Run __stride_prompt_hook in real Bash with STRIDE_STYLE=hairline (R2).
+    let r2 = std::process::Command::new("/bin/bash")
+        .args([
+            "--noprofile",
+            "--norc",
+            "-c",
+            r#"eval "$("$1" init bash)"; COLUMNS=114 __stride_prompt_hook; printf '%s' "$PS1""#,
+            "bash",
+            bin.to_str().expect("utf8 bin"),
+        ])
+        .env("HOME", td.path())
+        .env("STRIDE_DB", &db)
+        .env("STRIDE_INDEX", &idx)
+        .env("STRIDE_DISABLE_BUILTIN", "1")
+        .env("STRIDE_STAMP", "TAREK")
+        .env("STRIDE_CLOCK", "1")
+        .env("STRIDE_STYLE", "hairline")
+        .env("TERM", "xterm-256color")
+        .env("COLORTERM", "truecolor")
+        .env_remove("NO_COLOR")
+        .output()
+        .expect("run bash r2 hook");
+    assert!(r2.status.success());
+    let r2_ps1 = String::from_utf8(r2.stdout).expect("utf8");
+    assert_readline_escapes_framed(&r2_ps1);
+    let r2_vis = collet_term::strip_readline_ignored(&r2_ps1).expect("valid framing");
+    assert!(r2_vis.contains("────"), "missing hairline rule: {r2_vis:?}");
+    assert!(
+        !r2_vis.contains(" TAREK "),
+        "hairline mode must be unstamped: {r2_vis:?}"
+    );
+}

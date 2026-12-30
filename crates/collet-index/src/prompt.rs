@@ -1,17 +1,17 @@
-//! Priority-ordered Wada Press / Collet prompt layout solver with mandatory
-//! Readline `\x01...\x02` framing (RFC-0004 §2.1.3, Law I, Issue #18).
+//! Priority-ordered Sanzo Wada Kiln Stamp (`R1`) and Minimal Hairline (`R2`) prompt
+//! layout solver with mandatory Readline `\x01...\x02` framing (RFC-0004 §2.1.3,
+//! RFC-0006 §3.3, Law I, Issues #18 & #28).
 
-use collet_term::{
-    ColorTier, PromptBuilder, PromptOutput, SemanticTokens, SgrStyle, display_width_sanitized,
-    sanitize,
-};
-use collet_tui::{CutMode, cut};
+use collet_term::{ColorTier, PromptBuilder, PromptOutput, SemanticTokens, SgrStyle};
 
 pub use crate::prompt_path::{
     GIT_STATUS_CONFLICTED, GIT_STATUS_DELETED, GIT_STATUS_MODIFIED, GIT_STATUS_STAGED,
     GIT_STATUS_UNTRACKED, format_duration_ms,
 };
-use crate::prompt_path::{abbreviate_segments, format_git_marks, split_repo_path, tilde_collapse};
+use crate::prompt_spans::{
+    StyledSpan, build_caret_spans, build_hairline_spans, build_left_spans, build_minimal_spans,
+    build_right_spans, spans_width,
+};
 use crate::schema::{GitPromptWire, PromptContextWire};
 use crate::types::PromptBudgetCols;
 
@@ -23,10 +23,34 @@ pub enum PromptLayout {
     Compact,
 }
 
-/// Prompt styling and optional metadata knobs (4 fields).
+/// Visual prompt presentation style (`R1` Wada Kiln Stamp vs `R2` Minimal Hairline).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PromptStyle {
+    /// Default `R1` Wada Kiln Stamp: solid hanko/error stamp + raised gripsack chip.
+    #[default]
+    KilnStamp,
+    /// Optional `R2` Minimal Hairline (`STRIDE_STYLE=hairline`): full-width `─` rule,
+    /// right-embedded `duration · clock`, unstamped metadata row.
+    Hairline,
+}
+
+impl PromptStyle {
+    /// Parse a user-facing prompt style string (`kiln`, `stamp`, `hairline`, `minimal`).
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "kiln" | "kiln-stamp" | "stamp" | "r1" | "default" => Some(Self::KilnStamp),
+            "hairline" | "minimal" | "r2" => Some(Self::Hairline),
+            _ => None,
+        }
+    }
+}
+
+/// Prompt styling and optional metadata knobs (`5` fields <= 12).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PromptStyleOpts {
     pub layout: PromptLayout,
+    pub style: PromptStyle,
     pub stamp_label: Option<String>,
     pub min_duration_ms: u64,
     pub clock_hhmm: Option<String>,
@@ -36,6 +60,7 @@ impl Default for PromptStyleOpts {
     fn default() -> Self {
         Self {
             layout: PromptLayout::TwoLine,
+            style: PromptStyle::KilnStamp,
             stamp_label: None,
             min_duration_ms: 2_000,
             clock_hhmm: None,
@@ -43,7 +68,7 @@ impl Default for PromptStyleOpts {
     }
 }
 
-/// Pure inputs to the prompt layout solver (9 fields <= 12).
+/// Pure inputs to the prompt layout solver (`9` fields <= 12).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PromptInputs {
     pub cwd: String,
@@ -57,31 +82,20 @@ pub struct PromptInputs {
     pub style: PromptStyleOpts,
 }
 
-/// Rendered Readline-safe prompt output split into line 1, line 2, and combined `PS1`.
+/// Rendered Readline-safe prompt output split into optional hairline, line 1, line 2, and `PS1`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenderedPrompt {
+    pub hairline: Option<PromptOutput>,
     pub line1: PromptOutput,
     pub line2: PromptOutput,
     pub rendered: String,
 }
 
-#[derive(Debug, Clone)]
-struct StyledSpan {
-    text: String,
-    style: SgrStyle,
-}
-
-impl StyledSpan {
-    fn new(text: impl Into<String>, style: SgrStyle) -> Self {
-        Self {
-            text: sanitize(&text.into()),
-            style,
-        }
-    }
-
-    fn width(&self) -> usize {
-        display_width_sanitized(&self.text)
-    }
+/// Solved span lines shared between Readline `PS1` serialization and `CellGrid` plate rendering.
+pub(crate) struct SolvedPromptLines {
+    pub hairline: Option<Vec<StyledSpan>>,
+    pub line1: Vec<StyledSpan>,
+    pub line2: Vec<StyledSpan>,
 }
 
 /// Fit and render the prompt within `budget` columns, framing all SGR escapes in `\x01...\x02`.
@@ -97,15 +111,18 @@ pub fn fit_prompt(
     tokens: SemanticTokens,
     tier: ColorTier,
 ) -> RenderedPrompt {
-    let max_cols = usize::from(budget.as_u16());
-    let line2 = render_caret_line(inp, tokens, tier);
-    let effective_l1_budget = match inp.style.layout {
-        PromptLayout::TwoLine => max_cols,
-        PromptLayout::Compact => max_cols.saturating_sub(line2.visible_width.saturating_add(1)),
-    };
-    let line1 = fit_line1(effective_l1_budget.max(12), inp, tokens, tier);
+    let solved = solve_prompt_lines(usize::from(budget.as_u16()), inp, tokens);
+    let hairline = solved
+        .hairline
+        .as_deref()
+        .map(|s| spans_to_prompt_output(s, tier));
+    let line1 = spans_to_prompt_output(&solved.line1, tier);
+    let line2 = spans_to_prompt_output(&solved.line2, tier);
     let rendered = match inp.style.layout {
-        PromptLayout::TwoLine => format!("{}\n{}", line1.raw, line2.raw),
+        PromptLayout::TwoLine => match &hairline {
+            Some(hl) => format!("{}\n{}\n{}", hl.raw, line1.raw, line2.raw),
+            None => format!("{}\n{}", line1.raw, line2.raw),
+        },
         PromptLayout::Compact => {
             if line1.raw.is_empty() {
                 line2.raw.clone()
@@ -115,31 +132,56 @@ pub fn fit_prompt(
         }
     };
     RenderedPrompt {
+        hairline,
         line1,
         line2,
         rendered,
     }
 }
 
-fn render_caret_line(inp: &PromptInputs, tokens: SemanticTokens, tier: ColorTier) -> PromptOutput {
+pub(crate) fn solve_prompt_lines(
+    max_cols: usize,
+    inp: &PromptInputs,
+    tokens: SemanticTokens,
+) -> SolvedPromptLines {
+    let line2 = build_caret_spans(inp, tokens);
+    let l2_w = spans_width(&line2);
+    let effective_l1_budget = match inp.style.layout {
+        PromptLayout::TwoLine => max_cols,
+        PromptLayout::Compact => max_cols.saturating_sub(l2_w.saturating_add(1)),
+    }
+    .max(12);
+
+    let (line1, show_dur, show_clk) = solve_line1_spans(effective_l1_budget, inp, tokens);
+    let hairline =
+        if inp.style.style == PromptStyle::Hairline && inp.style.layout == PromptLayout::TwoLine {
+            Some(build_hairline_spans(
+                max_cols, inp, tokens, show_dur, show_clk,
+            ))
+        } else {
+            None
+        };
+
+    SolvedPromptLines {
+        hairline,
+        line1,
+        line2,
+    }
+}
+
+fn spans_to_prompt_output(spans: &[StyledSpan], tier: ColorTier) -> PromptOutput {
     let mut pb = PromptBuilder::new();
-    let (glyph, color) = if inp.context.vi_normal_mode {
-        ("◂ ", tokens.accents.ok)
-    } else if inp.exit_code != 0 {
-        ("▸ ", tokens.accents.danger)
-    } else {
-        ("▸ ", tokens.accents.focus)
-    };
-    pb.push_styled(glyph, SgrStyle::fg(color).with_bold(), tier);
+    for sp in spans {
+        pb.push_styled(&sp.text, sp.style, tier);
+    }
     pb.finish()
 }
 
-fn fit_line1(
+fn solve_line1_spans(
     budget: usize,
     inp: &PromptInputs,
     tokens: SemanticTokens,
-    tier: ColorTier,
-) -> PromptOutput {
+) -> (Vec<StyledSpan>, bool, bool) {
     let mut show_clock = inp.style.clock_hhmm.is_some();
     let mut show_duration = inp.duration_ms >= inp.style.min_duration_ms;
     let mut abbrev_before = false;
@@ -165,286 +207,49 @@ fn fit_line1(
             show_secondary,
             branch_cap,
         );
-        let right = build_right_spans(inp, tokens, show_duration, show_clock);
-        if let Some(out) = try_assemble_line(&left, &right, budget, tier) {
-            return out;
+        let right = if inp.style.style == PromptStyle::Hairline
+            && inp.style.layout == PromptLayout::TwoLine
+        {
+            Vec::new()
+        } else {
+            build_right_spans(inp, tokens, show_duration, show_clock)
+        };
+        if let Some(assembled) = try_assemble_spans(&left, &right, budget) {
+            return (assembled, show_duration, show_clock);
         }
     }
-    build_minimal_line1(inp, budget, tokens, tier)
+    (build_minimal_spans(inp, budget, tokens), false, false)
 }
 
-fn try_assemble_line(
+fn try_assemble_spans(
     left: &[StyledSpan],
     right: &[StyledSpan],
     budget: usize,
-    tier: ColorTier,
-) -> Option<PromptOutput> {
+) -> Option<Vec<StyledSpan>> {
     let lw = spans_width(left);
     let rw = spans_width(right);
     let gap = if rw == 0 { 0 } else { 2 };
     if lw.saturating_add(rw).saturating_add(gap) > budget {
         return None;
     }
-    let mut pb = PromptBuilder::new();
-    for sp in left {
-        pb.push_styled(&sp.text, sp.style, tier);
-    }
+    let mut out = Vec::with_capacity(left.len().saturating_add(right.len()).saturating_add(1));
+    out.extend_from_slice(left);
     if rw > 0 {
         let pad = budget.saturating_sub(lw).saturating_sub(rw);
         if pad > 0 {
-            pb.push_text(&" ".repeat(pad));
+            out.push(StyledSpan::new(" ".repeat(pad), SgrStyle::PLAIN));
         }
-        for sp in right {
-            pb.push_styled(&sp.text, sp.style, tier);
-        }
+        out.extend_from_slice(right);
     }
-    Some(pb.finish())
-}
-
-fn build_left_spans(
-    inp: &PromptInputs,
-    tokens: SemanticTokens,
-    abbrev_before: bool,
-    abbrev_sub: bool,
-    show_secondary: bool,
-    branch_cap: Option<usize>,
-) -> Vec<StyledSpan> {
-    let mut spans = Vec::new();
-    push_status_badge(&mut spans, inp, tokens);
-    push_path_spans(&mut spans, inp, tokens, abbrev_before, abbrev_sub);
-    if let Some(git) = &inp.git {
-        push_git_spans(&mut spans, git, tokens, branch_cap);
-    }
-    if show_secondary {
-        push_context_chips(&mut spans, inp, tokens);
-    }
-    spans
-}
-
-fn push_status_badge(spans: &mut Vec<StyledSpan>, inp: &PromptInputs, tokens: SemanticTokens) {
-    if inp.exit_code != 0 {
-        let text = match &inp.style.stamp_label {
-            Some(lbl) if !lbl.is_empty() => format!(" {} ", inp.exit_code),
-            _ => format!("✗ {}", inp.exit_code),
-        };
-        let style = match &inp.style.stamp_label {
-            Some(lbl) if !lbl.is_empty() => SgrStyle::fg(tokens.planes.ground)
-                .with_bg(tokens.accents.danger)
-                .with_bold(),
-            _ => SgrStyle::fg(tokens.accents.danger).with_bold(),
-        };
-        spans.push(StyledSpan::new(text, style));
-        spans.push(StyledSpan::new(" ", SgrStyle::PLAIN));
-    } else if let Some(lbl) = &inp.style.stamp_label
-        && !lbl.is_empty()
-    {
-        let style = SgrStyle::fg(tokens.planes.ground)
-            .with_bg(tokens.accents.focus)
-            .with_bold();
-        spans.push(StyledSpan::new(format!(" {lbl} "), style));
-        spans.push(StyledSpan::new(" ", SgrStyle::PLAIN));
-    }
-}
-
-fn push_path_spans(
-    spans: &mut Vec<StyledSpan>,
-    inp: &PromptInputs,
-    tokens: SemanticTokens,
-    abbrev_before: bool,
-    abbrev_sub: bool,
-) {
-    let parts = split_repo_path(
-        &inp.cwd,
-        &inp.home_dir,
-        inp.git.as_ref().map(|g| g.repo_root.as_str()),
-        !inp.cwd_writable,
-    );
-    let before = if abbrev_before {
-        abbreviate_segments(&parts.before_root, false)
-    } else {
-        parts.before_root
-    };
-    let sub = if abbrev_sub {
-        abbreviate_segments(&parts.subpath, true)
-    } else {
-        parts.subpath
-    };
-    if !before.is_empty() {
-        spans.push(StyledSpan::new(before, SgrStyle::fg(tokens.inks.muted)));
-    }
-    if !parts.repo_name.is_empty() {
-        spans.push(StyledSpan::new(
-            parts.repo_name,
-            SgrStyle::fg(tokens.inks.ink).with_bold(),
-        ));
-    }
-    if !sub.is_empty() {
-        spans.push(StyledSpan::new(sub, SgrStyle::fg(tokens.inks.secondary)));
-    }
-    if parts.read_only {
-        spans.push(StyledSpan::new(
-            " [ro]",
-            SgrStyle::fg(tokens.accents.danger),
-        ));
-    }
-}
-
-fn push_git_spans(
-    spans: &mut Vec<StyledSpan>,
-    git: &GitPromptWire,
-    tokens: SemanticTokens,
-    branch_cap: Option<usize>,
-) {
-    let clean_branch = sanitize(&git.head_label);
-    let branch_text = match branch_cap {
-        Some(cap) => cut::fit(CutMode::Middle, cap, &clean_branch),
-        None => clean_branch,
-    };
-    spans.push(StyledSpan::new(" ", SgrStyle::PLAIN));
-    spans.push(StyledSpan::new(
-        branch_text,
-        SgrStyle::fg(tokens.accents.warn),
-    ));
-    if let Some(op) = &git.operation
-        && !op.is_empty()
-    {
-        spans.push(StyledSpan::new(
-            format!("|{}", op.to_ascii_uppercase()),
-            SgrStyle::fg(tokens.accents.danger).with_bold(),
-        ));
-    }
-    if (git.status_bits & GIT_STATUS_CONFLICTED) != 0 {
-        spans.push(StyledSpan::new(
-            "=",
-            SgrStyle::fg(tokens.accents.danger).with_bold(),
-        ));
-    }
-    let marks = format_git_marks(git);
-    if !marks.is_empty() {
-        spans.push(StyledSpan::new(marks, SgrStyle::fg(tokens.accents.focus)));
-    }
-}
-
-fn push_context_chips(spans: &mut Vec<StyledSpan>, inp: &PromptInputs, tokens: SemanticTokens) {
-    if let Some(env_name) = &inp.context.gripsack_env
-        && !env_name.is_empty()
-    {
-        spans.push(StyledSpan::new(" ", SgrStyle::PLAIN));
-        spans.push(StyledSpan::new(
-            format!(" {env_name} "),
-            SgrStyle::fg(tokens.accents.ok).with_bg(tokens.planes.raised),
-        ));
-    }
-    if let Some(grove) = &inp.context.grove_id
-        && !grove.is_empty()
-    {
-        spans.push(StyledSpan::new(" ", SgrStyle::PLAIN));
-        spans.push(StyledSpan::new(
-            format!("grove:{grove}"),
-            SgrStyle::fg(tokens.accents.info),
-        ));
-    } else if let Some(ctr) = &inp.context.container_runtime
-        && !ctr.is_empty()
-    {
-        spans.push(StyledSpan::new(" ", SgrStyle::PLAIN));
-        spans.push(StyledSpan::new(
-            format!("ctr:{ctr}"),
-            SgrStyle::fg(tokens.accents.info),
-        ));
-    }
-    if let Some(ssh) = &inp.context.ssh_host
-        && !ssh.is_empty()
-    {
-        spans.push(StyledSpan::new(" ", SgrStyle::PLAIN));
-        spans.push(StyledSpan::new(
-            format!("ssh:{ssh}"),
-            SgrStyle::fg(tokens.inks.muted),
-        ));
-    }
-    if inp.background_jobs > 0 {
-        spans.push(StyledSpan::new(" ", SgrStyle::PLAIN));
-        spans.push(StyledSpan::new(
-            format!("⚙ {}", inp.background_jobs),
-            SgrStyle::fg(tokens.accents.warn),
-        ));
-    }
-}
-
-fn build_right_spans(
-    inp: &PromptInputs,
-    tokens: SemanticTokens,
-    show_duration: bool,
-    show_clock: bool,
-) -> Vec<StyledSpan> {
-    let mut right = Vec::new();
-    let dur_text = if show_duration {
-        Some(format_duration_ms(inp.duration_ms))
-    } else {
-        None
-    };
-    let clk_text = if show_clock {
-        inp.style.clock_hhmm.as_deref().filter(|s| !s.is_empty())
-    } else {
-        None
-    };
-    if let Some(dur) = &dur_text {
-        right.push(StyledSpan::new(
-            dur.clone(),
-            SgrStyle::fg(tokens.inks.muted),
-        ));
-    }
-    if let Some(clk) = clk_text {
-        if dur_text.is_some() {
-            right.push(StyledSpan::new(" · ", SgrStyle::fg(tokens.inks.faint)));
-        }
-        right.push(StyledSpan::new(clk, SgrStyle::fg(tokens.inks.faint)));
-    }
-    right
-}
-
-fn build_minimal_line1(
-    inp: &PromptInputs,
-    budget: usize,
-    tokens: SemanticTokens,
-    tier: ColorTier,
-) -> PromptOutput {
-    let mut pb = PromptBuilder::new();
-    let mut rem = budget;
-    if inp.exit_code != 0 {
-        let exit_str = format!("✗{}", inp.exit_code);
-        let fitted = cut::fit(CutMode::Back, rem, &exit_str);
-        pb.push_styled(
-            &fitted,
-            SgrStyle::fg(tokens.accents.danger).with_bold(),
-            tier,
-        );
-        rem = budget.saturating_sub(pb.visible_width());
-        if rem > 1 {
-            pb.push_text(" ");
-            rem = rem.saturating_sub(1);
-        }
-    }
-    if rem > 0 {
-        let display_cwd = tilde_collapse(&inp.cwd, &inp.home_dir);
-        let clean = sanitize(&display_cwd);
-        let fitted = cut::fit(CutMode::Front, rem, &clean);
-        pb.push_styled(&fitted, SgrStyle::fg(tokens.inks.ink).with_bold(), tier);
-    }
-    pb.finish()
-}
-
-fn spans_width(spans: &[StyledSpan]) -> usize {
-    spans
-        .iter()
-        .fold(0usize, |acc, s| acc.saturating_add(s.width()))
+    Some(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use collet_term::{PaletteId, strip_readline_ignored};
+    use collet_term::{PaletteId, display_width_sanitized, strip_readline_ignored};
 
-    fn sample_inputs(exit_code: i32) -> PromptInputs {
+    fn sample_inputs(exit_code: i32, style: PromptStyle) -> PromptInputs {
         PromptInputs {
             cwd: "/home/tarek/workspace/collet/crates/collet-index".to_string(),
             home_dir: "/home/tarek".to_string(),
@@ -470,6 +275,7 @@ mod tests {
             },
             style: PromptStyleOpts {
                 layout: PromptLayout::TwoLine,
+                style,
                 stamp_label: Some("TAREK".to_string()),
                 min_duration_ms: 2_000,
                 clock_hhmm: Some("14:32".to_string()),
@@ -479,26 +285,33 @@ mod tests {
 
     #[test]
     fn prompt_fits_every_budget_and_preserves_readline_framing_and_exit_signal() {
-        let tokens = SemanticTokens::for_palette(PaletteId::AlderDark);
-        for cols in [16u16, 24, 40, 60, 80, 120] {
-            let budget = PromptBudgetCols::clamped(cols);
-            for exit_code in [0, 1, 101] {
-                let inp = sample_inputs(exit_code);
-                let out = fit_prompt(budget, &inp, tokens, ColorTier::TrueColor);
-                assert!(
-                    out.line1.visible_width <= usize::from(cols),
-                    "cols={cols} exit={exit_code} got={}",
-                    out.line1.visible_width
-                );
-                let vis1 = strip_readline_ignored(&out.line1.raw).expect("valid framing line1");
-                let vis2 = strip_readline_ignored(&out.line2.raw).expect("valid framing line2");
-                assert_eq!(out.line1.visible_width, display_width_sanitized(&vis1));
-                assert_eq!(out.line2.visible_width, display_width_sanitized(&vis2));
-                if exit_code != 0 {
+        let tokens = SemanticTokens::for_palette(PaletteId::StropCopper);
+        for style in [PromptStyle::KilnStamp, PromptStyle::Hairline] {
+            for cols in [16u16, 24, 40, 48, 60, 80, 120] {
+                let budget = PromptBudgetCols::clamped(cols);
+                for exit_code in [0, 1, 127] {
+                    let inp = sample_inputs(exit_code, style);
+                    let out = fit_prompt(budget, &inp, tokens, ColorTier::TrueColor);
                     assert!(
-                        vis1.contains(&exit_code.to_string()),
-                        "missing exit signal for cols={cols}: {vis1:?}"
+                        out.line1.visible_width <= usize::from(cols),
+                        "style={style:?} cols={cols} exit={exit_code} got={}",
+                        out.line1.visible_width
                     );
+                    if let Some(ref hl) = out.hairline {
+                        assert!(hl.visible_width <= usize::from(cols));
+                        let vis_hl = strip_readline_ignored(&hl.raw).expect("valid framing hl");
+                        assert_eq!(hl.visible_width, display_width_sanitized(&vis_hl));
+                    }
+                    let vis1 = strip_readline_ignored(&out.line1.raw).expect("valid framing line1");
+                    let vis2 = strip_readline_ignored(&out.line2.raw).expect("valid framing line2");
+                    assert_eq!(out.line1.visible_width, display_width_sanitized(&vis1));
+                    assert_eq!(out.line2.visible_width, display_width_sanitized(&vis2));
+                    if exit_code != 0 {
+                        assert!(
+                            vis1.contains(&exit_code.to_string()),
+                            "missing exit signal for cols={cols}: {vis1:?}"
+                        );
+                    }
                 }
             }
         }
@@ -506,8 +319,8 @@ mod tests {
 
     #[test]
     fn vi_normal_mode_flips_caret_glyph() {
-        let tokens = SemanticTokens::for_palette(PaletteId::ColletDark);
-        let mut inp = sample_inputs(0);
+        let tokens = SemanticTokens::for_palette(PaletteId::StropCopper);
+        let mut inp = sample_inputs(0, PromptStyle::KilnStamp);
         let ins = fit_prompt(PromptBudgetCols::DEFAULT, &inp, tokens, ColorTier::NoColor);
         assert!(
             strip_readline_ignored(&ins.line2.raw)

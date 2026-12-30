@@ -1,0 +1,8 @@
+# plate: stride/r1_error_127_narrow_48 · size: 48x3 · palette: strop-copper
+| 127  ~/w/collet/c/collet-proc  main *+⇡1       |
+|▸ cargo clippy --all-targets                    |
+|                                                |
+
+00: 1:-/danger 3:on_focus/danger+b 1:-/danger 1:-/ground 4:muted/ground 6:ink/ground+b 14:secondary/ground 2:-/ground 4:warn/ground 1:-/ground 4:focus/ground 7:-/ground
+01: 1:danger/ground+b 1:-/ground 5:ink/ground 1:-/ground 6:ink/ground 1:-/ground 13:ink/ground 20:-/ground
+02: 48:-/ground

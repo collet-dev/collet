@@ -371,6 +371,8 @@ mod tests {
                 container_runtime: None,
                 ssh_host: None,
                 cross_fs: false,
+                prompt_stamp: None,
+                prompt_style: collet_index::PromptStyle::KilnStamp,
             },
             complete: CompleteEnv {
                 path_env: String::new(),
