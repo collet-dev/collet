@@ -13,4 +13,16 @@ workspace = true
 
 [dependencies]
 collet-diff.workspace = true
+collet-schema.workspace = true
+collet-term.workspace = true
+collet-tty.workspace = true
+collet-tui.workspace = true
+gix-discover.workspace = true
+gix-hash.workspace = true
+gix-index.workspace = true
+gix-object.workspace = true
+gix-odb.workspace = true
+gix-ref.workspace = true
+memchr.workspace = true
+rustix.workspace = true
 tauten.workspace = true

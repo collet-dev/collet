@@ -535,3 +535,257 @@ fn gauge_interactive_pty_alt_screen_keys_resize_and_termios_restore() {
         "termios was not restored cleanly"
     );
 }
+
+fn seam_bin_path() -> std::path::PathBuf {
+    static BUILT: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    BUILT
+        .get_or_init(|| {
+            let mut exe = std::env::current_exe().expect("current_exe");
+            exe.pop();
+            if exe.file_name().is_some_and(|n| n == "deps") {
+                exe.pop();
+            }
+            let bin = exe.join("seam");
+            if !bin.exists() {
+                let status = std::process::Command::new(env!("CARGO"))
+                    .args(["build", "--locked", "-p", "seam", "--bin", "seam"])
+                    .status()
+                    .expect("invoke cargo build -p seam");
+                assert!(status.success(), "cargo build -p seam failed");
+            }
+            bin
+        })
+        .clone()
+}
+
+fn git_cmd(dir: &std::path::Path, args: &[&str]) {
+    let status = std::process::Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_AUTHOR_NAME", "Collet Test")
+        .env("GIT_AUTHOR_EMAIL", "test@collet.dev")
+        .env("GIT_COMMITTER_NAME", "Collet Test")
+        .env("GIT_COMMITTER_EMAIL", "test@collet.dev")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .status()
+        .expect("spawn git fixture command");
+    assert!(status.success(), "git {args:?} failed");
+}
+
+#[test]
+fn seam_in_process_git_worktree_staged_range_and_json_contracts() {
+    let bin = seam_bin_path();
+    let dir = TempDir::new().expect("tempdir");
+    let root = dir.path();
+
+    git_cmd(root, &["init", "-q", "-b", "main"]);
+    std::fs::write(
+        root.join("alpha.rs"),
+        "fn alpha() -> u32 {\n    let x = 1;\n    x + 1\n}\n",
+    )
+    .expect("write alpha v1");
+    std::fs::write(root.join("beta.rs"), "fn beta() -> u32 { 10 }\n").expect("write beta v1");
+    git_cmd(root, &["add", "."]);
+    git_cmd(root, &["commit", "-q", "-m", "initial"]);
+
+    // Clean repo: --exit-code returns 0.
+    let clean_rc = std::process::Command::new(&bin)
+        .args(["--json", "--exit-code"])
+        .current_dir(root)
+        .output()
+        .expect("seam clean");
+    assert!(clean_rc.status.success());
+
+    // Commit 2: modify alpha.rs.
+    std::fs::write(
+        root.join("alpha.rs"),
+        "fn alpha() -> u32 {\n    let x = 42;\n    x + 1\n}\n",
+    )
+    .expect("write alpha v2");
+    git_cmd(root, &["add", "alpha.rs"]);
+    git_cmd(root, &["commit", "-q", "-m", "update alpha"]);
+
+    // Stage a change in beta.rs (staged diff).
+    std::fs::write(root.join("beta.rs"), "fn beta() -> u32 { 20 }\n").expect("write beta staged");
+    git_cmd(root, &["add", "beta.rs"]);
+
+    // Unstaged worktree edit in alpha.rs.
+    std::fs::write(
+        root.join("alpha.rs"),
+        "fn alpha() -> u32 {\n    let x = 99;\n    let y = 7;\n    x + y\n}\n",
+    )
+    .expect("write alpha worktree");
+
+    // 1. Unstaged worktree diff (`seam --json --exit-code`)
+    let wt_out = std::process::Command::new(&bin)
+        .args(["--json=full", "--exit-code"])
+        .current_dir(root)
+        .output()
+        .expect("seam worktree --json=full");
+    assert_eq!(wt_out.status.code(), Some(1), "expected --exit-code 1");
+    let wt_val: serde_json::Value = serde_json::from_slice(&wt_out.stdout).expect("valid json");
+    assert_eq!(wt_val["schema_version"], 1);
+    assert_eq!(wt_val["tool"], "seam");
+    assert_eq!(wt_val["kind"], "seam.diff.v1");
+    assert_eq!(wt_val["data"]["totals"]["files_changed"], 1);
+    assert_eq!(wt_val["data"]["files"][0]["new_path"], "alpha.rs");
+    assert!(
+        wt_val["data"]["files"][0]["hunks"][0]["lines"]
+            .as_array()
+            .is_some_and(|l| !l.is_empty()),
+        "expected populated lines in --json=full"
+    );
+    assert_no_json_floats(&wt_val);
+
+    // 2. Staged diff (`seam --staged --json`)
+    let stg_out = std::process::Command::new(&bin)
+        .args(["--staged", "--json"])
+        .current_dir(root)
+        .output()
+        .expect("seam --staged --json");
+    assert!(stg_out.status.success());
+    let stg_val: serde_json::Value = serde_json::from_slice(&stg_out.stdout).expect("valid json");
+    assert_eq!(stg_val["data"]["totals"]["files_changed"], 1);
+    assert_eq!(stg_val["data"]["files"][0]["new_path"], "beta.rs");
+    assert_no_json_floats(&stg_val);
+
+    // 3. Commit range (`seam HEAD~1..HEAD --jsonl`)
+    let rng_out = std::process::Command::new(&bin)
+        .args(["HEAD~1..HEAD", "--jsonl"])
+        .current_dir(root)
+        .output()
+        .expect("seam HEAD~1..HEAD --jsonl");
+    assert!(rng_out.status.success());
+    let lines: Vec<&str> = std::str::from_utf8(&rng_out.stdout)
+        .expect("utf8")
+        .lines()
+        .collect();
+    assert_eq!(lines.len(), 2, "expected 1 file_diff + 1 totals jsonl line");
+    let l0: serde_json::Value = serde_json::from_str(lines[0]).expect("file_diff jsonl");
+    let l1: serde_json::Value = serde_json::from_str(lines[1]).expect("totals jsonl");
+    assert_eq!(l0["kind"], "seam.file_diff.v1");
+    assert_eq!(l1["kind"], "seam.totals.v1");
+    assert_no_json_floats(&l0);
+    assert_no_json_floats(&l1);
+}
+
+#[test]
+fn seam_pty_piped_streaming_patch_keys_osc52_pick_hunk_and_termios_restore() {
+    let bin = seam_bin_path();
+    let dir = TempDir::new().expect("tempdir");
+    let picked_file = dir.path().join("picked_hunk.patch");
+
+    let pty_system = native_pty_system();
+    let pair = pty_system
+        .openpty(PtySize {
+            rows: 30,
+            cols: 120,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .expect("openpty");
+
+    // Stream a 2-file unified diff in 2 chunks separated by a short delay while
+    // /dev/tty drives interactive s/b/n/p/y/Y/q and stdout captures --pick-hunk!
+    let mut cmd = CommandBuilder::new("sh");
+    cmd.args([
+        "-c",
+        r#"pre=$(stty -g); (
+printf 'diff --git a/one.rs b/one.rs\n--- a/one.rs\n+++ b/one.rs\n@@ -1,3 +1,3 @@ fn one()\n fn one() {\n-    let a = 1;\n+    let a = 2;\n }\n'
+sleep 0.08
+printf 'diff --git a/two.rs b/two.rs\n--- a/two.rs\n+++ b/two.rs\n@@ -1,2 +1,3 @@ fn two()\n fn two() {\n+    let b = 3;\n }\n'
+) | "$1" > "$2"; rc=$?; post=$(stty -g); if [ "$pre" != "$post" ]; then echo "TERMIOS_MISMATCH"; exit 99; fi; echo "TERMIOS_OK"; exit $rc"#,
+        "sh",
+        bin.to_str().expect("utf8 bin"),
+        picked_file.to_str().expect("utf8 picked_file"),
+    ]);
+    cmd.env("TERM", "xterm-256color");
+
+    let mut reader = pair.master.try_clone_reader().expect("clone master reader");
+    let mut writer = pair.master.take_writer().expect("take master writer");
+    let mut child = pair.slave.spawn_command(cmd).expect("spawn seam in pty");
+    drop(pair.slave);
+
+    let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(64);
+    let reader_thread = std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        while let Ok(n @ 1..) = reader.read(&mut buf) {
+            if tx.send(buf[..n].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut pty_bytes = Vec::new();
+    let wait_for = |marker: &[u8], buf: &mut Vec<u8>| {
+        while !buf.windows(marker.len()).any(|w| w == marker) {
+            let left = deadline
+                .checked_duration_since(Instant::now())
+                .expect("deadline before marker");
+            let chunk = rx.recv_timeout(left).unwrap_or_else(|e| {
+                panic!(
+                    "{e} waiting for {:?}; pty={:?}",
+                    String::from_utf8_lossy(marker),
+                    String::from_utf8_lossy(buf)
+                )
+            });
+            buf.extend_from_slice(&chunk);
+        }
+    };
+
+    // Wait for initial streamed frame AND second streamed file to arrive.
+    wait_for(b"seam", &mut pty_bytes);
+    wait_for(b"two.rs", &mut pty_bytes);
+
+    // Exercise split/unified toggle (`s`), sidebar toggle (`b`), hunk nav (`n`/`p`), OSC 52 yank (`y`),
+    // resize (`SIGWINCH`), and clean pick-hunk exit (`Y`).
+    writer.write_all(b"sbnp").expect("write s b n p");
+    writer.flush().expect("flush");
+    std::thread::sleep(Duration::from_millis(60));
+    writer.write_all(b"y").expect("write y for OSC 52");
+    writer.flush().expect("flush y");
+    wait_for(b"\x1b]52;c;", &mut pty_bytes);
+
+    pair.master
+        .resize(PtySize {
+            rows: 24,
+            cols: 76,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .expect("resize to narrow <80c auto-unified");
+    std::thread::sleep(Duration::from_millis(60));
+
+    writer.write_all(b"Y").expect("write Y to pick hunk & quit");
+    writer.flush().expect("flush Y");
+
+    let status = wait_for_exit(&mut *child, &rx, &mut pty_bytes, deadline).unwrap_or_else(|err| {
+        let _ = child.kill();
+        panic!("{err}");
+    });
+    drop(rx);
+    let _ = reader_thread.join();
+
+    let out_str = String::from_utf8_lossy(&pty_bytes);
+    assert!(status.success(), "seam PTY failed ({status:?})");
+    assert!(out_str.contains("\x1b[?1049h"), "missing alt-screen enter");
+    assert!(out_str.contains("\x1b[?2026h"), "missing DECSET 2026 start");
+    assert!(out_str.contains("\x1b[?1049l"), "missing alt-screen leave");
+    assert!(out_str.contains("\x1b[?25h"), "missing cursor restore");
+    assert!(
+        out_str.contains("TERMIOS_OK"),
+        "termios was not restored cleanly"
+    );
+
+    let picked = std::fs::read_to_string(&picked_file).expect("read picked hunk");
+    assert!(
+        !picked.contains('\x1b'),
+        "ANSI leaked into picked hunk stdout: {picked:?}"
+    );
+    assert!(
+        picked.contains("@@ -1,3 +1,3 @@") && picked.contains("+    let a = 2;"),
+        "unexpected picked hunk content: {picked:?}"
+    );
+}
