@@ -1,0 +1,18 @@
+# plate: gauge/g3c_summary · size: 106x8 · palette: strop-copper
+|                                                                                                          |
+| host    alder-workstation · Linux 6.12.9 · x86_64 · up 1d 14h 22m                                        |
+| cpu     █████████───── 60.1% avg (usr 51.2% · sys 8.9% · io 1.7%) · load 1.42 1.18 0.96                  |
+| mem     █████████───── 14.7 GiB / 32.0 GiB (46.2%) · swap 410 MiB / 8.0 GiB · zram 3.1:1                 |
+| disk    █████───────── /  184 GiB / 512 GiB (36.0%)                                                      |
+| psi     cpu some 0.4% · mem some 0.0% · io some 0.1%                                                     |
+| groves  ● alder-dev (6 procs · 4.5G) · ● cadence (3 procs · 426M)                                        |
+|                                                                                                          |
+
+00: 106:-/ground
+01: 1:-/ground 4:muted/ground+b 4:-/ground 17:ink/ground+b 1:-/ground 1:secondary/ground 1:-/ground 5:secondary/ground 1:-/ground 6:secondary/ground 1:-/ground 1:secondary/ground 1:-/ground 6:secondary/ground 1:-/ground 1:secondary/ground 1:-/ground 2:secondary/ground 1:-/ground 2:secondary/ground 1:-/ground 3:secondary/ground 1:-/ground 3:secondary/ground 40:-/ground
+02: 1:-/ground 3:muted/ground+b 5:-/ground 7:ok/ground 1:info/ground 1:warn/ground 5:border/ground 1:-/ground 5:ink/ground+b 1:-/ground 3:ink/ground+b 1:-/ground 4:secondary/ground 1:-/ground 5:secondary/ground 1:-/ground 1:secondary/ground 1:-/ground 3:secondary/ground 1:-/ground 4:secondary/ground 1:-/ground 1:secondary/ground 1:-/ground 2:secondary/ground 1:-/ground 5:secondary/ground 1:-/ground 1:secondary/ground 1:-/ground 4:secondary/ground 1:-/ground 4:secondary/ground 1:-/ground 4:secondary/ground 1:-/ground 4:secondary/ground 18:-/ground
+03: 1:-/ground 3:muted/ground+b 5:-/ground 2:ok/ground 4:info/ground 3:syn_string/ground 5:border/ground 1:-/ground 4:ink/ground 1:-/ground 3:ink/ground 1:-/ground 1:ink/ground 1:-/ground 4:ink/ground 1:-/ground 3:ink/ground 1:-/ground 7:ink/ground 1:-/ground 1:muted/ground 1:-/ground 4:muted/ground 1:-/ground 3:muted/ground 1:-/ground 3:muted/ground 1:-/ground 1:muted/ground 1:-/ground 3:muted/ground 1:-/ground 3:muted/ground 1:-/ground 1:muted/ground 1:-/ground 4:muted/ground 1:-/ground 5:muted/ground 17:-/ground
+04: 1:-/ground 4:muted/ground+b 4:-/ground 5:secondary/ground 9:border/ground 1:-/ground 1:secondary/ground 2:-/ground 3:secondary/ground 1:-/ground 3:secondary/ground 1:-/ground 1:secondary/ground 1:-/ground 3:secondary/ground 1:-/ground 3:secondary/ground 1:-/ground 7:secondary/ground 54:-/ground
+05: 1:-/ground 3:muted/ground+b 5:-/ground 3:muted/ground 1:-/ground 4:muted/ground 1:-/ground 4:ok/ground 1:-/ground 1:muted/ground 1:-/ground 3:muted/ground 1:-/ground 4:muted/ground 1:-/ground 4:secondary/ground 1:-/ground 1:muted/ground 1:-/ground 2:muted/ground 1:-/ground 4:muted/ground 1:-/ground 4:secondary/ground 53:-/ground
+06: 1:-/ground 6:muted/ground+b 2:-/ground 1:ok/ground+b 1:-/ground 9:ok/ground+b 1:-/ground 2:secondary/ground 1:-/ground 5:secondary/ground 1:-/ground 1:secondary/ground 1:-/ground 5:secondary/ground 1:-/ground 1:muted/ground 1:-/ground 1:info/ground+b 1:-/ground 7:info/ground+b 1:-/ground 2:secondary/ground 1:-/ground 5:secondary/ground 1:-/ground 1:secondary/ground 1:-/ground 5:secondary/ground 40:-/ground
+07: 106:-/ground

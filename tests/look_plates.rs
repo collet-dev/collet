@@ -7,6 +7,8 @@
 
 use std::path::PathBuf;
 
+mod look_plates_gauge;
+
 use collet_term::{ColorTier, PaletteId, SemanticTokens, SgrStyle};
 use collet_tests::auditor::{
     AlignedTableRegion, HankoSpan, PlateMeta, audit_plate_matrix, grids_text_differ,

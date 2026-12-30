@@ -567,7 +567,7 @@ fn gauge_interactive_pty_alt_screen_keys_resize_and_termios_restore() {
     };
 
     // Wait for initial AltScreen render.
-    wait_for_marker(b"gauge", &mut pty_bytes);
+    wait_for_marker(b"GAUGE", &mut pty_bytes);
 
     // Exercise interactive keys: / filter + Esc, F5 tree, G groves, G back, Enter inspect, k signal + Esc cancel, Space freeze
     writer.write_all(b"/gauge\r").expect("filter");

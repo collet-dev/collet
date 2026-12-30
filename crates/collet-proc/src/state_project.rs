@@ -166,10 +166,12 @@ pub(crate) fn project_group_rows(state: &GaugeState, curr: &SystemSnapshot) -> V
                 .filter_map(|id| by_ref.get(id).copied())
                 .collect();
             members.sort_by(|a, b| compare_processes(a, b, &g.key, &g.key, state));
-            for m in members {
+            let last_idx = members.len().saturating_sub(1);
+            for (idx, m) in members.into_iter().enumerate() {
+                let branch = if idx == last_idx { "└ " } else { "├ " };
                 rows.push(VisibleRow::Process {
                     id: m.id,
-                    tree_prefix: "  └─ ".to_string(),
+                    tree_prefix: branch.to_string(),
                     group: g.key.clone(),
                 });
             }

@@ -1,0 +1,50 @@
+# plate: gauge/g1_narrow_80x24 · size: 80x24 · palette: strop-copper
+| GAUGE   alder-workstation · up 1d 14h    Procs  Tree Groves Ports       ● 1.0s |
+|────────────────────────────────────────────────────────────────────────────────|
+|  CPU 60.1% ▅▇▄▃▆▅▇▅  │ MEM ███████─── 14.7G/32.0G  │ SWP 410M/8.0G             |
+|  GROVES  ● alder-dev 4.5G (6p)   ● cadence 426M (3p)   │ IO  R 18.0M/s · W 6.… |
+|────────────────────────────────────────────────────────────────────────────────|
+|     PID  CPU% ↓     MEM  COMMAND                                               |
+|────────────────────────────────────────────────────────────────────────────────|
+|▌   1842   148.0    1.5G  rustc --crate-name collet_proc --edition=2024 -C opt… |
+|    1891    96.0    1.0G  rustc --crate-name collet_diff --edition=2024 -C deb… |
+|    1840    29.0    312M  cargo test --workspace --all-targets                  |
+|    1622    15.0    1.1G  rust-analyzer --log-file /tmp/ra.log                  |
+|    2104     6.0    488M  postgres -D /var/lib/postgresql/data -p 5432          |
+|    2418     4.0    284M  lake build Calculus.Laws --jobs 4                     |
+|    1120     2.0    186M  strop crates/collet-proc/src/view.rs                  |
+|    2490     2.0    126M  cadence serve --bind 127.0.0.1:3000                   |
+|     912     1.0   48.0M  caddy run --config /etc/caddy/Caddyfile               |
+|       1     0.0   13.0M  /sbin/init splash                                     |
+|     618     0.0   22.0M  podman system service --time=0                        |
+|    1802     0.0   18.0M  conmon [grove:alder-dev]                              |
+|    2401     0.0   16.0M  conmon [grove:cadence]                                |
+|                                                                                |
+|                                                                                |
+|                                                                                |
+|  /  find   k  sig   ↵  info   q  quit             13 tasks · 2 groves · 0.3 ms |
+
+00: 1:-/focus 5:on_focus/focus+b 1:-/focus 2:-/surface 17:ink/surface+b 1:-/surface 1:muted/surface 1:-/surface 2:muted/surface 1:-/surface 2:muted/surface 1:-/surface 3:muted/surface 3:-/surface 1:-/raised 5:focus/raised+b 1:-/raised 1:-/surface 4:muted/surface 1:-/surface 6:muted/surface 1:-/surface 5:muted/surface 7:-/surface 1:ok/surface 1:-/surface 4:ok/surface 1:-/surface
+01: 80:border/surface
+02: 2:-/surface 3:muted/surface+b 1:-/surface 5:ink/surface+b 1:-/surface 1:ok/surface 1:focus/surface 2:ok/surface 1:warn/surface 1:ok/surface 1:focus/surface 1:ok/surface 2:-/surface 1:border/surface 1:-/surface 3:muted/surface+b 1:-/surface 2:ok/surface 3:info/surface 2:syn_string/surface 3:border/surface 1:-/surface 11:ink/surface 2:-/surface 1:border/surface 1:-/surface 3:muted/surface+b 1:-/surface 9:secondary/surface 13:-/surface
+03: 2:-/surface 6:muted/surface 2:-/surface 1:ok/surface 1:-/surface 9:ok/surface 1:-/surface 4:ok/surface 1:-/surface 4:ok/surface 3:-/surface 1:info/surface 1:-/surface 7:info/surface 1:-/surface 4:info/surface 1:-/surface 4:info/surface 3:-/surface 1:border/surface 1:-/surface 2:muted/surface 2:-/surface 1:muted/surface 1:-/surface 7:muted/surface 1:-/surface 1:muted/surface 1:-/surface 1:muted/surface 1:-/surface 3:muted/surface 1:-/surface
+04: 80:border/ground
+05: 5:-/ground 3:muted/ground+b 2:-/ground 4:focus/ground+b 1:-/ground 1:focus/ground+b 5:-/ground 3:muted/ground+b 2:-/ground 7:muted/ground+b 47:-/ground
+06: 80:border/ground
+07: 1:focus/selection 3:-/selection 4:ink/selection+b 3:-/selection 5:ink/selection+b 4:-/selection 4:ink/selection 2:-/selection 5:ink/selection+b 1:-/selection 12:secondary/selection 1:-/selection 11:secondary/selection 1:-/selection 14:secondary/selection 1:-/selection 2:secondary/selection 1:-/selection 4:secondary/selection 1:-/selection
+08: 4:-/ground 4:muted/ground 4:-/ground 4:focus/ground+b 4:-/ground 4:secondary/ground 2:-/ground 5:ink/ground 1:-/ground 12:muted/ground 1:-/ground 11:muted/ground 1:-/ground 14:muted/ground 1:-/ground 2:muted/ground 1:-/ground 4:muted/ground 1:-/ground
+09: 4:-/ground 4:muted/ground 4:-/ground 4:warn/ground 4:-/ground 4:secondary/ground 2:-/ground 5:ink/ground 1:-/ground 4:muted/ground 1:-/ground 11:muted/ground 1:-/ground 13:muted/ground 18:-/ground
+10: 4:-/ground 4:muted/ground 4:-/ground 4:secondary/ground 4:-/ground 4:secondary/ground 2:-/ground 13:ink/ground 1:-/ground 10:muted/ground 1:-/ground 11:muted/ground 18:-/ground
+11: 4:-/ground 4:muted/ground 5:-/ground 3:secondary/ground 4:-/ground 4:secondary/ground 2:-/ground 8:ink/ground 1:-/ground 2:muted/ground 1:-/ground 24:muted/ground 1:-/ground 2:muted/ground 1:-/ground 4:muted/ground 10:-/ground
+12: 4:-/ground 4:muted/ground 5:-/ground 3:secondary/ground 4:-/ground 4:secondary/ground 2:-/ground 4:ink/ground 1:-/ground 5:muted/ground 1:-/ground 13:muted/ground 1:-/ground 6:muted/ground 1:-/ground 1:muted/ground 21:-/ground
+13: 4:-/ground 4:muted/ground 5:-/ground 3:secondary/ground 4:-/ground 4:secondary/ground 2:-/ground 5:ink/ground 1:-/ground 30:muted/ground 18:-/ground
+14: 4:-/ground 4:muted/ground 5:-/ground 3:secondary/ground 4:-/ground 4:secondary/ground 2:-/ground 7:ink/ground 1:-/ground 5:muted/ground 1:-/ground 6:muted/ground 1:-/ground 14:muted/ground 19:-/ground
+15: 5:-/ground 3:muted/ground 5:-/ground 3:secondary/ground 3:-/ground 5:secondary/ground 2:-/ground 5:ink/ground 1:-/ground 3:muted/ground 1:-/ground 8:muted/ground 1:-/ground 20:muted/ground 15:-/ground
+16: 7:-/ground 1:muted/ground 5:-/ground 3:secondary/ground 3:-/ground 5:secondary/ground 2:-/ground 10:ink/ground 1:-/ground 6:muted/ground 37:-/ground
+17: 5:-/ground 3:muted/ground 5:-/ground 3:secondary/ground 3:-/ground 5:secondary/ground 2:-/ground 6:ink/ground 1:-/ground 6:muted/ground 1:-/ground 7:muted/ground 1:-/ground 8:muted/ground 24:-/ground
+18: 4:-/ground 4:muted/ground 5:-/ground 3:secondary/ground 3:-/ground 5:secondary/ground 2:-/ground 6:ink/ground 1:-/ground 17:muted/ground 30:-/ground
+19: 4:-/ground 4:muted/ground 5:-/ground 3:secondary/ground 3:-/ground 5:secondary/ground 2:-/ground 6:ink/ground 1:-/ground 15:muted/ground 32:-/ground
+20: 80:-/ground
+21: 80:-/ground
+22: 80:-/ground
+23: 1:-/surface 1:-/raised 1:focus/raised+b 1:-/raised 1:-/surface 4:muted/surface 2:-/surface 1:-/raised 1:focus/raised+b 1:-/raised 1:-/surface 3:muted/surface 2:-/surface 1:-/raised 1:focus/raised+b 1:-/raised 1:-/surface 4:muted/surface 2:-/surface 1:-/raised 1:focus/raised+b 1:-/raised 1:-/surface 4:muted/surface 13:-/surface 2:muted/surface 1:-/surface 5:muted/surface 1:-/surface 1:muted/surface 1:-/surface 1:muted/surface 1:-/surface 6:muted/surface 1:-/surface 1:muted/surface 1:-/surface 3:muted/surface 1:-/surface 2:muted/surface 1:-/surface

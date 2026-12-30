@@ -110,18 +110,26 @@ impl FractionalBar {
     pub fn render_inline(&self, tier: ColorTier, out: &mut String) {
         let cells = fractional_bar_cells(self.width, self.bps);
         let mut active_fill: Option<bool> = None;
+        let mut sgr_open = false;
+        let mut sgr_buf = String::new();
         for eighths in cells {
             let is_fill = eighths > 0;
             if active_fill != Some(is_fill) {
-                if active_fill.is_some() {
+                if sgr_open {
                     out.push_str("\x1b[0m");
+                    sgr_open = false;
                 }
                 let style = if is_fill {
                     self.fill_style
                 } else {
                     self.track_style
                 };
-                style.write_sgr(tier, out);
+                sgr_buf.clear();
+                style.write_sgr(tier, &mut sgr_buf);
+                if !sgr_buf.is_empty() {
+                    out.push_str(&sgr_buf);
+                    sgr_open = true;
+                }
                 active_fill = Some(is_fill);
             }
             if is_fill {
@@ -130,7 +138,7 @@ impl FractionalBar {
                 out.push_str(self.track_glyph);
             }
         }
-        if active_fill.is_some() {
+        if sgr_open {
             out.push_str("\x1b[0m");
         }
     }
@@ -215,22 +223,35 @@ impl<'a> StackedBar<'a> {
     pub fn render_inline(&self, tier: ColorTier, out: &mut String) {
         let bps: Vec<u64> = self.segments.iter().map(|s| s.bps).collect();
         let (widths, track) = stacked_bar_segments(self.width, &bps);
+        let mut sgr_buf = String::new();
         for (seg, seg_w) in self.segments.iter().zip(widths) {
             if seg_w == 0 {
                 continue;
             }
-            seg.style.write_sgr(tier, out);
+            sgr_buf.clear();
+            seg.style.write_sgr(tier, &mut sgr_buf);
+            if !sgr_buf.is_empty() {
+                out.push_str(&sgr_buf);
+            }
             for _ in 0..seg_w {
                 out.push('█');
             }
-            out.push_str("\x1b[0m");
+            if !sgr_buf.is_empty() {
+                out.push_str("\x1b[0m");
+            }
         }
         if track > 0 {
-            self.track_style.write_sgr(tier, out);
+            sgr_buf.clear();
+            self.track_style.write_sgr(tier, &mut sgr_buf);
+            if !sgr_buf.is_empty() {
+                out.push_str(&sgr_buf);
+            }
             for _ in 0..track {
                 out.push_str(self.track_glyph);
             }
-            out.push_str("\x1b[0m");
+            if !sgr_buf.is_empty() {
+                out.push_str("\x1b[0m");
+            }
         }
     }
 }

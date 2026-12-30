@@ -1,0 +1,64 @@
+# plate: gauge/g3a_groves · size: 120x31 · palette: strop-copper
+| GAUGE   alder-workstation · up 1d 14h · load 1.42 1.18 0.96                     Procs Tree  Groves  Ports       ● 1.0s |
+|────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────|
+|  GROVES  2 active · 9 procs · 300.0% CPU · 5.0 GiB RSS                                             host 14.7G / 32.0G  |
+|  BUDGET  ● alder-dev █████████▎────── 4.5G/8.0G   ● cadence █▋────────────── 426M/4.0G                                 |
+|────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────|
+|  GROUP / PROCESS               KIND     TASKS  CPU% ↓     RSS    IO/s  LIMIT / CGROUP PATH                             |
+|────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────|
+|▌ ▾ grove:alder-dev             grove        6   294.0    4.5G   28.7M  █████▊──── 57% of 8.0G · /libpod-8f3c1a9e.scope |
+|    ├ 1842 rustc                                 148.0    1.5G   13.5M  --crate-name collet_proc --edition=2024 -C opt… |
+|    ├ 1891 rustc                                  96.0    1.0G    8.0M  --crate-name collet_diff --edition=2024 -C deb… |
+|    ├ 1840 cargo                                  29.0    312M    3.9M  test --workspace --all-targets                  |
+|    ├ 1622 rust-analyzer                          15.0    1.1G    625K  --log-file /tmp/ra.log                          |
+|    ├ 2104 postgres                                6.0    488M    2.6M  -D /var/lib/postgresql/data -p 5432             |
+|    └ 1802 conmon                                  0.0   18.0M       —  [grove:alder-dev]                               |
+|  ▾ grove:cadence               grove        3     6.0    426M    125K  █───────── 10% of 4.0G · /libpod-2a19b04c.scope |
+|    ├ 2418 lake                                    4.0    284M    125K  build Calculus.Laws --jobs 4                    |
+|    ├ 2490 cadence                                 2.0    126M       —  serve --bind 127.0.0.1:3000                     |
+|    └ 2401 conmon                                  0.0   16.0M       —  [grove:cadence]                                 |
+|  ▸ slice:session-2.scope       unit         1     2.0    186M   64.0K  /user.slice/user-1000.slice/session-2.scope     |
+|  ▸ slice:caddy.service         unit         2     1.0   70.0M   12.0K  /system.slice/caddy.service                     |
+|  ▸ host                        host         1     0.0   13.0M       —  /init.scope                                     |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|  ↵  fold   g  mine   c  cg   F6  ports   G  flat   /  find   q  quit                      5 groups · 13 tasks · 0.3 ms |
+
+00: 1:-/focus 5:on_focus/focus+b 1:-/focus 2:-/surface 17:ink/surface+b 1:-/surface 1:muted/surface 1:-/surface 2:muted/surface 1:-/surface 2:muted/surface 1:-/surface 3:muted/surface 1:-/surface 1:muted/surface 1:-/surface 4:muted/surface 1:-/surface 4:muted/surface 1:-/surface 4:muted/surface 1:-/surface 4:muted/surface 21:-/surface 5:muted/surface 1:-/surface 4:muted/surface 1:-/surface 1:-/raised 6:focus/raised+b 1:-/raised 1:-/surface 5:muted/surface 7:-/surface 1:ok/surface 1:-/surface 4:ok/surface 1:-/surface
+01: 120:border/surface
+02: 2:-/surface 6:muted/surface+b 2:-/surface 1:ok/surface+b 1:-/surface 6:ok/surface+b 1:-/surface 1:secondary/surface 1:-/surface 1:secondary/surface 1:-/surface 5:secondary/surface 1:-/surface 1:secondary/surface 1:-/surface 6:secondary/surface 1:-/surface 3:secondary/surface 1:-/surface 1:secondary/surface 1:-/surface 3:secondary/surface 1:-/surface 3:secondary/surface 1:-/surface 3:secondary/surface 45:-/surface 4:muted/surface 1:-/surface 5:muted/surface 1:-/surface 1:muted/surface 1:-/surface 5:muted/surface 2:-/surface
+03: 2:-/surface 6:muted/surface 2:-/surface 1:ok/surface 1:-/surface 9:ok/surface 1:-/surface 10:ok/surface 6:border/surface 1:-/surface 9:muted/surface 3:-/surface 1:info/surface 1:-/surface 7:info/surface 1:-/surface 2:info/surface 14:border/surface 1:-/surface 9:muted/surface 33:-/surface
+04: 120:border/ground
+05: 2:-/ground 5:muted/ground+b 1:-/ground 1:muted/ground+b 1:-/ground 7:muted/ground+b 15:-/ground 4:muted/ground+b 5:-/ground 5:muted/ground+b 2:-/ground 4:focus/ground+b 1:-/ground 1:focus/ground+b 5:-/ground 3:muted/ground+b 4:-/ground 4:muted/ground+b 2:-/ground 5:muted/ground+b 1:-/ground 1:muted/ground+b 1:-/ground 6:muted/ground+b 1:-/ground 4:muted/ground+b 29:-/ground
+06: 120:border/ground
+07: 1:focus/selection 1:-/selection 1:ink/selection+b 1:-/selection 15:ink/selection+b 13:-/selection 5:secondary/selection 8:-/selection 1:ink/selection 3:-/selection 5:ink/selection+b 4:-/selection 4:ink/selection 3:-/selection 5:muted/selection 2:-/selection 6:focus/selection 4:border/selection 1:-/selection 3:secondary/selection 1:-/selection 2:secondary/selection 1:-/selection 4:secondary/selection 1:-/selection 1:secondary/selection 1:-/selection 22:secondary/selection 1:-/selection
+08: 4:-/ground 1:muted/ground 1:-/ground 4:muted/ground 1:-/ground 5:ink/ground 33:-/ground 5:focus/ground+b 4:-/ground 4:secondary/ground 3:-/ground 5:muted/ground 2:-/ground 12:muted/ground 1:-/ground 11:muted/ground 1:-/ground 14:muted/ground 1:-/ground 2:muted/ground 1:-/ground 4:muted/ground 1:-/ground
+09: 4:-/ground 1:muted/ground 1:-/ground 4:muted/ground 1:-/ground 5:ink/ground 34:-/ground 4:focus/ground+b 4:-/ground 4:secondary/ground 4:-/ground 4:muted/ground 2:-/ground 12:muted/ground 1:-/ground 11:muted/ground 1:-/ground 14:muted/ground 1:-/ground 2:muted/ground 1:-/ground 4:muted/ground 1:-/ground
+10: 4:-/ground 1:muted/ground 1:-/ground 4:muted/ground 1:-/ground 5:ink/ground 34:-/ground 4:warn/ground 4:-/ground 4:secondary/ground 4:-/ground 4:muted/ground 2:-/ground 4:muted/ground 1:-/ground 11:muted/ground 1:-/ground 13:muted/ground 18:-/ground
+11: 4:-/ground 1:muted/ground 1:-/ground 4:muted/ground 1:-/ground 13:ink/ground 26:-/ground 4:secondary/ground 4:-/ground 4:secondary/ground 4:-/ground 4:muted/ground 2:-/ground 10:muted/ground 1:-/ground 11:muted/ground 26:-/ground
+12: 4:-/ground 1:muted/ground 1:-/ground 4:muted/ground 1:-/ground 8:ink/ground 32:-/ground 3:secondary/ground 4:-/ground 4:secondary/ground 4:-/ground 4:muted/ground 2:-/ground 2:muted/ground 1:-/ground 24:muted/ground 1:-/ground 2:muted/ground 1:-/ground 4:muted/ground 13:-/ground
+13: 4:-/ground 1:muted/ground 1:-/ground 4:muted/ground 1:-/ground 6:ink/ground 34:-/ground 3:secondary/ground 3:-/ground 5:secondary/ground 7:-/ground 1:muted/ground 2:-/ground 17:muted/ground 31:-/ground
+14: 2:-/surface 1:info/surface+b 1:-/surface 13:info/surface+b 15:-/surface 5:info/surface 8:-/surface 1:muted/surface 5:-/surface 3:secondary/surface 4:-/surface 4:secondary/surface 4:-/surface 4:muted/surface 2:-/surface 1:info/surface 9:border/surface 1:-/surface 3:muted/surface 1:-/surface 2:muted/surface 1:-/surface 4:muted/surface 1:-/surface 1:muted/surface 1:-/surface 22:muted/surface 1:-/surface
+15: 4:-/ground 1:muted/ground 1:-/ground 4:muted/ground 1:-/ground 4:ink/ground 36:-/ground 3:secondary/ground 4:-/ground 4:secondary/ground 4:-/ground 4:muted/ground 2:-/ground 5:muted/ground 1:-/ground 13:muted/ground 1:-/ground 6:muted/ground 1:-/ground 1:muted/ground 20:-/ground
+16: 4:-/ground 1:muted/ground 1:-/ground 4:muted/ground 1:-/ground 7:ink/ground 33:-/ground 3:secondary/ground 4:-/ground 4:secondary/ground 7:-/ground 1:muted/ground 2:-/ground 5:muted/ground 1:-/ground 6:muted/ground 1:-/ground 14:muted/ground 21:-/ground
+17: 4:-/ground 1:muted/ground 1:-/ground 4:muted/ground 1:-/ground 6:ink/ground 34:-/ground 3:secondary/ground 3:-/ground 5:secondary/ground 7:-/ground 1:muted/ground 2:-/ground 15:muted/ground 33:-/ground
+18: 2:-/surface 1:secondary/surface+b 1:-/surface 21:secondary/surface+b 7:-/surface 4:muted/surface 9:-/surface 1:muted/surface 5:-/surface 3:secondary/surface 4:-/surface 4:secondary/surface 3:-/surface 5:muted/surface 2:-/surface 43:muted/surface 5:-/surface
+19: 2:-/surface 1:secondary/surface+b 1:-/surface 19:secondary/surface+b 9:-/surface 4:muted/surface 9:-/surface 1:muted/surface 5:-/surface 3:secondary/surface 3:-/surface 5:secondary/surface 3:-/surface 5:muted/surface 2:-/surface 27:muted/surface 21:-/surface
+20: 2:-/surface 1:secondary/surface+b 1:-/surface 4:secondary/surface+b 24:-/surface 4:muted/surface 9:-/surface 1:muted/surface 5:-/surface 3:secondary/surface 3:-/surface 5:secondary/surface 7:-/surface 1:muted/surface 2:-/surface 11:muted/surface 37:-/surface
+21: 120:-/ground
+22: 120:-/ground
+23: 120:-/ground
+24: 120:-/ground
+25: 120:-/ground
+26: 120:-/ground
+27: 120:-/ground
+28: 120:-/ground
+29: 120:-/ground
+30: 1:-/surface 1:-/raised 1:focus/raised+b 1:-/raised 1:-/surface 4:muted/surface 2:-/surface 1:-/raised 1:focus/raised+b 1:-/raised 1:-/surface 4:muted/surface 2:-/surface 1:-/raised 1:focus/raised+b 1:-/raised 1:-/surface 2:muted/surface 2:-/surface 1:-/raised 2:focus/raised+b 1:-/raised 1:-/surface 5:muted/surface 2:-/surface 1:-/raised 1:focus/raised+b 1:-/raised 1:-/surface 4:muted/surface 2:-/surface 1:-/raised 1:focus/raised+b 1:-/raised 1:-/surface 4:muted/surface 2:-/surface 1:-/raised 1:focus/raised+b 1:-/raised 1:-/surface 4:muted/surface 22:-/surface 1:muted/surface 1:-/surface 6:muted/surface 1:-/surface 1:muted/surface 1:-/surface 2:muted/surface 1:-/surface 5:muted/surface 1:-/surface 1:muted/surface 1:-/surface 3:muted/surface 1:-/surface 2:muted/surface 1:-/surface

@@ -18,8 +18,15 @@ mod state_project;
 pub mod tree;
 pub mod types;
 pub mod view;
+mod view_chrome;
+mod view_dossier;
+mod view_dossier_bottom;
+mod view_horizon;
+mod view_horizon_compact;
 pub mod view_summary;
+mod view_summary_grid;
 mod view_table;
+mod view_table_aux;
 
 pub use attribute::{
     AttrProc, ContainerRuntime, GroupKey, GroupRollup, GroveHint, assign_group,
@@ -52,8 +59,8 @@ pub use signal::{
     validate_cgroup_kill, verify_signal_target,
 };
 pub use state::{
-    GaugeEffect, GaugeEvent, GaugeReducer, GaugeState, GaugeTab, SortColumn, UiState, ViewConfig,
-    VisibleRow, compute_frame,
+    GaugeEffect, GaugeEvent, GaugeReducer, GaugeState, GaugeTab, HISTORY_CAP, HistoryState,
+    SortColumn, UiState, ViewConfig, VisibleRow, compute_frame,
 };
 pub use tree::{ForestEdge, TreeNode, TreeRow, build_forest, flatten_forest};
 pub use types::{
@@ -62,11 +69,15 @@ pub use types::{
     SmapsRollup, StartTicks, TaskIo, TaskMemory, TaskStat, TaskState, TaskStatm, TaskStatus,
     TaskTiming, UnitBps, ValidPid, ZramStats,
 };
-pub use view::{GaugeView, render_alt_screen};
+pub use view::{
+    GaugeFrameMeta, GaugeHankoSpan, GaugeTableRegion, GaugeView, render_alt_screen,
+    render_alt_screen_with_meta,
+};
 pub use view_summary::{
     format_bps_1dp, format_bytes_compact, format_bytes_iec, format_summary, format_uptime,
     format_x100,
 };
+pub use view_summary_grid::render_summary_grid;
 
 /// Crate version marker for workspace harness verification.
 #[must_use]

@@ -1,0 +1,54 @@
+# plate: gauge/g3b_ports · size: 120x26 · palette: strop-copper
+| GAUGE   alder-workstation · up 1d 14h · load 1.42 1.18 0.96                     Procs Tree Groves  Ports        ● 1.0s |
+|────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────|
+|  PROTO  PORT ↑  BIND ADDRESS      GROVE              PID  USER     PROCESS / COMMAND                                   |
+|────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────|
+|  tcp       443  0.0.0.0           caddy.service      912  root     caddy run --config /etc/caddy/Caddyfile             |
+|  tcp6      443  ::                caddy.service      912  root     caddy run --config /etc/caddy/Caddyfile             |
+|  tcp      3000  127.0.0.1         ● cadence         2490  tarek    cadence serve --bind 127.0.0.1:3000                 |
+|▌ tcp      5432  127.0.0.1         ● alder-dev       2104  pg       postgres -D /var/lib/postgresql/data -p 5432        |
+|  udp      5353  0.0.0.0           —                    —  0        —                                                   |
+|  tcp      8080  127.0.0.1         ● alder-dev       1842  tarek    rustc --crate-name collet_proc --edition=2024 -C o… |
+|  tcp6     8080  ::1               ● alder-dev       1842  tarek    rustc --crate-name collet_proc --edition=2024 -C o… |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|  ● Socket :5432 resolves via inode 84219 → PID 2104 (pidfd start 701440 · alder-dev).                                  |
+|                                                                                                                        |
+|  k  sig   ↵  info   g  mine   /  find   F6  procs   q  quit                                     7 sockets · 3 wildcard |
+
+00: 1:-/focus 5:on_focus/focus+b 1:-/focus 2:-/surface 17:ink/surface+b 1:-/surface 1:muted/surface 1:-/surface 2:muted/surface 1:-/surface 2:muted/surface 1:-/surface 3:muted/surface 1:-/surface 1:muted/surface 1:-/surface 4:muted/surface 1:-/surface 4:muted/surface 1:-/surface 4:muted/surface 1:-/surface 4:muted/surface 21:-/surface 5:muted/surface 1:-/surface 4:muted/surface 1:-/surface 6:muted/surface 1:-/surface 1:-/raised 5:focus/raised+b 1:-/raised 7:-/surface 1:ok/surface 1:-/surface 4:ok/surface 1:-/surface
+01: 120:border/ground
+02: 2:-/ground 5:muted/ground+b 2:-/ground 4:focus/ground+b 1:-/ground 1:focus/ground+b 2:-/ground 4:muted/ground+b 1:-/ground 7:muted/ground+b 6:-/ground 5:muted/ground+b 14:-/ground 3:muted/ground+b 2:-/ground 4:muted/ground+b 5:-/ground 7:muted/ground+b 1:-/ground 1:muted/ground+b 1:-/ground 7:muted/ground+b 35:-/ground
+03: 120:border/ground
+04: 2:-/ground 3:info/ground 7:-/ground 3:ink/ground+b 2:-/ground 7:warn/ground 11:-/ground 13:muted/ground 6:-/ground 3:muted/ground 2:-/ground 4:secondary/ground 5:-/ground 5:ink/ground 1:-/ground 3:muted/ground 1:-/ground 8:muted/ground 1:-/ground 20:muted/ground 13:-/ground
+05: 2:-/ground 4:info/ground 6:-/ground 3:ink/ground+b 2:-/ground 2:warn/ground 16:-/ground 13:muted/ground 6:-/ground 3:muted/ground 2:-/ground 4:secondary/ground 5:-/ground 5:ink/ground 1:-/ground 3:muted/ground 1:-/ground 8:muted/ground 1:-/ground 20:muted/ground 13:-/ground
+06: 2:-/ground 3:info/ground 6:-/ground 4:ink/ground+b 2:-/ground 9:ok/ground 9:-/ground 1:info/ground 1:-/ground 7:info/ground 9:-/ground 4:muted/ground 2:-/ground 5:secondary/ground 4:-/ground 7:ink/ground 1:-/ground 5:muted/ground 1:-/ground 6:muted/ground 1:-/ground 14:muted/ground 17:-/ground
+07: 1:focus/selection 1:-/selection 3:ink/selection 6:-/selection 4:ink/selection+b 2:-/selection 9:ink/selection 9:-/selection 1:ink/selection+b 1:-/selection 9:ink/selection+b 7:-/selection 4:ink/selection 2:-/selection 2:ink/selection 7:-/selection 8:ink/selection+b 1:-/selection 2:secondary/selection 1:-/selection 24:secondary/selection 1:-/selection 2:secondary/selection 1:-/selection 4:secondary/selection 8:-/selection
+08: 2:-/ground 3:warn/ground 6:-/ground 4:ink/ground+b 2:-/ground 7:warn/ground 11:-/ground 1:muted/ground 20:-/ground 1:muted/ground 2:-/ground 1:secondary/ground 8:-/ground 1:ink/ground 51:-/ground
+09: 2:-/ground 3:info/ground 6:-/ground 4:ink/ground+b 2:-/ground 9:ok/ground 9:-/ground 1:ok/ground 1:-/ground 9:ok/ground 7:-/ground 4:muted/ground 2:-/ground 5:secondary/ground 4:-/ground 5:ink/ground 1:-/ground 12:muted/ground 1:-/ground 11:muted/ground 1:-/ground 14:muted/ground 1:-/ground 2:muted/ground 1:-/ground 2:muted/ground 1:-/ground
+10: 2:-/ground 4:info/ground 5:-/ground 4:ink/ground+b 2:-/ground 3:ok/ground 15:-/ground 1:ok/ground 1:-/ground 9:ok/ground 7:-/ground 4:muted/ground 2:-/ground 5:secondary/ground 4:-/ground 5:ink/ground 1:-/ground 12:muted/ground 1:-/ground 11:muted/ground 1:-/ground 14:muted/ground 1:-/ground 2:muted/ground 1:-/ground 2:muted/ground 1:-/ground
+11: 120:-/ground
+12: 120:-/ground
+13: 120:-/ground
+14: 120:-/ground
+15: 120:-/ground
+16: 120:-/ground
+17: 120:-/ground
+18: 120:-/ground
+19: 120:-/ground
+20: 120:-/ground
+21: 120:-/ground
+22: 120:-/ground
+23: 2:-/ground 1:ok/ground 1:-/ground 6:muted/ground 1:-/ground 5:muted/ground 1:-/ground 8:muted/ground 1:-/ground 3:muted/ground 1:-/ground 5:muted/ground 1:-/ground 5:muted/ground 1:-/ground 1:muted/ground 1:-/ground 3:muted/ground 1:-/ground 4:muted/ground 1:-/ground 6:muted/ground 1:-/ground 5:muted/ground 1:-/ground 6:muted/ground 1:-/ground 1:muted/ground 1:-/ground 11:muted/ground 34:-/ground
+24: 120:-/ground
+25: 1:-/surface 1:-/raised 1:focus/raised+b 1:-/raised 1:-/surface 3:muted/surface 2:-/surface 1:-/raised 1:focus/raised+b 1:-/raised 1:-/surface 4:muted/surface 2:-/surface 1:-/raised 1:focus/raised+b 1:-/raised 1:-/surface 4:muted/surface 2:-/surface 1:-/raised 1:focus/raised+b 1:-/raised 1:-/surface 4:muted/surface 2:-/surface 1:-/raised 2:focus/raised+b 1:-/raised 1:-/surface 5:muted/surface 2:-/surface 1:-/raised 1:focus/raised+b 1:-/raised 1:-/surface 4:muted/surface 37:-/surface 1:muted/surface 1:-/surface 7:muted/surface 1:-/surface 1:muted/surface 1:-/surface 1:muted/surface 1:-/surface 8:muted/surface 1:-/surface

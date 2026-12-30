@@ -3,7 +3,7 @@
 //! Zero filesystem, database, or terminal I/O (`effects = []`). Emits typed [`GaugeEffect`]s
 //! for the synchronous `bins/gauge` edge loop.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use collet_tui::{InputEvent, MouseKind, Reducer, ScrollState, ViewportHeight, clamp_scroll};
 
@@ -86,12 +86,48 @@ pub struct UiState {
     pub status_banner: Option<String>,
 }
 
-/// Pure application state for `gauge` (`8` fields, within budget).
+/// Maximum rolling sparkline samples retained in [`HistoryState`] (60s at 1.0s cadence).
+pub const HISTORY_CAP: usize = 60;
+
+/// Bounded rolling CPU sparkline history for the machine and per-process dossier (`2` fields).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HistoryState {
+    pub cpu_bps: VecDeque<u64>,
+    pub proc_cpu_bps: BTreeMap<ProcessRef, VecDeque<u64>>,
+}
+
+impl HistoryState {
+    fn push_capped(buf: &mut VecDeque<u64>, sample: u64) {
+        if buf.len() >= HISTORY_CAP {
+            let _ = buf.pop_front();
+        }
+        buf.push_back(sample);
+    }
+
+    /// Record aggregate and per-process CPU samples from a newly computed frame,
+    /// pruning exited processes so history memory stays strictly bounded.
+    pub fn record_frame(&mut self, computed: &ComputedFrame) {
+        if let Some(tot) = computed.cpu_total_bps {
+            Self::push_capped(&mut self.cpu_bps, tot.as_u64());
+        }
+        self.proc_cpu_bps
+            .retain(|id, _| computed.proc_rates.contains_key(id));
+        for (&id, pr) in &computed.proc_rates {
+            if let Some(cpu) = pr.cpu_bps {
+                let entry = self.proc_cpu_bps.entry(id).or_default();
+                Self::push_capped(entry, cpu);
+            }
+        }
+    }
+}
+
+/// Pure application state for `gauge` (`9` fields, within budget).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GaugeState {
     pub prev: Option<SystemSnapshot>,
     pub curr: Option<SystemSnapshot>,
     pub computed: ComputedFrame,
+    pub history: HistoryState,
     pub view: ViewConfig,
     pub ui: UiState,
     pub user_hz: u64,
@@ -215,6 +251,7 @@ impl GaugeState {
             prev: None,
             curr: None,
             computed: ComputedFrame::default(),
+            history: HistoryState::default(),
             view,
             ui: UiState::default(),
             user_hz: user_hz.max(1),
@@ -349,6 +386,7 @@ impl Reducer for GaugeReducer {
             GaugeEvent::Snapshot(snap) if !state.view.frozen => {
                 let prev_snap = state.curr.take();
                 state.computed = compute_frame(prev_snap.as_ref(), &snap, state.user_hz);
+                state.history.record_frame(&state.computed);
                 state.prev = prev_snap;
                 state.curr = Some(*snap);
                 state.sync_selection();
