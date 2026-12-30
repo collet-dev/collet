@@ -91,7 +91,7 @@ fn detect_palette(env: &TermEnv<'_>, tier: ColorTier) -> PaletteId {
         return parsed;
     }
     match tier {
-        ColorTier::TrueColor | ColorTier::Ansi256 => PaletteId::ColletDark,
+        ColorTier::TrueColor | ColorTier::Ansi256 => PaletteId::StropCopper,
         ColorTier::Ansi16 | ColorTier::NoColor => PaletteId::AnsiInherited,
     }
 }

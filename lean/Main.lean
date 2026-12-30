@@ -229,6 +229,41 @@ def joinEditorLines (lines : List (List Char)) : List Char :=
   | [l] => l
   | l :: ls => l ++ ('\n' :: joinEditorLines ls)
 
+def parseKeyChord (s : String) : Option Collet.Draw.KeyChord :=
+  match s.splitOn ":" with
+  | [kw, lw, sw, rk] =>
+    let shortOpt := if sw == "-" then none else some (parseNat sw)
+    some { keyWidth := parseNat kw, labelWidth := parseNat lw, shortLabelWidth := shortOpt, rank := parseNat rk }
+  | _ => none
+
+def formatKeptChord (kc : Collet.Draw.KeptChord) : String :=
+  let sh := if kc.useShort then "1" else "0"
+  s!"{kc.index}:{sh}:{kc.width}"
+
+def formatColSpan (sp : Collet.Draw.ColSpan) : String :=
+  s!"{sp.start}:{sp.len}"
+
+def parseOverlayStep (s : String) : Option Collet.Draw.OverlayEditStep :=
+  match s.splitOn ":" with
+  | [rlCsv, ghCsv, curS] =>
+    some { rlBuf := parseCodepoints rlCsv, ghost := parseCodepoints ghCsv, cursorCol := parseNat curS }
+  | _ => none
+
+def parseWadaPalette (args : List String) : Option Collet.Draw.WadaPalette :=
+  let rgbs := args.filterMap parseRgb
+  match rgbs with
+  | [ground, surface, cursorline, raised, selection, pair, flash,
+     ink, secondary, muted, focus, ok, info, warn, danger,
+     onFocus, onDanger, modeInsert, modeVisual, modePending,
+     synKeyword, synString, synType, synFunc, synConst, synComment, synOp] =>
+    some {
+      ground, surface, cursorline, raised, selection, pair, flash,
+      ink, secondary, muted, focus, ok, info, warn, danger,
+      onFocus, onDanger, modeInsert, modeVisual, modePending,
+      synKeyword, synString, synType, synFunc, synConst, synComment, synOp,
+    }
+  | _ => none
+
 def main (args : List String) : IO UInt32 := do
   match args with
   | ["ping"] =>
@@ -448,6 +483,66 @@ def main (args : List String) : IO UInt32 := do
     let mode := if final.viNormal then "N" else "I"
     IO.println s!"{bufCsv}|{final.row}|{final.col}|{mode}"
     return 0
+  | "draw" :: "frac-bar" :: [wS, bpsS] =>
+    let w := parseNat wS
+    let bps := parseNat bpsS
+    let tot := Collet.Draw.totalEighths w bps
+    let cells := Collet.Draw.fractionalBar w bps
+    IO.println s!"{tot}|{formatNatCsv cells}"
+    return 0
+  | "draw" :: "stacked-bar" :: [wS, bpsCsv] =>
+    let w := parseNat wS
+    let segs := parseNatCsv bpsCsv
+    let ws := Collet.Draw.stackedBar w segs
+    let tr := Collet.Draw.stackedBarTrack w segs
+    IO.println s!"{formatNatCsv ws}|{tr}"
+    return 0
+  | "draw" :: "spark" :: [bpsS] =>
+    IO.println s!"{Collet.Draw.sparkLevel (parseNat bpsS)}"
+    return 0
+  | "draw" :: "keycap" :: colsS :: stampS :: rightS :: chordArgs =>
+    let cols := parseNat colsS
+    let stampW := parseNat stampS
+    let rightW := parseNat rightS
+    let chords := chordArgs.filterMap parseKeyChord
+    let plan := Collet.Draw.fitKeycapRail cols stampW chords rightW
+    let rw := Collet.Draw.renderedRailWidth stampW rightW plan
+    let ss := if plan.showStamp then "1" else "0"
+    let sr := if plan.showRight then "1" else "0"
+    let keptStr := if plan.kept.isEmpty then "-" else String.intercalate "," (plan.kept.map formatKeptChord)
+    IO.println s!"{rw}|{ss}:{sr}|{keptStr}"
+    return 0
+  | "draw" :: "columns" :: colsS :: padS :: gutterS :: specArgs =>
+    let specs := specArgs.filterMap parseColumnSpec
+    let spans := Collet.Draw.layoutAlignedColumns specs (parseNat colsS) (parseNat padS) (parseNat gutterS)
+    let spansStr := if spans.isEmpty then "-" else String.intercalate "," (spans.map formatColSpan)
+    IO.println spansStr
+    return 0
+  | "draw" :: "place-cell" :: [startS, lenS, alignS, wS] =>
+    let align := if alignS == "right" then Collet.Draw.ColumnAlign.right else Collet.Draw.ColumnAlign.left
+    let p := Collet.Draw.placeAlignedCell { start := parseNat startS, len := parseNat lenS } align (parseNat wS)
+    IO.println s!"{p.start}:{p.len}"
+    return 0
+  | "draw" :: "split-dock" :: [colsS, minS, dockS, sideS] =>
+    let side := if sideS == "left" then Collet.Draw.DockSide.left else Collet.Draw.DockSide.right
+    match Collet.Draw.resolveSplitDock (parseNat colsS) (parseNat minS) (parseNat dockS) side with
+    | .collapsed p => IO.println s!"collapsed|{p.start}:{p.len}"
+    | .split p div d => IO.println s!"split|{p.start}:{p.len}|{div}|{d.start}:{d.len}"
+    return 0
+  | "draw" :: "overlay" :: stepArgs =>
+    let steps := stepArgs.filterMap parseOverlayStep
+    let res := Collet.Draw.runOverlayTrace steps
+    IO.println s!"{formatCodepoints res.screen}|{res.cursorCol}|{res.prevTotal}"
+    return 0
+  | "draw" :: "palette-audit" :: rgbArgs =>
+    match parseWadaPalette rgbArgs with
+    | none =>
+      IO.eprintln "palette-audit requires 27 r,g,b arguments"
+      return 2
+    | some pal =>
+      let ok := if Collet.Draw.wadaPaletteAudit Collet.Term.relativeLuminanceMillionths pal then "1" else "0"
+      IO.println ok
+      return 0
   | _ =>
-    IO.eprintln "usage: collet-calc <ping|term|tui|proc|diff|index> ..."
+    IO.eprintln "usage: collet-calc <ping|term|tui|draw|proc|diff|index> ..."
     return 2

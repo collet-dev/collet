@@ -6,6 +6,7 @@
     "collet_proc": [],
     "collet_schema": [],
     "collet_term": [],
+    "collet_tests": [],
     "collet_tty": [],
     "collet_tui": [],
     "gauge": [
@@ -28,6 +29,7 @@
     "collet_proc": [],
     "collet_schema": [],
     "collet_term": [],
+    "collet_tests": [],
     "collet_tty": [],
     "collet_tui": [],
     "gauge": [

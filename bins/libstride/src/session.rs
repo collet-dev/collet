@@ -319,15 +319,7 @@ fn resolve_theme(env: &BashPromptEnv) -> (SemanticTokens, ColorTier) {
     let pal = env
         .palette_hint
         .as_deref()
-        .and_then(|name| match name {
-            "collet-dark" => Some(PaletteId::ColletDark),
-            "collet-light" => Some(PaletteId::ColletLight),
-            "alder-dark" => Some(PaletteId::AlderDark),
-            "alder-light" => Some(PaletteId::AlderLight),
-            "strop-copper" => Some(PaletteId::StropCopper),
-            "ansi-inherited" => Some(PaletteId::AnsiInherited),
-            _ => None,
-        })
+        .and_then(PaletteId::from_name)
         .unwrap_or(caps.preferred_palette);
     let tier = if env.no_color {
         ColorTier::NoColor

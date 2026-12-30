@@ -518,11 +518,12 @@ mod tests {
     #[test]
     fn all_7_roles_meet_wcag_4_5_over_all_diff_washes_and_palettes() {
         let palettes = [
-            PaletteId::ColletDark,
-            PaletteId::ColletLight,
-            PaletteId::AlderDark,
-            PaletteId::AlderLight,
             PaletteId::StropCopper,
+            PaletteId::AlderOlive,
+            PaletteId::AlderDark,
+            PaletteId::ColletDark,
+            PaletteId::AlderLight,
+            PaletteId::ColletLight,
         ];
         let roles = [
             SyntaxRole::Plain,

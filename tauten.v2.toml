@@ -63,7 +63,7 @@ allowed_deps = ["collet_term", "collet_schema", "collet_tui", "collet_index", "c
 [components.stride_builtin]
 match = ["stride_builtin", "stride_builtin::**"]
 effects = ["fs.read", "clock", "env", "unsafe", "ffi"]
-allowed_deps = ["collet_term", "collet_index"]
+allowed_deps = ["collet_term", "collet_tui", "collet_index"]
 
 # --- Dev Conformance Package ---
 

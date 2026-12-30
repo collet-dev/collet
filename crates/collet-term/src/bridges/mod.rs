@@ -170,11 +170,17 @@ pub fn audit_palette_contrast(tokens: &SemanticTokens) -> ContrastAuditReport {
     let ansi16_ok = ansi16_palette_contrast_ok(a16.background, &a16.slots);
     let mut checks = Vec::new();
 
-    if let (TermColor::Rgb(ground), TermColor::Rgb(surface)) =
-        (tokens.planes.ground, tokens.planes.surface)
-    {
-        for (surf_name, bg) in [("ground", ground), ("surface", surface)] {
-            let pairs: [(&str, TermColor, u32); 11] = [
+    if let (TermColor::Rgb(ground), TermColor::Rgb(surface), TermColor::Rgb(cursorline)) = (
+        tokens.planes.ground,
+        tokens.planes.surface,
+        tokens.planes.cursorline,
+    ) {
+        for (surf_name, bg) in [
+            ("ground", ground),
+            ("surface", surface),
+            ("cursorline", cursorline),
+        ] {
+            let pairs: [(&str, TermColor, u32); 13] = [
                 ("ink", tokens.inks.ink, MIN_WCAG_CONTRAST_X100),
                 ("secondary", tokens.inks.secondary, MIN_WCAG_CONTRAST_X100),
                 ("muted", tokens.inks.muted, MIN_MUTED_CONTRAST_X100),
@@ -198,6 +204,16 @@ pub fn audit_palette_contrast(tokens: &SemanticTokens) -> ContrastAuditReport {
                     tokens.syntax.type_name,
                     MIN_WCAG_CONTRAST_X100,
                 ),
+                (
+                    "syntax.comment",
+                    tokens.syntax.comment,
+                    MIN_MUTED_CONTRAST_X100,
+                ),
+                (
+                    "syntax.operator",
+                    tokens.syntax.operator,
+                    MIN_WCAG_CONTRAST_X100,
+                ),
             ];
             for (name, color, min_req) in pairs {
                 if let TermColor::Rgb(fg) = color {
@@ -205,6 +221,7 @@ pub fn audit_palette_contrast(tokens: &SemanticTokens) -> ContrastAuditReport {
                 }
             }
         }
+        push_mode_and_wash_checks(&mut checks, tokens);
     }
 
     for (idx, &slot_rgb) in a16.slots.iter().enumerate().skip(1) {
@@ -230,6 +247,62 @@ pub fn audit_palette_contrast(tokens: &SemanticTokens) -> ContrastAuditReport {
         ansi16_passed: ansi16_ok,
         all_passed: type_distinct && ansi16_ok && all_rows_ok,
         checks,
+    }
+}
+
+fn push_mode_and_wash_checks(checks: &mut Vec<ContrastCheckRow>, tokens: &SemanticTokens) {
+    let extra: [(&str, &'static str, TermColor, TermColor); 9] = [
+        (
+            "focus",
+            "raised",
+            tokens.accents.focus,
+            tokens.planes.raised,
+        ),
+        (
+            "modes.on_focus",
+            "focus",
+            tokens.modes.on_focus,
+            tokens.accents.focus,
+        ),
+        (
+            "modes.on_focus",
+            "mode_ins",
+            tokens.modes.on_focus,
+            tokens.modes.insert,
+        ),
+        (
+            "modes.on_focus",
+            "mode_vis",
+            tokens.modes.on_focus,
+            tokens.modes.visual,
+        ),
+        (
+            "modes.on_focus",
+            "mode_pnd",
+            tokens.modes.on_focus,
+            tokens.modes.pending,
+        ),
+        (
+            "modes.on_danger",
+            "danger",
+            tokens.modes.on_danger,
+            tokens.accents.danger,
+        ),
+        ("ink", "select", tokens.inks.ink, tokens.planes.selection),
+        ("ink", "pair", tokens.inks.ink, tokens.planes.pair),
+        ("ink", "flash", tokens.inks.ink, tokens.planes.flash),
+    ];
+    for (role, surf, fg, bg) in extra {
+        if let (TermColor::Rgb(fg_rgb), TermColor::Rgb(bg_rgb)) = (fg, bg) {
+            push_check(
+                checks,
+                role.to_string(),
+                surf,
+                fg_rgb,
+                bg_rgb,
+                MIN_WCAG_CONTRAST_X100,
+            );
+        }
     }
 }
 

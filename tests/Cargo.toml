@@ -12,14 +12,16 @@ description = "Workspace Lean 4 differential suite and real PTY conformance harn
 [lints]
 workspace = true
 
+[dependencies]
+collet-term.workspace = true
+collet-tui.workspace = true
+
 [dev-dependencies]
 collet-diff.workspace = true
 collet-index.workspace = true
 collet-proc.workspace = true
 collet-schema.workspace = true
-collet-term.workspace = true
 collet-tty.workspace = true
-collet-tui.workspace = true
 portable-pty.workspace = true
 proptest.workspace = true
 rustix.workspace = true
@@ -29,6 +31,10 @@ tempfile.workspace = true
 [[test]]
 name = "lean_differential"
 path = "lean_differential.rs"
+
+[[test]]
+name = "look_plates"
+path = "look_plates.rs"
 
 [[test]]
 name = "pty_smoke"

@@ -5,7 +5,7 @@ use core::fmt::Write as _;
 use crate::caps::ColorTier;
 use crate::contrast::Ansi16Palette;
 use crate::palettes::{
-    ALDER_DARK, ALDER_LIGHT, ANSI_INHERITED, COLLET_DARK, COLLET_LIGHT, STROP_COPPER,
+    ALDER_DARK, ALDER_LIGHT, ALDER_OLIVE, ANSI_INHERITED, COLLET_DARK, COLLET_LIGHT, STROP_COPPER,
     ansi16_palette_for,
 };
 
@@ -74,43 +74,53 @@ impl TermColor {
     }
 }
 
-/// Built-in compiled Collet/Alder/Strop semantic palettes.
+/// Built-in compiled Collet/Alder/Strop semantic palettes (7 variants <= 16).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PaletteId {
-    ColletDark,
-    ColletLight,
-    AlderDark,
-    AlderLight,
     StropCopper,
+    AlderOlive,
+    AlderDark,
+    ColletDark,
+    AlderLight,
+    ColletLight,
     AnsiInherited,
 }
 
 impl PaletteId {
     /// All compiled palette identifiers in canonical order.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::StropCopper,
-        Self::ColletDark,
-        Self::ColletLight,
+        Self::AlderOlive,
         Self::AlderDark,
+        Self::ColletDark,
         Self::AlderLight,
+        Self::ColletLight,
         Self::AnsiInherited,
     ];
 
-    /// Resolve a palette name or alias case-insensitively (RFC-0005 Law 4).
+    /// Resolve a palette name or alias case-insensitively (RFC-0005 Law 4, RFC-0006 §2.1).
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
         let trimmed = name.trim();
         if trimmed.eq_ignore_ascii_case("strop-copper")
             || trimmed.eq_ignore_ascii_case("copper")
             || trimmed.eq_ignore_ascii_case("strop")
+            || trimmed.eq_ignore_ascii_case("wada-263")
         {
             Some(Self::StropCopper)
+        } else if trimmed.eq_ignore_ascii_case("alder-olive")
+            || trimmed.eq_ignore_ascii_case("olive")
+            || trimmed.eq_ignore_ascii_case("wada-268")
+        {
+            Some(Self::AlderOlive)
         } else if trimmed.eq_ignore_ascii_case("alder-dark")
             || trimmed.eq_ignore_ascii_case("alder")
         {
             Some(Self::AlderDark)
         } else if trimmed.eq_ignore_ascii_case("alder-light")
+            || trimmed.eq_ignore_ascii_case("copper-light")
             || trimmed.eq_ignore_ascii_case("light")
+            || trimmed.eq_ignore_ascii_case("wada-343")
         {
             Some(Self::AlderLight)
         } else if trimmed.eq_ignore_ascii_case("collet-dark")
@@ -133,11 +143,12 @@ impl PaletteId {
     #[must_use]
     pub const fn canonical_name(self) -> &'static str {
         match self {
-            Self::ColletDark => "collet-dark",
-            Self::ColletLight => "collet-light",
-            Self::AlderDark => "alder-dark",
-            Self::AlderLight => "alder-light",
             Self::StropCopper => "strop-copper",
+            Self::AlderOlive => "alder-olive",
+            Self::AlderDark => "alder-dark",
+            Self::ColletDark => "collet-dark",
+            Self::AlderLight => "alder-light",
+            Self::ColletLight => "collet-light",
             Self::AnsiInherited => "ansi-inherited",
         }
     }
@@ -149,13 +160,16 @@ impl PaletteId {
     }
 }
 
-/// Background plane tokens (9 fields, within `max_struct_fields = 12`).
+/// Background plane tokens (12 fields, within `max_struct_fields = 12`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlaneTokens {
     pub ground: TermColor,
     pub surface: TermColor,
     pub raised: TermColor,
+    pub cursorline: TermColor,
     pub selection: TermColor,
+    pub pair: TermColor,
+    pub flash: TermColor,
     pub diff_add_bg: TermColor,
     pub diff_del_bg: TermColor,
     pub diff_add_word_bg: TermColor,
@@ -195,13 +209,24 @@ pub struct SyntaxTokens {
     pub operator: TermColor,
 }
 
-/// Complete semantic design token bundle shared across all Collet instruments (`5` fields).
+/// Modal Vi badge & solid hanko stamp contrast inks (5 fields, within `max_struct_fields = 12`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModeTokens {
+    pub on_focus: TermColor,
+    pub on_danger: TermColor,
+    pub insert: TermColor,
+    pub visual: TermColor,
+    pub pending: TermColor,
+}
+
+/// Complete semantic design token bundle shared across all Collet instruments (`6` fields).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SemanticTokens {
     pub id: PaletteId,
     pub planes: PlaneTokens,
     pub inks: InkTokens,
     pub accents: AccentTokens,
+    pub modes: ModeTokens,
     pub syntax: SyntaxTokens,
 }
 
@@ -210,11 +235,12 @@ impl SemanticTokens {
     #[must_use]
     pub const fn for_palette(id: PaletteId) -> Self {
         match id {
-            PaletteId::ColletDark => COLLET_DARK,
-            PaletteId::ColletLight => COLLET_LIGHT,
-            PaletteId::AlderDark => ALDER_DARK,
-            PaletteId::AlderLight => ALDER_LIGHT,
             PaletteId::StropCopper => STROP_COPPER,
+            PaletteId::AlderOlive => ALDER_OLIVE,
+            PaletteId::AlderDark => ALDER_DARK,
+            PaletteId::ColletDark => COLLET_DARK,
+            PaletteId::AlderLight => ALDER_LIGHT,
+            PaletteId::ColletLight => COLLET_LIGHT,
             PaletteId::AnsiInherited => ANSI_INHERITED,
         }
     }
@@ -277,6 +303,20 @@ impl SgrStyle {
     #[must_use]
     pub const fn with_reverse(mut self) -> Self {
         self.reverse = true;
+        self
+    }
+
+    /// Set dim attribute.
+    #[must_use]
+    pub const fn with_dim(mut self) -> Self {
+        self.dim = true;
+        self
+    }
+
+    /// Set italic attribute.
+    #[must_use]
+    pub const fn with_italic(mut self) -> Self {
+        self.italic = true;
         self
     }
 
@@ -457,19 +497,29 @@ const fn ansi256_to_ansi16(idx: u8) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::contrast::{
-        MIN_MUTED_CONTRAST_X100, MIN_WCAG_CONTRAST_X100, ansi16_palette_contrast_ok,
-        wcag_contrast_x100,
-    };
+    use crate::contrast::ansi16_palette_contrast_ok;
 
     #[test]
-    fn palette_from_name_resolves_all_aliases_and_strop_planes_exact() {
+    fn palette_from_name_resolves_all_aliases_and_wada_planes_exact() {
         assert_eq!(
             PaletteId::from_name("strop-copper"),
             Some(PaletteId::StropCopper)
         );
         assert_eq!(PaletteId::from_name("copper"), Some(PaletteId::StropCopper));
         assert_eq!(PaletteId::from_name("strop"), Some(PaletteId::StropCopper));
+        assert_eq!(
+            PaletteId::from_name("wada-263"),
+            Some(PaletteId::StropCopper)
+        );
+        assert_eq!(
+            PaletteId::from_name("alder-olive"),
+            Some(PaletteId::AlderOlive)
+        );
+        assert_eq!(PaletteId::from_name("olive"), Some(PaletteId::AlderOlive));
+        assert_eq!(
+            PaletteId::from_name("wada-268"),
+            Some(PaletteId::AlderOlive)
+        );
         assert_eq!(PaletteId::from_name("carbide"), Some(PaletteId::ColletDark));
         assert_eq!(
             PaletteId::from_name("collet-dark"),
@@ -487,6 +537,14 @@ mod tests {
             PaletteId::from_name("alder-light"),
             Some(PaletteId::AlderLight)
         );
+        assert_eq!(
+            PaletteId::from_name("copper-light"),
+            Some(PaletteId::AlderLight)
+        );
+        assert_eq!(
+            PaletteId::from_name("wada-343"),
+            Some(PaletteId::AlderLight)
+        );
         assert_eq!(PaletteId::from_name("ansi"), Some(PaletteId::AnsiInherited));
         assert_eq!(
             PaletteId::from_name("ansi-inherited"),
@@ -498,54 +556,40 @@ mod tests {
         assert_eq!(strop.planes.ground, TermColor::rgb(0x20, 0x1E, 0x1C));
         assert_eq!(strop.planes.surface, TermColor::rgb(0x2A, 0x28, 0x26));
         assert_eq!(strop.planes.raised, TermColor::rgb(0x35, 0x32, 0x2F));
+        assert_eq!(strop.planes.selection, TermColor::rgb(0x2F, 0x41, 0x49));
+        assert_eq!(strop.accents.focus, TermColor::rgb(0xE8, 0x98, 0x5F));
+        assert_eq!(strop.syntax.type_name, TermColor::rgb(0xB5, 0xDE, 0xCC));
+
+        let olive = SemanticTokens::for_palette(PaletteId::AlderOlive);
+        assert_eq!(olive.planes.ground, TermColor::rgb(0x1A, 0x20, 0x19));
+        assert_eq!(olive.accents.focus, TermColor::rgb(0xE2, 0x9A, 0x52));
+        assert_eq!(olive.syntax.type_name, TermColor::rgb(0xBC, 0xE4, 0xE5));
+
+        let light = SemanticTokens::for_palette(PaletteId::AlderLight);
+        assert_eq!(light.planes.ground, TermColor::rgb(0xF7, 0xF4, 0xED));
+        assert_eq!(light.accents.focus, TermColor::rgb(0x8D, 0x3F, 0x16));
     }
 
     #[test]
-    fn all_rgb_palettes_meet_wcag_and_distinct_type_name_and_ansi16() {
+    fn all_rgb_palettes_meet_wada_wcag_and_distinct_type_name_and_ansi16() {
         let palettes = [
-            PaletteId::ColletDark,
-            PaletteId::ColletLight,
-            PaletteId::AlderDark,
-            PaletteId::AlderLight,
             PaletteId::StropCopper,
+            PaletteId::AlderOlive,
+            PaletteId::AlderDark,
+            PaletteId::ColletDark,
+            PaletteId::AlderLight,
+            PaletteId::ColletLight,
         ];
         for id in palettes {
             let t = SemanticTokens::for_palette(id);
+            assert!(
+                crate::contrast::wada_palette_audit(&t),
+                "palette {id:?} failed wada_palette_audit"
+            );
             assert_ne!(
                 t.syntax.type_name, t.accents.focus,
                 "palette {id:?}: syntax.type_name must be distinct from accents.focus"
             );
-            for bg in [t.planes.ground, t.planes.surface] {
-                let TermColor::Rgb(bg_rgb) = bg else {
-                    panic!("expected RGB ground/surface");
-                };
-                for (name, fg) in [
-                    ("ink", t.inks.ink),
-                    ("secondary", t.inks.secondary),
-                    ("focus", t.accents.focus),
-                    ("ok", t.accents.ok),
-                    ("info", t.accents.info),
-                    ("warn", t.accents.warn),
-                    ("danger", t.accents.danger),
-                    ("syntax.type_name", t.syntax.type_name),
-                    ("syntax.keyword", t.syntax.keyword),
-                    ("syntax.string", t.syntax.string),
-                    ("syntax.constant", t.syntax.constant),
-                ] {
-                    let TermColor::Rgb(fg_rgb) = fg else {
-                        panic!("expected RGB fg");
-                    };
-                    let ratio = wcag_contrast_x100(fg_rgb, bg_rgb);
-                    assert!(
-                        ratio >= MIN_WCAG_CONTRAST_X100,
-                        "palette {id:?} role {name} contrast {ratio} < 450"
-                    );
-                }
-                let TermColor::Rgb(muted_rgb) = t.inks.muted else {
-                    panic!("expected RGB muted");
-                };
-                assert!(wcag_contrast_x100(muted_rgb, bg_rgb) >= MIN_MUTED_CONTRAST_X100);
-            }
             let a16 = t.ansi16_palette();
             assert!(
                 ansi16_palette_contrast_ok(a16.background, &a16.slots),

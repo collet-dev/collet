@@ -323,10 +323,11 @@ fn run_list(json: bool) -> Result<i32, String> {
     } else {
         for p in PaletteId::ALL {
             let aliases = match p {
-                PaletteId::StropCopper => " (aliases: copper, strop)",
+                PaletteId::StropCopper => " (aliases: copper, strop, wada-263)",
+                PaletteId::AlderOlive => " (aliases: olive, wada-268)",
                 PaletteId::ColletDark => " (alias: carbide)",
                 PaletteId::AlderDark => " (alias: alder)",
-                PaletteId::AlderLight => " (alias: light)",
+                PaletteId::AlderLight => " (aliases: copper-light, light, wada-343)",
                 PaletteId::AnsiInherited => " (aliases: ansi, inherited)",
                 PaletteId::ColletLight => "",
             };

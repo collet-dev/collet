@@ -27,11 +27,15 @@ use collet_proc::{
 use collet_term::{
     PaletteId, PromptBuilder, Rgb, SemanticTokens, SgrStyle, TabWidth, ansi16_palette_contrast_ok,
     is_forbidden_control, next_tab_stop, relative_luminance_millionths, sanitize,
-    strip_readline_ignored, wcag_contrast_x100,
+    strip_readline_ignored, wada_palette_audit, wcag_contrast_x100,
 };
+use collet_tests::vt_sim::VtLineSim;
 use collet_tui::{
-    CellGrid, CellWidth, ColumnSpec, CutMode, ScrollState, ViewportHeight, apportion_table,
-    clamp_scroll, cut,
+    CellGrid, CellWidth, ColSpan, ColumnAlign, ColumnSpec, CursorShape, CutMode, DockLayout,
+    DockSide, InlineOverlayState, KeyChordSpec, OverlayRequest, ScrollState, ViewportHeight,
+    apportion_table, clamp_scroll, cut, fit_keycap_specs, fractional_bar_cells,
+    layout_aligned_columns, place_aligned_cell, rendered_rail_width, resolve_split_dock,
+    spark_level, stacked_bar_segments, total_eighths,
 };
 use proptest::prelude::*;
 
@@ -1558,5 +1562,276 @@ fn diff_hex_bijection_and_json_fold_match_lean() {
             if c1 { "1" } else { "0" }.into(),
         ]);
         assert_eq!(format!("1|{vis_csv}|{all_csv}"), lean);
+    }
+}
+
+// --- RFC-0006 `Collet.Draw` Laws I–VII Differential Suite ---
+
+fn format_rgb_arg(c: collet_term::TermColor) -> String {
+    let collet_term::TermColor::Rgb(rgb) = c else {
+        panic!("expected RGB token");
+    };
+    format!("{},{},{}", rgb.r, rgb.g, rgb.b)
+}
+
+#[test]
+fn diff_draw_wada_palette_audit_matches_lean_for_all_rgb_palettes() {
+    let rgb_palettes = [
+        PaletteId::StropCopper,
+        PaletteId::AlderOlive,
+        PaletteId::AlderDark,
+        PaletteId::ColletDark,
+        PaletteId::AlderLight,
+        PaletteId::ColletLight,
+    ];
+    for id in rgb_palettes {
+        let t = SemanticTokens::for_palette(id);
+        let rust_ok = wada_palette_audit(&t);
+        assert!(rust_ok, "palette {id:?} failed Rust wada_palette_audit");
+        let args = vec![
+            "draw".into(),
+            "palette-audit".into(),
+            format_rgb_arg(t.planes.ground),
+            format_rgb_arg(t.planes.surface),
+            format_rgb_arg(t.planes.cursorline),
+            format_rgb_arg(t.planes.raised),
+            format_rgb_arg(t.planes.selection),
+            format_rgb_arg(t.planes.pair),
+            format_rgb_arg(t.planes.flash),
+            format_rgb_arg(t.inks.ink),
+            format_rgb_arg(t.inks.secondary),
+            format_rgb_arg(t.inks.muted),
+            format_rgb_arg(t.accents.focus),
+            format_rgb_arg(t.accents.ok),
+            format_rgb_arg(t.accents.info),
+            format_rgb_arg(t.accents.warn),
+            format_rgb_arg(t.accents.danger),
+            format_rgb_arg(t.modes.on_focus),
+            format_rgb_arg(t.modes.on_danger),
+            format_rgb_arg(t.modes.insert),
+            format_rgb_arg(t.modes.visual),
+            format_rgb_arg(t.modes.pending),
+            format_rgb_arg(t.syntax.keyword),
+            format_rgb_arg(t.syntax.string),
+            format_rgb_arg(t.syntax.type_name),
+            format_rgb_arg(t.syntax.function),
+            format_rgb_arg(t.syntax.constant),
+            format_rgb_arg(t.syntax.comment),
+            format_rgb_arg(t.syntax.operator),
+        ];
+        let lean_ok = run_oracle(&args);
+        assert_eq!(lean_ok, "1", "palette {id:?} failed Lean wadaPaletteAudit");
+
+        // Adversarial mutation: alias syntax.type_name == accents.focus must fail both.
+        let mut mutated = t;
+        mutated.syntax.type_name = mutated.accents.focus;
+        assert!(!wada_palette_audit(&mutated));
+        let mut bad_args = args;
+        bad_args[24] = bad_args[12].clone(); // synType := focus
+        assert_eq!(run_oracle(&bad_args), "0");
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(48))]
+
+    #[test]
+    fn diff_draw_fractional_bar_stacked_bar_and_spark_match_lean(
+        width in 0u16..48,
+        bps in 0u64..12_500,
+        segs in prop::collection::vec(0u64..5_000, 0..6),
+    ) {
+        let tot = total_eighths(width, bps);
+        let cells: Vec<usize> = fractional_bar_cells(width, bps)
+            .into_iter()
+            .map(usize::from)
+            .collect();
+        let lean_frac = run_oracle(&[
+            "draw".into(),
+            "frac-bar".into(),
+            width.to_string(),
+            bps.to_string(),
+        ]);
+        prop_assert_eq!(format!("{tot}|{}", encode_nats(&cells)), lean_frac);
+
+        let (sw, tr) = stacked_bar_segments(width, &segs);
+        let sw_us: Vec<usize> = sw.into_iter().map(usize::from).collect();
+        let segs_us: Vec<usize> = segs.iter().map(|&v| v as usize).collect();
+        let lean_stack = run_oracle(&[
+            "draw".into(),
+            "stacked-bar".into(),
+            width.to_string(),
+            encode_nats(&segs_us),
+        ]);
+        prop_assert_eq!(format!("{}|{tr}", encode_nats(&sw_us)), lean_stack);
+
+        let sp = spark_level(bps);
+        let lean_spark = run_oracle(&["draw".into(), "spark".into(), bps.to_string()]);
+        prop_assert_eq!(sp.to_string(), lean_spark);
+    }
+
+    #[test]
+    fn diff_draw_keycap_rail_matches_lean(
+        cols in 0u16..140,
+        stamp_w in 0u16..14,
+        right_w in 0u16..20,
+        chords in prop::collection::vec(
+            (1u16..7, 2u16..12, prop::option::of(1u16..6), 0u8..4),
+            0..7
+        ),
+    ) {
+        let specs: Vec<KeyChordSpec> = chords
+            .iter()
+            .map(|&(kw, lw, sw, rk)| KeyChordSpec {
+                key_width: kw,
+                label_width: lw,
+                short_label_width: sw,
+                rank: rk,
+            })
+            .collect();
+        let plan = fit_keycap_specs(cols, stamp_w, &specs, right_w);
+        let rw = rendered_rail_width(stamp_w, right_w, &plan);
+        let kept_s = if plan.kept.is_empty() {
+            "-".to_string()
+        } else {
+            plan.kept
+                .iter()
+                .map(|kc| format!("{}:{}:{}", kc.index, usize::from(kc.use_short), kc.width))
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        let rust_out = format!(
+            "{rw}|{}:{}|{kept_s}",
+            usize::from(plan.show_stamp),
+            usize::from(plan.show_right)
+        );
+
+        let mut args = vec![
+            "draw".into(),
+            "keycap".into(),
+            cols.to_string(),
+            stamp_w.to_string(),
+            right_w.to_string(),
+        ];
+        for s in &specs {
+            let sw = s
+                .short_label_width
+                .map_or_else(|| "-".to_string(), |v| v.to_string());
+            args.push(format!("{}:{}:{sw}:{}", s.key_width, s.label_width, s.rank));
+        }
+        let lean_out = run_oracle(&args);
+        prop_assert_eq!(rust_out, lean_out);
+    }
+
+    #[test]
+    fn diff_draw_aligned_columns_and_split_dock_match_lean(
+        cols in 0u16..160,
+        left_pad in 0u16..8,
+        gutter in 0u16..5,
+        specs in prop::collection::vec((1u16..12, 0u16..24, 0u16..4), 0..6),
+        min_total in 0u16..140,
+        dock_cols in 0u16..60,
+        left_side in any::<bool>(),
+        content_w in 0u16..30,
+    ) {
+        let col_specs: Vec<ColumnSpec> = specs
+            .iter()
+            .map(|&(mn, mx, w)| ColumnSpec::flex(mn, mx, w))
+            .collect();
+        let spans = layout_aligned_columns(&col_specs, cols, left_pad, gutter);
+        let rust_spans = if spans.is_empty() {
+            "-".to_string()
+        } else {
+            spans
+                .iter()
+                .map(|sp| format!("{}:{}", sp.start, sp.len))
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        let mut args = vec![
+            "draw".into(),
+            "columns".into(),
+            cols.to_string(),
+            left_pad.to_string(),
+            gutter.to_string(),
+        ];
+        for s in &col_specs {
+            args.push(format!("{}:{}:{}", s.min_width, s.max_width, s.weight));
+        }
+        prop_assert_eq!(rust_spans, run_oracle(&args));
+
+        let sample_span = spans.first().copied().unwrap_or(ColSpan::new(left_pad, 10));
+        let place_r = place_aligned_cell(sample_span, ColumnAlign::Right, content_w);
+        let lean_place = run_oracle(&[
+            "draw".into(),
+            "place-cell".into(),
+            sample_span.start.to_string(),
+            sample_span.len.to_string(),
+            "right".into(),
+            content_w.to_string(),
+        ]);
+        prop_assert_eq!(format!("{}:{}", place_r.start, place_r.len), lean_place);
+
+        let side = if left_side { DockSide::Left } else { DockSide::Right };
+        let dock_out = match resolve_split_dock(cols, min_total, dock_cols, side) {
+            DockLayout::Collapsed { primary } => format!("collapsed|{}:{}", primary.start, primary.len),
+            DockLayout::Split { primary, divider_col, dock } => {
+                format!("split|{}:{}|{divider_col}|{}:{}", primary.start, primary.len, dock.start, dock.len)
+            }
+        };
+        let lean_dock = run_oracle(&[
+            "draw".into(),
+            "split-dock".into(),
+            cols.to_string(),
+            min_total.to_string(),
+            dock_cols.to_string(),
+            if left_side { "left" } else { "right" }.into(),
+        ]);
+        prop_assert_eq!(dock_out, lean_dock);
+    }
+
+    #[test]
+    fn diff_draw_inline_overlay_trace_matches_lean_via_vt_sim(
+        steps in prop::collection::vec(
+            ("[a-z0-9_-]{0,16}", "[a-z0-9_-]{0,12}", 0usize..16),
+            1..8
+        )
+    ) {
+        let mut vt = VtLineSim::new(80, 4);
+        let mut overlay = InlineOverlayState::new();
+        let mut out = Vec::new();
+        let mut args = vec!["draw".into(), "overlay".into()];
+        let mut prev_rl = String::new();
+        for (rl, gh, raw_cur) in &steps {
+            let cur = (*raw_cur).min(rl.len());
+            vt.apply_readline_redraw(0, &prev_rl, rl, cur);
+            let ghost_opt = if gh.is_empty() { None } else { Some(gh.as_str()) };
+            overlay.render_delta(
+                &OverlayRequest {
+                    prompt_col: 0,
+                    buf: rl,
+                    spans: &[],
+                    cursor_byte: cur,
+                    ghost: ghost_opt,
+                    ghost_style: SgrStyle::PLAIN.with_dim(),
+                    default_style: SgrStyle::PLAIN,
+                    term_cols: 80,
+                    cursor_shape: CursorShape::SteadyBar,
+                    tier: collet_term::ColorTier::TrueColor,
+                },
+                &mut out,
+            );
+            vt.feed(&out);
+            args.push(format!("{}:{}:{cur}", encode_codepoints(rl), encode_codepoints(gh)));
+            prev_rl.clone_from(rl);
+        }
+        let rust_summary = format!(
+            "{}|{}|{}",
+            encode_codepoints(&vt.row_text_trimmed(0)),
+            vt.cursor_pos().0,
+            overlay.prev_overlay_cols()
+        );
+        let lean_out = run_oracle(&args);
+        prop_assert_eq!(rust_summary, lean_out);
     }
 }
