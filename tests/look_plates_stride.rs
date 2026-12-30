@@ -428,3 +428,266 @@ fn vt_sim_vi_modal_esc_h_l_dw_i_and_decscusr_transitions() {
     assert_eq!(vt.cursor_shape(), Some(6));
     assert!(vt.sync_balanced());
 }
+
+fn sample_tab_candidates() -> Vec<collet_index::CompletionItem> {
+    use collet_index::{CompletionItem, CompletionKind};
+    let rows = [
+        (
+            "--nocapture",
+            CompletionKind::Flag,
+            "Do not capture stdout/stderr of passing tests",
+        ),
+        (
+            "--all-targets",
+            CompletionKind::Flag,
+            "Test all targets (lib, bins, examples, tests, benches)",
+        ),
+        (
+            "--release",
+            CompletionKind::Flag,
+            "Build test artifacts in release mode with optimizations",
+        ),
+        (
+            "--lib",
+            CompletionKind::Flag,
+            "Test only this package's library unit tests",
+        ),
+        (
+            "--test",
+            CompletionKind::Subcommand,
+            "Test only the specified integration test target",
+        ),
+        (
+            "--doc",
+            CompletionKind::Flag,
+            "Test only this library's documentation examples",
+        ),
+        (
+            "--no-fail-fast",
+            CompletionKind::Flag,
+            "Run all tests regardless of individual failures",
+        ),
+        (
+            "--locked",
+            CompletionKind::Flag,
+            "Assert that Cargo.lock will remain unchanged",
+        ),
+    ];
+    rows.into_iter()
+        .enumerate()
+        .map(|(i, (lbl, kind, desc))| CompletionItem {
+            insert: lbl.to_string(),
+            display: lbl.to_string(),
+            desc: desc.to_string(),
+            kind,
+            score: 1_000u32.saturating_sub(u32::try_from(i).unwrap_or(0)),
+        })
+        .collect()
+}
+
+fn sample_ctrl_r_drawer_state() -> collet_index::DrawerState {
+    use collet_index::{DrawerCandidate, DrawerKind, DrawerState, HistoryScopeWire};
+    let mut st = DrawerState::new(DrawerKind::History, "cargo test");
+    st.scope = HistoryScopeWire::Cwd;
+    st.exit_zero_only = true;
+    let items = vec![
+        DrawerCandidate {
+            id: 1,
+            label: "cargo test --workspace --all-targets".to_string(),
+            meta: "✓ 0  1.8s  4m ago".to_string(),
+            score: 980,
+            positions: vec![0, 1, 2, 3, 4, 6, 7, 8, 9],
+        },
+        DrawerCandidate {
+            id: 2,
+            label: "cargo test -p collet-proc -- --nocapture".to_string(),
+            meta: "✓ 0  0.6s  11m ago".to_string(),
+            score: 920,
+            positions: vec![0, 1, 2, 3, 4, 6, 7, 8, 9],
+        },
+        DrawerCandidate {
+            id: 3,
+            label: "cargo test -p collet-diff renders_100k_line_diff".to_string(),
+            meta: "✓ 0  0.4s  28m ago".to_string(),
+            score: 880,
+            positions: vec![0, 1, 2, 3, 4, 6, 7, 8, 9],
+        },
+        DrawerCandidate {
+            id: 4,
+            label: "cargo test -p collet-index --test lean_differential".to_string(),
+            meta: "✓ 0  0.9s  1h ago".to_string(),
+            score: 840,
+            positions: vec![0, 1, 2, 3, 4, 6, 7, 8, 9],
+        },
+        DrawerCandidate {
+            id: 5,
+            label: "cargo clippy --all-targets -- -D warnings && cargo test".to_string(),
+            meta: "✓ 0  4.2s  2h ago".to_string(),
+            score: 790,
+            positions: vec![45, 46, 47, 48, 49, 51, 52, 53, 54],
+        },
+        DrawerCandidate {
+            id: 6,
+            label: "cargo test --doc -p collet-term".to_string(),
+            meta: "✓ 0  0.3s  3h ago".to_string(),
+            score: 760,
+            positions: vec![0, 1, 2, 3, 4, 6, 7, 8, 9],
+        },
+    ];
+    st.set_items(items, 2_840, 400);
+    st
+}
+
+#[test]
+fn stride_r1a_tab_popup_and_r1d_ctrl_r_drawer_match_plates_and_pass_full_audit() {
+    use collet_index::{CompletionCardOpts, render_drawer_grid, render_tab_popup_plate};
+    let tokens = SemanticTokens::for_palette(PaletteId::StropCopper);
+
+    // 1. R1a Tab Completion Popup Card (114x16)
+    let inp_ok = sample_prompt_inputs(0, PromptStyle::KilnStamp);
+    let items = sample_tab_candidates();
+    let render_r1a = |geom: ViewportGeom, toks: &SemanticTokens, _tier: ColorTier| {
+        let opts = CompletionCardOpts {
+            cmd_label: "cargo test",
+            matched_prefix: "--",
+            items: &items,
+            selected: 0,
+            source_hint: "static spec · 0.1 ms",
+            max_cols: geom.cols,
+            max_visible: 8,
+        };
+        let (grid, pmeta, keycap_row) = render_tab_popup_plate(
+            geom.cols,
+            geom.rows,
+            &inp_ok,
+            "cargo test -p collet-proc --",
+            &opts,
+            toks,
+        );
+        let meta = PlateMeta {
+            cursor: Some(CursorPlacement::HIDDEN),
+            keycap_rows: vec![keycap_row],
+            hanko_spans: pmeta
+                .hanko_spans
+                .into_iter()
+                .map(|(row, start_col, len)| HankoSpan {
+                    row,
+                    start_col,
+                    len,
+                })
+                .collect(),
+            ..PlateMeta::default()
+        };
+        (grid, meta)
+    };
+
+    let (grid_r1a, _) = render_r1a(ViewportGeom::new(114, 16), &tokens, ColorTier::TrueColor);
+    assert_plate_golden(
+        "stride/r1a_tab_popup.plate",
+        "stride/r1a_tab_popup",
+        &grid_r1a,
+        &tokens,
+    );
+    let r1a_violations = audit_plate_matrix(16, render_r1a);
+    assert!(
+        r1a_violations.is_empty(),
+        "FrameAuditor found {} violation(s) on r1a_tab_popup:\n{:#?}",
+        r1a_violations.len(),
+        r1a_violations.iter().take(6).collect::<Vec<_>>()
+    );
+
+    // 2. R1d Ctrl-R History Inline Drawer (114x12)
+    let drawer_st = sample_ctrl_r_drawer_state();
+    let render_r1d = |geom: ViewportGeom, toks: &SemanticTokens, _tier: ColorTier| {
+        let (grid, cursor) = render_drawer_grid(&drawer_st, geom.cols, geom.rows, toks);
+        let meta = PlateMeta {
+            cursor: Some(cursor),
+            keycap_rows: vec![geom.rows.saturating_sub(1)],
+            ..PlateMeta::default()
+        };
+        (grid, meta)
+    };
+
+    let (grid_r1d, _) = render_r1d(ViewportGeom::new(114, 12), &tokens, ColorTier::TrueColor);
+    assert_plate_golden(
+        "stride/r1d_ctrl_r_drawer.plate",
+        "stride/r1d_ctrl_r_drawer",
+        &grid_r1d,
+        &tokens,
+    );
+    let r1d_violations = audit_plate_matrix(12, render_r1d);
+    assert!(
+        r1d_violations.is_empty(),
+        "FrameAuditor found {} violation(s) on r1d_ctrl_r_drawer:\n{:#?}",
+        r1d_violations.len(),
+        r1d_violations.iter().take(6).collect::<Vec<_>>()
+    );
+
+    // INV-NO-COLOR paired state differentiation: selection index 0 vs index 1 in R1a card
+    let opts0 = CompletionCardOpts {
+        cmd_label: "cargo test",
+        matched_prefix: "--",
+        items: &items,
+        selected: 0,
+        source_hint: "static spec · 0.1 ms",
+        max_cols: 80,
+        max_visible: 6,
+    };
+    let mut opts1 = opts0;
+    opts1.selected = 1;
+    let (c0, _, _) = render_tab_popup_plate(80, 14, &inp_ok, "cargo test --", &opts0, &tokens);
+    let (c1, _, _) = render_tab_popup_plate(80, 14, &inp_ok, "cargo test --", &opts1, &tokens);
+    assert!(grids_text_differ(&c0, &c1));
+}
+
+#[test]
+fn vt_sim_inline_tab_popup_teardown_leaves_zero_residual_rows() {
+    use collet_index::{CompletionCardOpts, render_completion_card};
+    use collet_tests::vt_sim::VtLineSim;
+    use collet_tui::{SurfaceMode, ViewportHeight, diff_frames};
+
+    let tokens = SemanticTokens::for_palette(PaletteId::StropCopper);
+    let items = sample_tab_candidates();
+    let opts = CompletionCardOpts {
+        cmd_label: "cargo test",
+        matched_prefix: "--",
+        items: &items,
+        selected: 0,
+        source_hint: "static spec · 0.1 ms",
+        max_cols: 80,
+        max_visible: 5,
+    };
+    let (card, _) = render_completion_card(&opts, &tokens);
+    let mut vt = VtLineSim::new(80, 14);
+    vt.feed(b"> cargo test --");
+    // Open popup 1 row below via InlineDrawer
+    vt.feed(b"\r\n\r\n");
+    let mut drawer_bytes = Vec::new();
+    diff_frames(
+        None,
+        &card,
+        SurfaceMode::InlineDrawer {
+            height: ViewportHeight::clamped(card.rows()),
+        },
+        ColorTier::TrueColor,
+        CursorPlacement::HIDDEN,
+        &mut drawer_bytes,
+    );
+    vt.feed(&drawer_bytes);
+    assert!(vt.row_text_trimmed(2).contains("completions"));
+    assert!(!vt.alt_screen_seen());
+    assert!(!vt.clear_screen_seen());
+
+    // Simulate Enter accept / Esc dismiss: return to row 0, redraw command, emit CSI 0J!
+    vt.feed(b"\x1b[2A\r> cargo test --nocapture\x1b[K\x1b[J");
+    assert_eq!(vt.row_text_trimmed(0), "> cargo test --nocapture");
+    for r in 1..14 {
+        assert_eq!(
+            vt.row_text_trimmed(r),
+            "",
+            "residual popup text on row {r}: {:?}",
+            vt.row_text_trimmed(r)
+        );
+    }
+    assert!(vt.sync_balanced());
+}

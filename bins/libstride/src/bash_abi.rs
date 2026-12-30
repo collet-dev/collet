@@ -49,6 +49,13 @@ pub(crate) type GetcFn = unsafe extern "C" fn(stream: *mut c_void) -> c_int;
 pub(crate) type GetStringValueFn = unsafe extern "C" fn(name: *const c_char) -> *const c_char;
 pub(crate) type ScreenSizeFn = unsafe extern "C" fn(rows: *mut c_int, cols: *mut c_int);
 pub(crate) type ReplaceLineFn = unsafe extern "C" fn(text: *const c_char, clear_undo: c_int);
+pub(crate) type ProgCompleteFn = unsafe extern "C" fn(
+    cmd: *const c_char,
+    text: *const c_char,
+    start: c_int,
+    end: c_int,
+    foundp: *mut c_int,
+) -> *mut *mut c_char;
 
 /// Clean-room layout matching Bash 5.x `struct builtin`.
 #[repr(C)]
@@ -69,6 +76,7 @@ unsafe extern "C" {
 unsafe extern "C" {
     fn fileno(stream: *mut c_void) -> c_int;
     fn fflush(stream: *mut c_void) -> c_int;
+    fn free(ptr: *mut c_void);
 }
 
 /// Saved original Bash Readline hook pointers restored on `detach`.
@@ -78,11 +86,13 @@ pub(crate) struct OrigHooks {
     pub startup: Option<HookFn>,
 }
 
-/// Optional Readline helper symbols resolved opportunistically on Bash 5.x.
+/// Optional Readline & programmable-completion symbols resolved opportunistically on Bash 5.x.
 pub(crate) struct OptionalSyms {
     pub rl_prompt: Option<*mut *mut c_char>,
     pub rl_get_screen_size: Option<ScreenSizeFn>,
     pub rl_replace_line: Option<ReplaceLineFn>,
+    pub prog_complete: Option<ProgCompleteFn>,
+    pub prog_completion_enabled: Option<*const c_int>,
 }
 
 /// Resolved Bash 5.x Readline symbol table (`10` fields <= 12).
@@ -162,6 +172,12 @@ pub(crate) fn resolve_bash_syms() -> Option<(BashSyms, String)> {
         // SAFETY: `rl_replace_line` has C signature `void (*)(const char *, int)`.
         unsafe { core::mem::transmute::<*mut c_void, ReplaceLineFn>(raw) }
     });
+    let prog_complete = resolve_sym(b"programmable_completions\0").map(|raw| {
+        // SAFETY: Bash 5.x `programmable_completions` has signature `char **(*)(const char*, const char*, int, int, int*)`.
+        unsafe { core::mem::transmute::<*mut c_void, ProgCompleteFn>(raw) }
+    });
+    let prog_completion_enabled =
+        resolve_sym(b"prog_completion_enabled\0").map(|p| p.cast::<c_int>().cast_const());
     let rl_getc_function = resolve_sym(b"rl_getc_function\0")?.cast::<Option<GetcFn>>();
     let rl_redisplay_function = resolve_sym(b"rl_redisplay_function\0")?.cast::<Option<VoidFn>>();
     let rl_startup_hook = resolve_sym(b"rl_startup_hook\0")?.cast::<Option<HookFn>>();
@@ -184,6 +200,8 @@ pub(crate) fn resolve_bash_syms() -> Option<(BashSyms, String)> {
                 rl_prompt,
                 rl_get_screen_size,
                 rl_replace_line,
+                prog_complete,
+                prog_completion_enabled,
             },
             orig: OrigHooks {
                 getc,
@@ -215,12 +233,16 @@ pub(crate) fn collect_bash_env(get_sv: GetStringValueFn) -> BashPromptEnv {
 
     let keymap = read_bash_var(get_sv, b"STRIDE_KEYMAP\0")
         .map_or(collet_index::KeymapMode::Vi, |v| parse_keymap_mode(&v));
+    let specs_dir = read_bash_var(get_sv, b"XDG_CONFIG_HOME\0")
+        .map(|d| format!("{d}/collet/specs"))
+        .unwrap_or_else(|| format!("{home}/.config/collet/specs"));
 
     BashPromptEnv {
         pwd: read_bash_var(get_sv, b"PWD\0").unwrap_or_default(),
         home,
         path: read_bash_var(get_sv, b"PATH\0").unwrap_or_default(),
         index_path,
+        specs_dir,
         grove_id: read_bash_var(get_sv, b"CONTAINER_ID\0").unwrap_or_default(),
         no_color: read_bash_var(get_sv, b"NO_COLOR\0").is_some(),
         term: read_bash_var(get_sv, b"TERM\0"),
@@ -306,6 +328,54 @@ pub(crate) fn sync_rl_buffer(syms: &BashSyms, text: &str, point: usize) {
         let pt = c_int::try_from(point).unwrap_or(end).min(end);
         *syms.rl_point = pt;
     }
+}
+
+pub(crate) fn query_lazy_compreply(
+    syms: &BashSyms,
+    cmd: &str,
+    text: &str,
+    start: usize,
+    end: usize,
+) -> Vec<String> {
+    let Some(func) = syms.opt.prog_complete else {
+        return Vec::new();
+    };
+    if let Some(enabled_ptr) = syms.opt.prog_completion_enabled {
+        // SAFETY: `prog_completion_enabled` is a Bash global `int`.
+        if unsafe { *enabled_ptr } == 0 {
+            return Vec::new();
+        }
+    }
+    let Ok(c_cmd) = CString::new(cmd) else {
+        return Vec::new();
+    };
+    let Ok(c_text) = CString::new(text) else {
+        return Vec::new();
+    };
+    let mut found: c_int = 0;
+    let s = c_int::try_from(start).unwrap_or(0);
+    let e = c_int::try_from(end).unwrap_or(s);
+    // SAFETY: Calling Bash's `programmable_completions` on Bash's main thread with valid C strings.
+    let list = unsafe { func(c_cmd.as_ptr(), c_text.as_ptr(), s, e, &mut found) };
+    if list.is_null() || found == 0 {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    // SAFETY: `list` is a NULL-terminated `char **` allocated by Bash; we copy and free each entry.
+    unsafe {
+        let mut idx: usize = 0;
+        while idx < 128 {
+            let entry = *list.add(idx);
+            if entry.is_null() {
+                break;
+            }
+            out.push(CStr::from_ptr(entry).to_string_lossy().into_owned());
+            free(entry.cast::<c_void>());
+            idx = idx.saturating_add(1);
+        }
+        free(list.cast::<c_void>());
+    }
+    out
 }
 
 pub(crate) fn write_to_outstream(outstream: *mut c_void, bytes: &[u8]) {

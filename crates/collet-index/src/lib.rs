@@ -7,8 +7,10 @@
 pub mod bash_highlight;
 pub mod bash_lex;
 pub mod complete;
+pub mod complete_card;
 pub mod complete_specs;
 pub mod drawer;
+mod drawer_render;
 pub mod editor;
 mod editor_ops;
 mod editor_textobj;
@@ -32,6 +34,7 @@ pub use complete::{
     BASH_BUILTINS, CompletionContext, CompletionItem, CompletionKind, collect_spec_candidates,
     parse_completion_context, quote_shell_candidate, rank_completions, render_completion_grid,
 };
+pub use complete_card::{CompletionCardOpts, render_completion_card, render_tab_popup_plate};
 pub use complete_specs::{
     BUILTIN_SPECS, StaticCommandSpec, StaticSpecEntry, UserCommandSpec, lookup_static_spec,
     parse_user_spec_toml,

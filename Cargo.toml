@@ -66,7 +66,19 @@ unicode-width = "=0.2.0"
 
 [profile.release]
 overflow-checks = true
-lto = "thin"
+lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = "symbols"
+
+[profile.release.package.stride-builtin]
+opt-level = "z"
+
+[profile.release.package.collet-index]
+opt-level = "z"
+
+[profile.release.package.collet-tui]
+opt-level = "z"
+
+[profile.release.package.collet-term]
+opt-level = "z"

@@ -17,7 +17,9 @@ use collet_index::{
 use collet_term::{
     ColorTier, SemanticTokens, SgrStyle, TermColor, display_width_sanitized, sanitize,
 };
-use collet_tui::{SYNC_END, SYNC_START, cut};
+use collet_tui::{CellGrid, SYNC_END, SYNC_START, cut};
+
+use crate::complete_popup::emit_inline_popup_card;
 
 /// Tracked 2D viewport cursor & height state across incremental redraws (`4` fields <= 12).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -47,7 +49,7 @@ impl Frame2DState {
     }
 }
 
-/// Inputs to [`render_editor_frame`] (`9` fields <= 12).
+/// Inputs to [`render_editor_frame`] (`11` fields <= 12).
 pub struct EditorFrameArgs<'a> {
     pub editor: &'a LineEditor,
     pub ghost: Option<&'a str>,
@@ -58,6 +60,8 @@ pub struct EditorFrameArgs<'a> {
     pub submitting: bool,
     pub is_known_cmd: &'a dyn Fn(&str) -> bool,
     pub extra_tail_rows: usize,
+    pub clear_below: bool,
+    pub popup_card: Option<&'a CellGrid>,
 }
 
 /// Render the full 1D/2D live editor state into `out` wrapped in `DECSET 2026`.
@@ -89,7 +93,7 @@ pub fn render_editor_frame(
         paint_buffer_lines(args, caret, use_custom, caret_w, cols, out);
 
     let painted_rows = paint_status_and_clear_tail(state, args, caret, &row_heights, cols, out);
-    let target_row = reposition_cursor_and_shape(
+    let (target_row, target_col) = reposition_cursor_and_shape(
         args,
         caret,
         caret_w,
@@ -99,6 +103,12 @@ pub fn render_editor_frame(
         last_line_end_col,
         out,
     );
+    if !args.submitting
+        && let Some(card) = args.popup_card
+    {
+        let below = painted_rows.saturating_sub(1).saturating_sub(target_row);
+        emit_inline_popup_card(card, state.term_cols, below, target_col, args.tier, out);
+    }
     out.extend_from_slice(SYNC_END);
 
     if args.submitting {
@@ -247,6 +257,9 @@ fn paint_status_and_clear_tail(
         }
         emit_csi_num(extra_rows, 'A', out);
     }
+    if args.clear_below {
+        out.extend_from_slice(b"\x1b[J");
+    }
     painted_rows
 }
 
@@ -260,7 +273,7 @@ fn reposition_cursor_and_shape(
     painted_rows: usize,
     last_line_end_col: usize,
     out: &mut Vec<u8>,
-) -> usize {
+) -> (usize, usize) {
     let (target_row, target_col) = if args.submitting {
         (painted_rows.saturating_sub(1), last_line_end_col % cols)
     } else {
@@ -280,7 +293,7 @@ fn reposition_cursor_and_shape(
     } else {
         out.extend_from_slice(caret.cursor_shape.sequence());
     }
-    target_row
+    (target_row, target_col)
 }
 
 /// Clear any transient rows below row 0 (used before handing off to Readline `Ctrl-R`/`Ctrl-C`).

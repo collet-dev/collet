@@ -2003,3 +2003,134 @@ fn stride_libstride_stage_c_vi_modal_and_2d_multiline_pty() {
     assert!(status.success(), "bash PTY exited non-zero: {ml_str:?}");
     assert!(ml_str.contains("ML_VI_1") && ml_str.contains("ML_VI_2"));
 }
+
+#[test]
+fn stride_libstride_stage_c_tab_popup_accept_and_dismiss_pty() {
+    let bin = stride_bin_path();
+    let so = libstride_so_path();
+    let td = TempDir::new().expect("tempdir");
+    let db = td.path().join("stride-v1.sqlite");
+    let idx = td.path().join("stride-index.bin");
+
+    let pty_system = native_pty_system();
+    let pair = pty_system
+        .openpty(PtySize {
+            rows: 24,
+            cols: 96,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .expect("openpty");
+
+    let mut cmd = CommandBuilder::new("/bin/bash");
+    cmd.args(["--noprofile", "--norc", "-i"]);
+    cmd.env("HOME", td.path());
+    cmd.env("STRIDE_DB", &db);
+    cmd.env("STRIDE_INDEX", &idx);
+    cmd.env("STRIDE_LIB", &so);
+    cmd.env("STRIDE_BIN_TEST", &bin);
+    cmd.env("STRIDE_KEYMAP", "vi");
+    cmd.env("TERM", "xterm-256color");
+    cmd.env("COLORTERM", "truecolor");
+
+    let mut reader = pair.master.try_clone_reader().expect("clone reader");
+    let mut writer = pair.master.take_writer().expect("take writer");
+    let mut child = pair.slave.spawn_command(cmd).expect("spawn bash");
+    drop(pair.slave);
+
+    let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(64);
+    let reader_thread = std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        while let Ok(n @ 1..) = reader.read(&mut buf) {
+            if tx.send(buf[..n].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(12);
+    let mut init_bytes = Vec::new();
+    let wait_marker = |marker: &[u8], buf: &mut Vec<u8>| {
+        while !buf.windows(marker.len()).any(|w| w == marker) {
+            let left = deadline
+                .checked_duration_since(Instant::now())
+                .expect("deadline before marker");
+            let chunk = rx.recv_timeout(left).unwrap_or_else(|e| {
+                panic!(
+                    "{e} waiting for {:?}; pty={:?}",
+                    String::from_utf8_lossy(marker),
+                    String::from_utf8_lossy(buf)
+                )
+            });
+            buf.extend_from_slice(&chunk);
+        }
+    };
+
+    writer
+        .write_all(b"eval \"$(\"$STRIDE_BIN_TEST\" init bash)\"\rstride status\r")
+        .expect("init bash");
+    writer.flush().expect("flush");
+    wait_marker(b"stride: attached (bash 5.", &mut init_bytes);
+    std::thread::sleep(Duration::from_millis(80));
+    while let Ok(chunk) = rx.try_recv() {
+        init_bytes.extend_from_slice(&chunk);
+    }
+
+    // 1. Open Tab popup on `cargo --` -> verify rounded card -> cycle Tab -> Enter accept -> CSI J erase
+    let mut tab_bytes = Vec::new();
+    writer.write_all(b"cargo --\t").expect("cargo -- Tab");
+    writer.flush().expect("flush cargo Tab");
+    wait_marker("╭─ ".as_bytes(), &mut tab_bytes);
+    wait_marker(b"completions", &mut tab_bytes);
+    assert!(
+        !tab_bytes
+            .windows(b"\x1b[?1049h".len())
+            .any(|w| w == b"\x1b[?1049h"),
+        "Tab popup must NEVER enter alt-screen"
+    );
+
+    // Cycle to 2nd candidate with Tab, accept with Enter (must emit CSI J to erase popup!)
+    writer.write_all(b"\t").expect("Tab cycle");
+    writer.flush().expect("flush Tab cycle");
+    wait_marker(b" 2 / ", &mut tab_bytes);
+
+    let mut accept_bytes = Vec::new();
+    writer.write_all(b"\r").expect("Enter accept");
+    writer.flush().expect("flush Enter accept");
+    wait_marker(b"\x1b[J", &mut accept_bytes);
+
+    // Clear line with Ctrl-U, then test Tab open -> Esc clean dismiss (stays in Insert mode!)
+    writer.write_all(b"\x15").expect("Ctrl-U");
+    writer.flush().expect("flush Ctrl-U");
+    std::thread::sleep(Duration::from_millis(40));
+    while let Ok(chunk) = rx.try_recv() {
+        accept_bytes.extend_from_slice(&chunk);
+    }
+
+    let mut esc_bytes = Vec::new();
+    writer.write_all(b"cargo \t").expect("cargo Tab");
+    writer.flush().expect("flush cargo Tab");
+    wait_marker(b"completions", &mut esc_bytes);
+
+    let mut dismiss_bytes = Vec::new();
+    writer.write_all(b"\x1b").expect("Esc dismiss");
+    writer.flush().expect("flush Esc dismiss");
+    wait_marker(b"\x1b[J", &mut dismiss_bytes);
+    assert!(
+        !dismiss_bytes.windows(b" NOR ".len()).any(|w| w == b" NOR "),
+        "Esc dismissing Tab popup must keep Insert mode, not enter Vi Normal"
+    );
+
+    // Clear line and verify normal command execution + clean exit
+    writer
+        .write_all(b"\x15echo TAB_STAGE_C_OK && exit 0\r")
+        .expect("echo and exit");
+    writer.flush().expect("flush exit");
+    let status = wait_for_exit(&mut *child, &rx, &mut dismiss_bytes, deadline).expect("wait exit");
+    drop(rx);
+    let _ = reader_thread.join();
+
+    let out_str = String::from_utf8_lossy(&dismiss_bytes);
+    assert!(status.success(), "bash PTY exited non-zero: {out_str:?}");
+    assert!(out_str.contains("TAB_STAGE_C_OK"));
+}

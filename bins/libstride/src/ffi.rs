@@ -16,8 +16,8 @@ use rustix::stdio::stdout;
 
 use crate::bash_abi::{
     BUILTIN_ENABLED, BashBuiltin, BashSyms, EXECUTION_FAILURE, EXECUTION_SUCCESS, GetcFn, WordList,
-    collect_bash_env, first_arg, read_layout_metrics, read_rl_line, resolve_bash_syms,
-    stream_has_input, sync_rl_buffer, write_to_outstream,
+    collect_bash_env, first_arg, query_lazy_compreply, read_layout_metrics, read_rl_line,
+    resolve_bash_syms, stream_has_input, sync_rl_buffer, write_to_outstream,
 };
 use crate::session::{SessionStep, StrideSession};
 
@@ -299,7 +299,21 @@ fn drain_pending_events() -> Option<c_int> {
                     .session
                     .set_layout_metrics(cols, prompt_col, custom_prefix);
             }
-            let step = guard.session.handle_input_event(ev);
+            let mut step = guard.session.handle_input_event(ev);
+            if let SessionStep::QueryCompreply {
+                ref cmd,
+                ref text,
+                start,
+                end,
+            } = step
+            {
+                let extra = guard
+                    .syms
+                    .as_ref()
+                    .map(|s| query_lazy_compreply(s, cmd, text, start, end))
+                    .unwrap_or_default();
+                step = guard.session.complete_with_compreply(&extra);
+            }
             let out = guard
                 .syms
                 .as_ref()
@@ -308,7 +322,7 @@ fn drain_pending_events() -> Option<c_int> {
             let buf_snap = guard.session.editor.buffer().to_string();
             let pt_snap = guard.session.editor.cursor().byte_pos;
             match &step {
-                SessionStep::Redraw(_) => {
+                SessionStep::Redraw(_) | SessionStep::QueryCompreply { .. } => {
                     if let Some(s) = guard.syms.as_ref() {
                         sync_rl_buffer(s, &buf_snap, pt_snap);
                     }
@@ -334,6 +348,7 @@ fn drain_pending_events() -> Option<c_int> {
             SessionStep::Redraw(bytes) => {
                 write_to_outstream(step_and_out.1, &bytes);
             }
+            SessionStep::QueryCompreply { .. } => {}
             SessionStep::Submit { bytes, .. } => {
                 write_to_outstream(step_and_out.1, &bytes);
                 return Some(c_int::from(b'\r'));

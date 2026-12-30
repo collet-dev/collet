@@ -1,0 +1,34 @@
+# plate: stride/r1a_tab_popup · size: 114x16 · palette: strop-copper
+| TAREK  ~/workspace/collet/crates/collet-proc  main *+⇡1   rust-1.98  grove:alder-dev                 1.4s · 18:42|
+|▸ cargo test -p collet-proc --                                                                                    |
+|                                                                                                                  |
+|  ╭─ completions · cargo test ────────────────────────────────────────────────────────── 1 / 8 ╮                  |
+|  │                                                                                            │                  |
+|  │▌ --nocapture             flag  Do not capture stdout/stderr of passing tests               │                  |
+|  │  --all-targets           flag  Test all targets (lib, bins, examples, tests, benches)      │                  |
+|  │  --release               flag  Build test artifacts in release mode with optimizations     │                  |
+|  │  --lib                   flag  Test only this package's library unit tests                 │                  |
+|  │  --test                  sub   Test only the specified integration test target             │                  |
+|  │  --doc                   flag  Test only this library's documentation examples             │                  |
+|  │  --no-fail-fast          flag  Run all tests regardless of individual failures             │                  |
+|  │  --locked                flag  Assert that Cargo.lock will remain unchanged                │                  |
+|  │  Tab  cycle   S-Tab  prev   ↵  insert   Esc  dismiss                  static spec · 0.1 ms │                  |
+|  ╰────────────────────────────────────────────────────────────────────────────────────────────╯                  |
+|                                                                                                                  |
+
+00: 1:-/focus 5:on_focus/focus+b 1:-/focus 1:-/ground 12:muted/ground 6:ink/ground+b 19:secondary/ground 2:-/ground 4:warn/ground 1:-/ground 4:focus/ground 2:-/ground 1:-/raised 9:ok/raised 1:-/raised 1:-/ground 15:info/ground 17:-/ground 4:muted/ground 1:-/ground 1:border/ground 1:-/ground 5:faint/ground+d
+01: 1:focus/ground+b 1:-/ground 5:ink/ground 1:-/ground 4:ink/ground 1:-/ground 2:ink/ground 1:-/ground 11:ink/ground 1:-/ground 2:ink/ground 84:-/ground
+02: 114:-/ground
+03: 2:-/ground 2:border/surface 1:-/surface 11:ink/surface+b 1:-/surface 1:muted/surface 1:-/surface 5:muted/surface 1:-/surface 4:muted/surface 1:-/surface 58:border/surface 1:-/surface 1:secondary/surface 1:-/surface 1:secondary/surface 1:-/surface 1:secondary/surface 1:-/surface 1:border/surface 18:-/ground
+04: 2:-/ground 1:border/surface 92:-/surface 1:border/surface 18:-/ground
+05: 2:-/ground 1:border/surface 1:focus/selection 1:-/selection 2:ink/selection+b 9:ink/selection 13:-/selection 4:info/selection 2:-/selection 2:ink/selection 1:-/selection 3:ink/selection 1:-/selection 7:ink/selection 1:-/selection 13:ink/selection 1:-/selection 2:ink/selection 1:-/selection 7:ink/selection 1:-/selection 5:ink/selection 15:-/selection 1:border/surface 18:-/ground
+06: 2:-/ground 1:border/surface 2:-/surface 2:focus/surface+b 11:secondary/surface 11:-/surface 4:info/surface 2:-/surface 4:muted/surface 1:-/surface 3:muted/surface 1:-/surface 7:muted/surface 1:-/surface 5:muted/surface 1:-/surface 5:muted/surface 1:-/surface 9:muted/surface 1:-/surface 6:muted/surface 1:-/surface 8:muted/surface 6:-/surface 1:border/surface 18:-/ground
+07: 2:-/ground 1:border/surface 2:-/surface 2:focus/surface+b 7:secondary/surface 15:-/surface 4:info/surface 2:-/surface 5:muted/surface 1:-/surface 4:muted/surface 1:-/surface 9:muted/surface 1:-/surface 2:muted/surface 1:-/surface 7:muted/surface 1:-/surface 4:muted/surface 1:-/surface 4:muted/surface 1:-/surface 13:muted/surface 5:-/surface 1:border/surface 18:-/ground
+08: 2:-/ground 1:border/surface 2:-/surface 2:focus/surface+b 3:secondary/surface 19:-/surface 4:info/surface 2:-/surface 4:muted/surface 1:-/surface 4:muted/surface 1:-/surface 4:muted/surface 1:-/surface 9:muted/surface 1:-/surface 7:muted/surface 1:-/surface 4:muted/surface 1:-/surface 5:muted/surface 17:-/surface 1:border/surface 18:-/ground
+09: 2:-/ground 1:border/surface 2:-/surface 2:focus/surface+b 4:secondary/surface 18:-/surface 3:warn/surface 3:-/surface 4:muted/surface 1:-/surface 4:muted/surface 1:-/surface 3:muted/surface 1:-/surface 9:muted/surface 1:-/surface 11:muted/surface 1:-/surface 4:muted/surface 1:-/surface 6:muted/surface 13:-/surface 1:border/surface 18:-/ground
+10: 2:-/ground 1:border/surface 2:-/surface 2:focus/surface+b 3:secondary/surface 19:-/surface 4:info/surface 2:-/surface 4:muted/surface 1:-/surface 4:muted/surface 1:-/surface 4:muted/surface 1:-/surface 9:muted/surface 1:-/surface 13:muted/surface 1:-/surface 8:muted/surface 13:-/surface 1:border/surface 18:-/ground
+11: 2:-/ground 1:border/surface 2:-/surface 2:focus/surface+b 12:secondary/surface 10:-/surface 4:info/surface 2:-/surface 3:muted/surface 1:-/surface 3:muted/surface 1:-/surface 5:muted/surface 1:-/surface 10:muted/surface 1:-/surface 2:muted/surface 1:-/surface 10:muted/surface 1:-/surface 8:muted/surface 13:-/surface 1:border/surface 18:-/ground
+12: 2:-/ground 1:border/surface 2:-/surface 2:focus/surface+b 6:secondary/surface 16:-/surface 4:info/surface 2:-/surface 6:muted/surface 1:-/surface 4:muted/surface 1:-/surface 10:muted/surface 1:-/surface 4:muted/surface 1:-/surface 6:muted/surface 1:-/surface 9:muted/surface 16:-/surface 1:border/surface 18:-/ground
+13: 2:-/ground 1:border/surface 1:-/surface 1:-/raised 3:focus/raised+b 1:-/raised 1:-/surface 5:muted/surface 2:-/surface 1:-/raised 5:focus/raised+b 1:-/raised 1:-/surface 4:muted/surface 2:-/surface 1:-/raised 1:focus/raised+b 1:-/raised 1:-/surface 6:muted/surface 2:-/surface 1:-/raised 3:focus/raised+b 1:-/raised 1:-/surface 7:muted/surface 18:-/surface 6:faint/surface+d 1:-/surface 4:faint/surface+d 1:-/surface 1:faint/surface+d 1:-/surface 3:faint/surface+d 1:-/surface 2:faint/surface+d 1:-/surface 1:border/surface 18:-/ground
+14: 2:-/ground 94:border/surface 18:-/ground
+15: 114:-/ground

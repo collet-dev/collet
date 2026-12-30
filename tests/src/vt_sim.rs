@@ -261,10 +261,14 @@ impl VtLineSim {
             }
             'H' => self.exec_cup(params),
             'K' => self.exec_erase_line(n1.unwrap_or(0)),
-            'J' if n1.unwrap_or(0) == 2 => {
-                self.clear_screen_seen = true;
-                self.cells.fill(' ');
-            }
+            'J' => match n1.unwrap_or(0) {
+                0 => self.exec_erase_to_end(),
+                2 => {
+                    self.clear_screen_seen = true;
+                    self.cells.fill(' ');
+                }
+                _ => {}
+            },
             _ => {}
         }
     }
@@ -294,6 +298,17 @@ impl VtLineSim {
             .saturating_sub(1);
         self.row = r.min(self.rows.saturating_sub(1));
         self.col = c.min(self.cols.saturating_sub(1));
+    }
+
+    fn exec_erase_to_end(&mut self) {
+        for c in self.col..self.cols {
+            self.write_cell(self.row, c, ' ');
+        }
+        for r in self.row.saturating_add(1)..self.rows {
+            for c in 0..self.cols {
+                self.write_cell(r, c, ' ');
+            }
+        }
     }
 
     fn exec_erase_line(&mut self, mode: usize) {

@@ -18,5 +18,9 @@ fn main() {
             map_path.display()
         );
         println!("cargo:rustc-cdylib-link-arg=-Wl,-soname,libstride.so");
+        println!("cargo:rustc-cdylib-link-arg=-Wl,--gc-sections");
+        if env::var("PROFILE").as_deref() == Ok("release") {
+            println!("cargo:rustc-cdylib-link-arg=-Wl,--strip-all");
+        }
     }
 }

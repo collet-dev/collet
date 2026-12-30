@@ -7,6 +7,9 @@
 #![deny(unsafe_code)]
 
 mod bash_abi;
+mod caches;
+mod complete_fs;
+pub mod complete_popup;
 mod ffi;
 pub mod render_2d;
 pub mod session;
