@@ -4,7 +4,7 @@
 
 Collet is a tightly curated, distro-agnostic Rust monorepo of daily terminal tools for **Linux x86\_64 and WSL2**—built with pure reducers, [Tauten](https://tauten-dev.github.io/) architectural boundaries, and Lean 4 formal verification where algorithms and invariants matter.
 
-[**Website & Interactive Tier 1 Mocks →**](https://collet-dev.github.io/) · [Tier 1 Admission Charter](docs/tier-1-admission.md)
+[**Website & Interactive Tier 1 Mocks →**](https://collet-dev.github.io/) · [Tier 1 Admission Charter](docs/tier-1-admission.md) · [RFC-0001: Monorepo Architecture](docs/rfcs/0001-monorepo-architecture.md) · [Decision Records](docs/decisions/README.md)
 
 > **Status: Design & formalization phase.** No Cargo crates or binary releases have been published yet. The monorepo workspace layout and each Tier 1 instrument go through a dedicated architectural, algorithmic, and formalization RFC before implementation begins.
 
@@ -30,7 +30,7 @@ Collet is **not** a POSIX coreutils replacement. World-class upstream tools stay
 2. **Pure reducers, synchronous edge I/O.** `#![forbid(unsafe_code)]` across all pure crates (`effects = []` in Tauten), zero `unwrap`/`expect`/`panic!` in production code, synchronous SQLite WAL commits with persisted schema locks.
 3. **Shoulders of giants + Lean 4 proofs.** Proven algorithms (Histogram/Patience diff, Nucleo/Smith-Waterman fuzzy scoring, monotonic kernel tick accounting) paired with non-tautological Lean 4 laws and Rust-vs-Lean differential tests.
 
-## Next Milestones
+## Roadmap & RFCs
 
-1. **RFC-0001: Monorepo Layout & Shared Crate Boundaries** — finalize workspace topology, `tauten.v2.toml` policy, shared pure crates, and Lean 4 differential harness.
-2. **Per-tool Admission RFCs** — dedicated design & proof-obligation reviews for `gauge`, `seam`, and `stride` (see [docs/tier-1-admission.md](docs/tier-1-admission.md)).
+1. **[RFC-0001: Monorepo Architecture, Verification Harness & Dual-Home Packaging](docs/rfcs/0001-monorepo-architecture.md)** *(Accepted)* — workspace topology, `tauten.v2.toml` policy, shared pure crates (`collet-term`, `collet-schema`, `collet-tui`), `/dev/tty` edge adapter (`io/collet-tty`), Lean 4 `collet-calc` differential harness, and Linux/WSL2 + Alder Linux packaging.
+2. **Per-tool Admission RFCs (`RFC-0002`..`0004`)** — dedicated design & proof-obligation reviews for `gauge`, `seam`, and `stride` (see [docs/tier-1-admission.md](docs/tier-1-admission.md)).

@@ -1,0 +1,40 @@
+# Working rules for Collet
+
+Collet (`collet-dev/collet`) is a tightly curated, MIT-licensed Rust monorepo of daily terminal instruments (`gauge`, `seam`, `stride` + `libstride.so`) for **Linux `x86_64` and WSL2**, built for both standalone Linux workstations and **Alder Linux**, and verified with **Tauten 2.1 (`v2.1.0`)** and **Lean 4**.
+
+Read [docs/rfcs/0001-monorepo-architecture.md](docs/rfcs/0001-monorepo-architecture.md) and [docs/tier-1-admission.md](docs/tier-1-admission.md) before designing or modifying crates.
+
+## Core principles
+
+1. **Scope & Dual-Home discipline.** Every binary must run cleanly as a standalone Linux `x86_64` executable (static `musl` for `gauge`, `seam`, `stride`; glibc-2.28-baseline `cdylib` for `libstride.so` with graceful fallback when absent) on vanilla Ubuntu/Fedora/Arch/WSL2 **and** Alder Linux (`bootc` host + Podman `groves`). Zero GTK, KWin, Wayland, X11, D-Bus, OpenSSL, or C `libgit2` dependencies. "Borrowed Giants" (`ripgrep`, `fd`, `sd`, `jq`, `xh`, `eza`, `bat`, `tmux`, POSIX coreutils) stay out permanently.
+2. **Pure reducers, synchronous edge I/O.**
+   - Every crate under `crates/` (`collet-term`, `collet-schema`, `collet-tui`, `collet-proc`, `collet-diff`, `collet-index`) stays locked at `effects = []` and `#![forbid(unsafe_code)]` with zero cross-tool coupling.
+   - `io/collet-tty` opens `/dev/tty` explicitly so piped `stdin` (`git diff | seam`) and captured `stdout` (`stride` `Ctrl-R`) never collide with interactive TUI rendering or key reading.
+   - `bins/{gauge,seam,stride}` own `#[tauten::startup]` capability minting (`TAU-S050`/`TAU-S051`) and synchronous edge loops. `stride` and `libstride` are statically forbidden from the `"process"` effect (`0 forks`).
+   - `bins/libstride` (`libstride.so`) is the **only** crate permitted `unsafe`/`ffi` effects (`deny_extern_c_unwind = true`), strictly confined to its thin Bash 5.x C builtin shim.
+3. **Human-first on TTY, schema-locked `--json` when piped.** Every instrument pairs its interactive TTY view with deterministic, integer-unit (`_bps`, `_us`, `_ms`, `_bytes` — zero `f32`/`f64`) `--json` / `--jsonl` envelopes governed by `collet-schema` and locked via `#[tauten::persisted]` (`TAU-P001` in `tauten-persisted.lock`).
+4. **Pragmatic Lean 4 laws + Tauten 2.1 (`v2.1.0`) + zero drift.**
+   - Mathematical laws live in `lean/Collet/*.lean`, compiled with `lake build`, axiom-audited (`propext`, `Classical.choice`, `Quot.sound` only — zero `sorry`, zero `native_decide`, zero `ofReduceBool`), and mutation-calibrated via `TautenMachine.Calibrate` in `proofs/Audit.lean` (`failures = 0`).
+   - Never write tautological mirror specs (`f = copy_of_f`); prove real algebraic, conservation, monotonicity, round-trip, redaction, and display-width invariants.
+   - `lean/Main.lean` builds the native oracle `collet-calc`, and `tests/lean_differential.rs` runs Rust pure crates directly against `collet-calc`.
+   - Keep `#[tauten::startup]`, `#[tauten::persisted]`, `#[tauten::must_finish]`, and `#[tauten::refined]` markers in Rust source, not duplicated in `tauten.v2.toml`. `tauten-structure-ratchet.toml` starts empty and may only shrink; never baseline a panic or unchecked slice index.
+
+## Code quality & verification
+
+- `#![forbid(unsafe_code)]` across `crates/*`, `io/*`, `bins/{gauge,seam,stride}`, and `tests/`. Zero `unwrap`, `expect`, `panic!`, `todo!`, `unimplemented!`, or panicking `slice[i]` in production code (`deny_panics = true`, `deny_indexing = true`, `allow_expect = false`). Tests (`#[cfg(test)]` and `tests/`) may assert by panicking.
+- Sanitize untrusted external text (`/proc` argv, git commit text, filenames, history strings) through `collet-term::sanitize` before measuring cell widths or painting cells.
+- Use checked or saturating arithmetic at boundaries (`overflow-checks = true` in release). Keep files focused ($\le 500$ prod SLOC).
+- Tests always use `tempfile` temporary directories and synthetic `/proc` / git / SQLite fixtures—never read or mutate real `$HOME`.
+- Once the M0 workspace harness lands, run and pass all five gates before finishing any code change:
+  1. **Tauten compiler & refinement snapshot gate** (in `ghcr.io/tauten-dev/tauten-cli:v2.1.0`):
+     `cargo-tauten check -- --locked && cargo-tauten effects --no-extract --lock && bash proofs/emit.sh` (never hand-edit `proofs/Audit/Refinements.lean`)
+  2. **Lean 4 proof, axiom audit & calibration gate** (`./scripts/verify-lean.sh` / `bash proofs/gate.sh` via `ghcr.io/tauten-dev/tauten-lean:v2.1.0`)
+  3. `cargo fmt --all --check`
+  4. `cargo clippy --workspace --all-targets -- -D warnings`
+  5. `cargo test --workspace` (unit tests, `proptest` suites, `tests/lean_differential.rs`, and `tests/pty_smoke.rs`)
+
+## Decision history, RFCs, and GitHub workflow
+
+- **RFC-first for major boundaries & tools:** New Tier 1 candidates, new workspace crates, or new/modified Lean 4 domain laws require an RFC in `docs/rfcs/NNNN-<slug>.md` (following [docs/tier-1-admission.md](docs/tier-1-admission.md)) before implementation crates or code land.
+- **ADRs for refinements & reversals:** Whenever a decision in an accepted RFC is refined, amended, or superseded—or a non-obvious implementation trade-off is settled—record a concise numbered ADR in `docs/decisions/NNNN-<slug>.md` per [docs/decisions/README.md](docs/decisions/README.md) so future agents never have to reconstruct rationale from chat history.
+- **Issues & milestones:** Track all work in GitHub issues on `collet-dev/collet` assigned to a milestone (`M0`–`M4`) with appropriate labels; cite `Refs #N` or `Closes #N` in every commit message.

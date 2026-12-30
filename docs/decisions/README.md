@@ -1,0 +1,59 @@
+# Collet Decision Records (`docs/decisions/`)
+
+This directory preserves **why** non-obvious architectural, algorithmic, verification, and packaging decisions in Collet were made—and which alternatives were explored and rejected—so future engineers and AI agents never have to excavate old chat transcripts or commit diffs to understand system invariants.
+
+## Two-Tier Decision Hierarchy
+
+Collet keeps decision documentation lean and non-duplicative:
+
+1. **Architectural & Tool Admission RFCs (`docs/rfcs/NNNN-<slug>.md`)**
+   - Used for **upfront, system-shaping designs**: the monorepo architecture ([RFC-0001](../rfcs/0001-monorepo-architecture.md)), each Tier 1 instrument admission (`0002` `gauge`, `0003` `seam`, `0004` `stride`), or adding a new workspace crate / Lean 4 proof domain.
+   - Must be written and accepted *before* implementation crates land.
+2. **Numbered Decision Records (`docs/decisions/NNNN-<slug>.md`)**
+   - Used whenever we **refine, amend, or reverse** a choice previously recorded in an accepted RFC, or when implementation uncovers a sharp cross-cutting trade-off (e.g., kernel `/proc` edge behavior on WSL2, Bash 5.3 Readline hook quirk, SQLite WAL contention tuning) whose rationale must stay visible.
+   - Keep each ADR crisp (**40–80 lines**). Never delete or rewrite old ADRs to hide history; mark superseded ADRs `Status: Superseded by ADR-NNNN` and link forward.
+
+## When to Write an ADR
+
+Write a new `docs/decisions/NNNN-<slug>.md` (4-digit zero-padded monotonic sequence: `0001-...`, `0002-...`) when:
+- Reversing or narrowing any decision in `RFC-0001..0004` or a prior ADR;
+- Changing a `tauten.v2.toml` component's allowed effects or dependency tier;
+- Bumping a `collet-schema` `--json` `schema_version` or `stride` SQLite persisted schema (`tauten-persisted.lock`);
+- Choosing between two viable algorithms, kernel syscalls, or ABI strategies where benchmarks or platform quirks eliminated an obvious contender.
+
+Do **not** write an ADR for routine bug fixes, minor refactors, or formatting/lint cleanup.
+
+## ADR Template
+
+```markdown
+# ADR-NNNN: <Short Imperative Decision Title>
+
+- **Status:** Accepted | Superseded by ADR-MMMM
+- **Date:** YYYY-MM-DD
+- **Amends / Refs:** RFC-XXXX (if applicable), GitHub Issue #N
+
+## Context
+What concrete constraint, measurement, Linux/WSL2/Alder behavior, or verification finding forced a choice?
+
+## Decision
+State the exact technical call in 2–5 direct sentences.
+
+## Explored & Rejected Alternatives
+- **Alternative A:** Why it looked appealing, and the exact reason (latency, Tauten boundary, ABI, complexity, proof burden) it was rejected.
+- **Alternative B:** ...
+
+## Consequences & Verification Impact
+What changes in `crates/*`, `tauten.v2.toml`, `tauten-persisted.lock`, `lean/Collet/*.lean`, or `tests/` enforce this decision mechanically?
+```
+
+## Baseline Decisions Index
+
+Foundational decisions `D1`–`D5` are established in [RFC-0001 §6](../rfcs/0001-monorepo-architecture.md#6-architectural-decision-log--explored-alternatives). Future ADRs append below:
+
+| ID | Decision Summary | Status | Source |
+| :--- | :--- | :--- | :--- |
+| **D1** | Single Cargo workspace monorepo (`collet-dev/collet`) over multi-repo per tool | Accepted | [RFC-0001 §6 D1](../rfcs/0001-monorepo-architecture.md#d1-single-monorepo-collet-devcollet-vs-multi-repo-per-tool) |
+| **D2** | Separate static `musl` binaries (`gauge`, `seam`, `stride`) + `libstride.so` over BusyBox multi-call binary | Accepted | [RFC-0001 §6 D2](../rfcs/0001-monorepo-architecture.md#d2-separate-single-purpose-binaries-gauge-seam-stride-vs-busybox-multi-call-binary) |
+| **D3** | Interactive Bash 5.x + schema-locked `--json` / `--jsonl` dual mode over custom Nushell-style shell | Accepted | [RFC-0001 §6 D3](../rfcs/0001-monorepo-architecture.md#d3-dual-mode-tty--schema-locked---json-in-bash-vs-custom-structured-shell-nushell-style) |
+| **D4** | Permanent exclusion of POSIX coreutils, search, and `sed`/`awk` DSL fusion ("Borrowed Giants") | Accepted | [RFC-0001 §6 D4](../rfcs/0001-monorepo-architecture.md#d4-permanent-exclusion-of-coreutils--sedawk-dsl-fusion-borrowed-giants) |
+| **D5** | Custom pure `collet-tui` cell grid + `rustix` `/dev/tty` (`io/collet-tty`) over `ratatui` + `crossterm` | Accepted | [RFC-0001 §6 D5](../rfcs/0001-monorepo-architecture.md#d5-custom-pure-collet-tui--rustix-devtty-collet-tty-vs-ratatui--crossterm) |
