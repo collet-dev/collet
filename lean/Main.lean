@@ -144,6 +144,26 @@ def formatTreeRow (r : Collet.Proc.TreeRow) : String :=
     | some p => s!"{p.pid}:{p.startTicks}"
   s!"{r.ref.pid}:{r.ref.startTicks}:{par}:{r.depth}"
 
+def parseBool01 (s : String) : Bool :=
+  s == "1" || s == "true"
+
+def formatHunkSpan (h : Collet.Diff.HunkSpan) : String :=
+  let oCount := h.oldHi - h.oldLo
+  let nCount := h.newHi - h.newLo
+  let oStart := Collet.Diff.gitHunkStart h.oldLo oCount
+  let nStart := Collet.Diff.gitHunkStart h.newLo nCount
+  s!"{oStart}:{oCount}:{nStart}:{nCount}:{h.adds}:{h.dels}"
+
+def parseEditOp (s : String) : Option Collet.Diff.EditOp :=
+  match s.splitOn ":" with
+  | ["K", v] => some (.keep (parseNat v))
+  | ["D", v] => some (.del (parseNat v))
+  | ["I", v] => some (.ins (parseNat v))
+  | _ => none
+
+def parseEditOps (s : String) : List Collet.Diff.EditOp :=
+  if s.isEmpty || s == "-" then [] else (s.splitOn ",").filterMap parseEditOp
+
 def main (args : List String) : IO UInt32 := do
   match args with
   | ["ping"] =>
@@ -218,6 +238,34 @@ def main (args : List String) : IO UInt32 := do
     let cgOk := if Collet.Proc.validateCgroupKill (parseSegments cgS) then "true" else "false"
     IO.println s!"{dec}|{cgOk}"
     return 0
+  | ["diff", "script", ctxS, oldEofS, newEofS, oldCsv, newCsv] =>
+    let ctx := Collet.Diff.clampContextRadius (parseNat ctxS)
+    let oldBuf : Collet.Diff.FileBuf := {
+      lines := parseNatCsv oldCsv,
+      eofNewline := parseBool01 oldEofS,
+    }
+    let newBuf : Collet.Diff.FileBuf := {
+      lines := parseNatCsv newCsv,
+      eofNewline := parseBool01 newEofS,
+    }
+    let es := Collet.Diff.diff oldBuf newBuf
+    let fwdOk := if Collet.Diff.applyScript es oldBuf == some newBuf then "1" else "0"
+    let invOk := if Collet.Diff.applyScript (Collet.Diff.invertScript es) newBuf == some oldBuf then "1" else "0"
+    let keeps := Collet.Diff.countKeeps es.ops
+    let dels := Collet.Diff.countDels es.ops
+    let adds := Collet.Diff.countAdds es.ops
+    let hunks := Collet.Diff.coalesceHunks ctx es.ops
+    let hunksStr := if hunks.isEmpty then "-" else String.intercalate ";" (hunks.map formatHunkSpan)
+    IO.println s!"{fwdOk}:{invOk}|{keeps}:{dels}:{adds}|{hunksStr}"
+    return 0
+  | ["diff", "coalesce", ctxS, opsCsv] =>
+    let ctx := Collet.Diff.clampContextRadius (parseNat ctxS)
+    let ops := parseEditOps opsCsv
+    let hunks := Collet.Diff.coalesceHunks ctx ops
+    let coh := if Collet.Diff.hunksCoherent hunks then "1" else "0"
+    let hunksStr := if hunks.isEmpty then "-" else String.intercalate ";" (hunks.map formatHunkSpan)
+    IO.println s!"{coh}|{hunksStr}"
+    return 0
   | _ =>
-    IO.eprintln "usage: collet-calc <ping|term|tui|proc> ..."
+    IO.eprintln "usage: collet-calc <ping|term|tui|proc|diff> ..."
     return 2

@@ -5,6 +5,10 @@
 use std::path::PathBuf;
 use std::process::Command;
 
+use collet_diff::{
+    ContextRadius, EditOp, LineId, LineInterner, WhitespaceMode, apply_edit_script, coalesce_hunks,
+    diff_ids, slide_ambiguous_clusters, split_lines,
+};
 use collet_proc::{
     AttrProc, CgroupPath, ContainerRuntime, CoreCount, CoreTicks, GroupKey, GroveHint,
     PositiveMicros, ProcTickEntry, ProcessRef, SignalDecision, StartTicks, TreeNode, ValidPid,
@@ -718,5 +722,202 @@ proptest! {
             cg.as_str().to_string(),
         ]);
         prop_assert_eq!(rust_out, lean_out);
+    }
+}
+
+fn encode_u32_csv(xs: &[LineId]) -> String {
+    if xs.is_empty() {
+        return "-".to_string();
+    }
+    xs.iter()
+        .map(|id| id.0.to_string())
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn encode_atomic_ops(ops: &[EditOp], old: &[LineId], new: &[LineId]) -> String {
+    let mut parts = Vec::new();
+    for &op in ops {
+        match op {
+            EditOp::Keep { old_start, len, .. } => {
+                for k in 0..len {
+                    let v = old[(old_start + k) as usize].0;
+                    parts.push(format!("K:{v}"));
+                }
+            }
+            EditOp::Delete { old_start, len } => {
+                for k in 0..len {
+                    let v = old[(old_start + k) as usize].0;
+                    parts.push(format!("D:{v}"));
+                }
+            }
+            EditOp::Insert { new_start, len } => {
+                for k in 0..len {
+                    let v = new[(new_start + k) as usize].0;
+                    parts.push(format!("I:{v}"));
+                }
+            }
+        }
+    }
+    if parts.is_empty() {
+        "-".to_string()
+    } else {
+        parts.join(",")
+    }
+}
+
+fn format_rust_hunks(hunks: &[collet_diff::Hunk]) -> String {
+    if hunks.is_empty() {
+        return "-".to_string();
+    }
+    hunks
+        .iter()
+        .map(|h| {
+            format!(
+                "{}:{}:{}:{}:{}:{}",
+                h.old_start, h.old_count, h.new_start, h.new_count, h.lines_added, h.lines_deleted
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(";")
+}
+
+fn count_rust_script(ops: &[EditOp]) -> (usize, usize, usize) {
+    let (mut k, mut d, mut a) = (0usize, 0usize, 0usize);
+    for &op in ops {
+        match op {
+            EditOp::Keep { len, .. } => k += len as usize,
+            EditOp::Delete { len, .. } => d += len as usize,
+            EditOp::Insert { len, .. } => a += len as usize,
+        }
+    }
+    (k, d, a)
+}
+
+#[test]
+fn diff_script_corner_cases_match_lean() {
+    let cases: &[(&[u8], &[u8], u16)] = &[
+        (b"", b"", 3),
+        (b"", b"a\nb\n", 3),
+        (b"a\nb", b"", 3),
+        (b"a\nb\n", b"a\nb", 3),
+        (b"a\nb", b"a\nb\n", 0),
+        (b"{\n}\n{\n}\n{\n}\n", b"{\n  x\n}\n{\n}\n{\n  y\n}\n", 1),
+        (
+            b"a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n",
+            b"a\nX\nc\nd\ne\nf\ng\nh\nY\nj\n",
+            2,
+        ),
+    ];
+
+    for &(old_bytes, new_bytes, raw_ctx) in cases {
+        let old_fl = split_lines(old_bytes);
+        let new_fl = split_lines(new_bytes);
+        let mut interner = LineInterner::new();
+        let old_ids = interner.intern_lines(&old_fl.lines, WhitespaceMode::Exact);
+        let new_ids = interner.intern_lines(&new_fl.lines, WhitespaceMode::Exact);
+        let ctx = ContextRadius::clamped(raw_ctx);
+
+        let script = diff_ids(&old_ids, &new_ids, interner.len());
+        let rebuilt = apply_edit_script(&script.ops, &old_ids, &new_ids).expect("sound script");
+        assert_eq!(rebuilt, new_ids);
+
+        let slid = slide_ambiguous_clusters(
+            &old_ids,
+            &new_ids,
+            &old_fl.lines,
+            &new_fl.lines,
+            &script.ops,
+        );
+        let rebuilt_slid = apply_edit_script(&slid, &old_ids, &new_ids).expect("sound slid");
+        assert_eq!(rebuilt_slid, new_ids);
+
+        let (k, d, a) = count_rust_script(&script.ops);
+        assert_eq!(k + d, old_ids.len());
+        assert_eq!(k + a, new_ids.len());
+
+        let lean_script = run_oracle(&[
+            "diff".into(),
+            "script".into(),
+            raw_ctx.to_string(),
+            if old_fl.eof_newline { "1" } else { "0" }.into(),
+            if new_fl.eof_newline { "1" } else { "0" }.into(),
+            encode_u32_csv(&old_ids),
+            encode_u32_csv(&new_ids),
+        ]);
+        assert!(
+            lean_script.starts_with("1:1|"),
+            "Lean apply/invert failed: {lean_script}"
+        );
+
+        let rust_hunks = coalesce_hunks(
+            &old_fl.lines,
+            &new_fl.lines,
+            old_fl.eof_newline,
+            new_fl.eof_newline,
+            &script.ops,
+            ctx,
+        );
+        let lean_coal = run_oracle(&[
+            "diff".into(),
+            "coalesce".into(),
+            raw_ctx.to_string(),
+            encode_atomic_ops(&script.ops, &old_ids, &new_ids),
+        ]);
+        assert_eq!(lean_coal, format!("1|{}", format_rust_hunks(&rust_hunks)));
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(1024))]
+
+    #[test]
+    fn proptest_diff_script_and_coalesce_matches_lean(
+        raw_old in prop::collection::vec(0u32..10, 0..24),
+        raw_new in prop::collection::vec(0u32..10, 0..24),
+        old_eof in any::<bool>(),
+        new_eof in any::<bool>(),
+        ctx_raw in 0u16..5,
+    ) {
+        let old_ids: Vec<LineId> = raw_old.iter().copied().map(LineId).collect();
+        let new_ids: Vec<LineId> = raw_new.iter().copied().map(LineId).collect();
+        let ctx = ContextRadius::clamped(ctx_raw);
+
+        let script = diff_ids(&old_ids, &new_ids, 12);
+        let rebuilt = apply_edit_script(&script.ops, &old_ids, &new_ids);
+        prop_assert_eq!(rebuilt.as_deref(), Some(new_ids.as_slice()));
+
+        let (k, d, a) = count_rust_script(&script.ops);
+        prop_assert_eq!(k + d, old_ids.len());
+        prop_assert_eq!(k + a, new_ids.len());
+        if old_ids == new_ids {
+            prop_assert_eq!(d, 0);
+            prop_assert_eq!(a, 0);
+        }
+
+        let old_strs: Vec<String> = raw_old.iter().map(|v| format!("L{v}")).collect();
+        let new_strs: Vec<String> = raw_new.iter().map(|v| format!("L{v}")).collect();
+        let old_slices: Vec<&[u8]> = old_strs.iter().map(String::as_bytes).collect();
+        let new_slices: Vec<&[u8]> = new_strs.iter().map(String::as_bytes).collect();
+        let rust_hunks = coalesce_hunks(&old_slices, &new_slices, old_eof, new_eof, &script.ops, ctx);
+
+        let lean_script = run_oracle(&[
+            "diff".into(),
+            "script".into(),
+            ctx_raw.to_string(),
+            if old_eof { "1" } else { "0" }.into(),
+            if new_eof { "1" } else { "0" }.into(),
+            encode_u32_csv(&old_ids),
+            encode_u32_csv(&new_ids),
+        ]);
+        prop_assert!(lean_script.starts_with("1:1|"));
+
+        let lean_coal = run_oracle(&[
+            "diff".into(),
+            "coalesce".into(),
+            ctx_raw.to_string(),
+            encode_atomic_ops(&script.ops, &old_ids, &new_ids),
+        ]);
+        prop_assert_eq!(lean_coal, format!("1|{}", format_rust_hunks(&rust_hunks)));
     }
 }

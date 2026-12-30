@@ -1,9 +1,1014 @@
 /-!
-# `Collet.Diff`: Edit-Script Patch Round-Trip & Hunk Navigation Laws
+# `Collet.Diff`: Edit-Script Patch Round-Trip, Conservation & Hunk Coherence Laws
+(RFC-0003 §6.1, Laws I–II; Laws III–VI added in subsequent M2 milestones)
 
-Scheduled for Milestone M2 (`seam`, RFC-0003).
+Proves:
+- Sovel clamp: `clampContextRadius_le_10000`
+- Law I (Patch Round-Trip & Inverse Soundness):
+  `apply_diff_sound`, `apply_invert_diff_sound`
+- Law II (Identity, Conservation & Hunk Coherence):
+  `diff_self_no_changes`, `script_length_conservation`, `coalesceHunks_coherent`
 -/
 
 namespace Collet.Diff
+
+/-! ### Sovel Refinement Clamps -/
+
+/-- Clamp raw hunk context radius into `0..=10_000`. -/
+def clampContextRadius (raw : Nat) : Nat :=
+  if raw > 10000 then 10000 else raw
+
+theorem clampContextRadius_le_10000 (raw : Nat) :
+    clampContextRadius raw ≤ 10000 := by
+  unfold clampContextRadius
+  split <;> omega
+
+/-! ### Core Diff Data Types -/
+
+/-- Line-token file buffer with explicit EOF trailing-newline bit. -/
+structure FileBuf where
+  lines : List Nat
+  eofNewline : Bool
+  deriving Repr, DecidableEq
+
+/-- Single atomic edit-script operation. -/
+inductive EditOp where
+  | keep (tok : Nat)
+  | del (tok : Nat)
+  | ins (tok : Nat)
+  deriving Repr, DecidableEq
+
+/-- Complete edit script carrying explicit EOF newline transition. -/
+structure EditScript where
+  ops : List EditOp
+  oldEofNewline : Bool
+  newEofNewline : Bool
+  deriving Repr, DecidableEq
+
+/-! ### Edit-Script Application, Inversion & Counting -/
+
+/-- Apply operations to a prefix of `xs`, returning `(emitted, remainingOld)`. -/
+def applyOpsStep : List EditOp → List Nat → Option (List Nat × List Nat)
+  | [], xs => some ([], xs)
+  | .keep t :: rest, x :: xs =>
+    if t == x then
+      match applyOpsStep rest xs with
+      | some (ys, rem) => some (t :: ys, rem)
+      | none => none
+    else
+      none
+  | .del t :: rest, x :: xs =>
+    if t == x then
+      applyOpsStep rest xs
+    else
+      none
+  | .ins t :: rest, xs =>
+    match applyOpsStep rest xs with
+    | some (ys, rem) => some (t :: ys, rem)
+    | none => none
+  | .keep _ :: _, [] => none
+  | .del _ :: _, [] => none
+
+/-- Apply an edit operation list to a complete old line list. -/
+def applyOps (ops : List EditOp) (old : List Nat) : Option (List Nat) :=
+  match applyOpsStep ops old with
+  | some (ys, []) => some ys
+  | _ => none
+
+/-- Apply an edit script to a complete `FileBuf`, validating `eofNewline`. -/
+def applyScript (es : EditScript) (old : FileBuf) : Option FileBuf :=
+  if old.eofNewline == es.oldEofNewline then
+    match applyOps es.ops old.lines with
+    | some ys => some { lines := ys, eofNewline := es.newEofNewline }
+    | none => none
+  else
+    none
+
+/-- Invert a single edit operation (`del ↔ ins`, `keep` invariant). -/
+def invertOp : EditOp → EditOp
+  | .keep t => .keep t
+  | .del t => .ins t
+  | .ins t => .del t
+
+/-- Invert an edit operation sequence. -/
+def invertOps : List EditOp → List EditOp
+  | [] => []
+  | op :: rest => invertOp op :: invertOps rest
+
+/-- Invert an edit script (swapping `oldEofNewline` and `newEofNewline`). -/
+def invertScript (es : EditScript) : EditScript :=
+  { ops := invertOps es.ops,
+    oldEofNewline := es.newEofNewline,
+    newEofNewline := es.oldEofNewline }
+
+def countKeeps : List EditOp → Nat
+  | [] => 0
+  | .keep _ :: rest => 1 + countKeeps rest
+  | _ :: rest => countKeeps rest
+
+def countDels : List EditOp → Nat
+  | [] => 0
+  | .del _ :: rest => 1 + countDels rest
+  | _ :: rest => countDels rest
+
+def countAdds : List EditOp → Nat
+  | [] => 0
+  | .ins _ :: rest => 1 + countAdds rest
+  | _ :: rest => countAdds rest
+
+/-! ### Common Prefix / Suffix & Histogram Anchor Solver -/
+
+/-- Split the longest common prefix `(pre, oldRem, newRem)`. -/
+def splitCommonPrefix : List Nat → List Nat → List Nat × List Nat × List Nat
+  | x :: xs, y :: ys =>
+    if x == y then
+      let (pre, ox, ny) := splitCommonPrefix xs ys
+      (x :: pre, ox, ny)
+    else
+      ([], x :: xs, y :: ys)
+  | xs, ys => ([], xs, ys)
+
+/-- Split the longest common suffix `(oldMid, newMid, suf)`. -/
+def splitCommonSuffix (old new : List Nat) : List Nat × List Nat × List Nat :=
+  let (revSuf, revOldMid, revNewMid) := splitCommonPrefix old.reverse new.reverse
+  (revOldMid.reverse, revNewMid.reverse, revSuf.reverse)
+
+/-- Count occurrences of `tok` in `xs`. -/
+def countOcc (tok : Nat) : List Nat → Nat
+  | [] => 0
+  | x :: xs => (if x == tok then 1 else 0) + countOcc tok xs
+
+/-- Candidate Histogram anchor `(oldStart, newStart, runLen, peakFreq)`. -/
+structure Anchor where
+  oStart : Nat
+  nStart : Nat
+  len : Nat
+  peakFreq : Nat
+  deriving Repr, DecidableEq
+
+/-- Compute maximal contiguous matching length and peak frequency starting at `(oi, ni)`. -/
+def measureRunAux : Nat → List Nat → List Nat → List Nat → Nat → Nat → Nat × Nat
+  | 0, _, _, _, accLen, accPeak => (accLen, accPeak)
+  | fuel + 1, fullOld, o :: os, n :: ns, accLen, accPeak =>
+    if o == n then
+      let f := countOcc o fullOld
+      let peak := if f > accPeak then f else accPeak
+      measureRunAux fuel fullOld os ns (accLen + 1) peak
+    else
+      (accLen, accPeak)
+  | _ + 1, _, _, _, accLen, accPeak => (accLen, accPeak)
+
+def measureRun (fullOld : List Nat) (oi ni : Nat) (oSlice nSlice : List Nat) : Anchor :=
+  let (len, peak) := measureRunAux (min oSlice.length nSlice.length) fullOld oSlice nSlice 0 1
+  { oStart := oi, nStart := ni, len := len, peakFreq := peak }
+
+def isBetterAnchor (cand : Anchor) (best : Option Anchor) : Bool :=
+  if cand.len == 0 then
+    false
+  else
+    match best with
+    | none => true
+    | some b =>
+      cand.peakFreq < b.peakFreq || (cand.peakFreq == b.peakFreq && cand.len > b.len)
+
+/-- Scan all occurrences of `tok` in `old` against `new` starting at `ni`. -/
+def scanOldForAnchor (fullOld : List Nat) (ni : Nat) (nSlice : List Nat) :
+    Nat → List Nat → Option Anchor → Option Anchor
+  | _, [], best => best
+  | oi, o :: os, best =>
+    let best' :=
+      match nSlice with
+      | n :: _ =>
+        if o == n then
+          let cand := measureRun fullOld oi ni (o :: os) nSlice
+          if isBetterAnchor cand best then some cand else best
+        else
+          best
+      | [] => best
+    scanOldForAnchor fullOld ni nSlice (oi + 1) os best'
+
+/-- Histogram anchor search across `(old, new)` capped at `maxChain = 64`. -/
+def findHistogramAnchorAux (fullOld : List Nat) (maxChain : Nat) :
+    Nat → List Nat → Option Anchor → Option Anchor
+  | _, [], best => best
+  | ni, n :: ns, best =>
+    let f := countOcc n fullOld
+    let best' :=
+      if f > 0 && f ≤ maxChain then
+        scanOldForAnchor fullOld ni (n :: ns) 0 fullOld best
+      else
+        best
+    findHistogramAnchorAux fullOld maxChain (ni + 1) ns best'
+
+def findHistogramAnchor (old new : List Nat) : Option Anchor :=
+  findHistogramAnchorAux old 64 0 new none
+
+/-- Core Histogram + anchor-split diff operation generator (fuel-bounded). -/
+def diffOpsFuel : Nat → List Nat → List Nat → List EditOp
+  | 0, old, new => old.map EditOp.del ++ new.map EditOp.ins
+  | fuel + 1, old, new =>
+    let (pre, o1, n1) := splitCommonPrefix old new
+    let (oMid, nMid, suf) := splitCommonSuffix o1 n1
+    let midOps :=
+      if oMid.isEmpty then
+        nMid.map EditOp.ins
+      else if nMid.isEmpty then
+        oMid.map EditOp.del
+      else
+        match findHistogramAnchor oMid nMid with
+        | some a =>
+          if a.len > 0
+              && a.oStart + a.len ≤ oMid.length
+              && a.nStart + a.len ≤ nMid.length
+              && (oMid.drop a.oStart).take a.len == (nMid.drop a.nStart).take a.len then
+            let oLeft := oMid.take a.oStart
+            let nLeft := nMid.take a.nStart
+            let anchor := (oMid.drop a.oStart).take a.len
+            let oRight := oMid.drop (a.oStart + a.len)
+            let nRight := nMid.drop (a.nStart + a.len)
+            diffOpsFuel fuel oLeft nLeft
+              ++ anchor.map EditOp.keep
+              ++ diffOpsFuel fuel oRight nRight
+          else
+            oMid.map EditOp.del ++ nMid.map EditOp.ins
+        | none =>
+          oMid.map EditOp.del ++ nMid.map EditOp.ins
+    pre.map EditOp.keep ++ midOps ++ suf.map EditOp.keep
+
+/-- Compute a canonical edit script transforming `old` into `new`. -/
+def diff (old new : FileBuf) : EditScript :=
+  { ops := diffOpsFuel (old.lines.length + new.lines.length + 1) old.lines new.lines,
+    oldEofNewline := old.eofNewline,
+    newEofNewline := new.eofNewline }
+
+/-! ### Law I & Law II Proofs -/
+
+private theorem applyOpsStep_append (es1 es2 : List EditOp) (xs ys rem1 : List Nat)
+    (h1 : applyOpsStep es1 xs = some (ys, rem1)) :
+    applyOpsStep (es1 ++ es2) xs =
+      match applyOpsStep es2 rem1 with
+      | some (zs, rem2) => some (ys ++ zs, rem2)
+      | none => none := by
+  induction es1 generalizing xs ys rem1 with
+  | nil =>
+    simp only [applyOpsStep, Option.some.injEq, Prod.mk.injEq] at h1
+    rcases h1 with ⟨rfl, rfl⟩
+    simp only [List.nil_append]
+    cases applyOpsStep es2 xs with
+    | none => rfl
+    | some p => rfl
+  | cons op rest ih =>
+    cases op with
+    | keep t =>
+      cases xs with
+      | nil => simp [applyOpsStep] at h1
+      | cons x xs' =>
+        simp only [applyOpsStep] at h1
+        split at h1
+        · cases hstep : applyOpsStep rest xs' with
+          | none => simp [hstep] at h1
+          | some p =>
+            rcases p with ⟨ys', rem1'⟩
+            simp only [hstep, Option.some.injEq, Prod.mk.injEq] at h1
+            rcases h1 with ⟨rfl, rfl⟩
+            rename_i hteq
+            simp only [List.cons_append, applyOpsStep, hteq, ↓reduceIte]
+            rw [ih xs' ys' rem1' hstep]
+            cases applyOpsStep es2 rem1' with
+            | none => rfl
+            | some q => rfl
+        · simp at h1
+    | del t =>
+      cases xs with
+      | nil => simp [applyOpsStep] at h1
+      | cons x xs' =>
+        simp only [applyOpsStep] at h1
+        split at h1
+        · rename_i hteq
+          simp only [List.cons_append, applyOpsStep, hteq, ↓reduceIte]
+          exact ih xs' ys rem1 h1
+        · simp at h1
+    | ins t =>
+      simp only [applyOpsStep] at h1
+      cases hstep : applyOpsStep rest xs with
+      | none => simp [hstep] at h1
+      | some p =>
+        rcases p with ⟨ys', rem1'⟩
+        simp only [hstep, Option.some.injEq, Prod.mk.injEq] at h1
+        rcases h1 with ⟨rfl, rfl⟩
+        simp only [List.cons_append, applyOpsStep]
+        rw [ih xs ys' rem1' hstep]
+        cases applyOpsStep es2 rem1' with
+        | none => rfl
+        | some q => rfl
+
+private theorem applyOpsStep_keep (xs rem : List Nat) :
+    applyOpsStep (xs.map EditOp.keep) (xs ++ rem) = some (xs, rem) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    simp [applyOpsStep, ih]
+
+private theorem applyOpsStep_del (xs rem : List Nat) :
+    applyOpsStep (xs.map EditOp.del) (xs ++ rem) = some ([], rem) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    simp [applyOpsStep, ih]
+
+private theorem applyOpsStep_ins (ys rem : List Nat) :
+    applyOpsStep (ys.map EditOp.ins) rem = some (ys, rem) := by
+  induction ys with
+  | nil => rfl
+  | cons y ys ih =>
+    simp [applyOpsStep, ih]
+
+private theorem applyOpsStep_mono_suffix (es : List EditOp) (xs ys rem suf : List Nat)
+    (h : applyOpsStep es xs = some (ys, rem)) :
+    applyOpsStep es (xs ++ suf) = some (ys, rem ++ suf) := by
+  induction es generalizing xs ys rem with
+  | nil =>
+    simp only [applyOpsStep, Option.some.injEq, Prod.mk.injEq] at h
+    rcases h with ⟨rfl, rfl⟩
+    rfl
+  | cons op rest ih =>
+    cases op with
+    | keep t =>
+      cases xs with
+      | nil => simp [applyOpsStep] at h
+      | cons x xs' =>
+        simp only [applyOpsStep] at h
+        split at h
+        · cases hstep : applyOpsStep rest xs' with
+          | none => simp [hstep] at h
+          | some p =>
+            rcases p with ⟨ys', rem'⟩
+            simp only [hstep, Option.some.injEq, Prod.mk.injEq] at h
+            rcases h with ⟨rfl, rfl⟩
+            rename_i hteq
+            simp only [List.cons_append, applyOpsStep, hteq, ↓reduceIte]
+            rw [ih xs' ys' rem' hstep]
+        · simp at h
+    | del t =>
+      cases xs with
+      | nil => simp [applyOpsStep] at h
+      | cons x xs' =>
+        simp only [applyOpsStep] at h
+        split at h
+        · rename_i hteq
+          simp only [List.cons_append, applyOpsStep, hteq, ↓reduceIte]
+          exact ih xs' ys rem h
+        · simp at h
+    | ins t =>
+      simp only [applyOpsStep] at h
+      cases hstep : applyOpsStep rest xs with
+      | none => simp [hstep] at h
+      | some p =>
+        rcases p with ⟨ys', rem'⟩
+        simp only [hstep, Option.some.injEq, Prod.mk.injEq] at h
+        rcases h with ⟨rfl, rfl⟩
+        simp only [applyOpsStep]
+        rw [ih xs ys' rem' hstep]
+
+private theorem splitCommonPrefix_eq (old new : List Nat) :
+    let (pre, ox, ny) := splitCommonPrefix old new
+    old = pre ++ ox ∧ new = pre ++ ny := by
+  induction old generalizing new with
+  | nil =>
+    cases new <;> simp [splitCommonPrefix]
+  | cons x xs ih =>
+    cases new with
+    | nil => simp [splitCommonPrefix]
+    | cons y ys =>
+      unfold splitCommonPrefix
+      by_cases hxy : (x == y) = true
+      · have hval : x = y := beq_iff_eq.mp hxy
+        subst hval
+        simp only [hxy, ↓reduceIte]
+        have hrec := ih ys
+        cases hsp : splitCommonPrefix xs ys with
+        | mk pre rest =>
+          rcases rest with ⟨ox, ny⟩
+          rw [hsp] at hrec
+          simp only [List.cons_append] at hrec ⊢
+          exact ⟨congrArg (x :: ·) hrec.1, congrArg (x :: ·) hrec.2⟩
+      · simp [hxy]
+
+private theorem splitCommonPrefix_self (xs : List Nat) :
+    splitCommonPrefix xs xs = (xs, [], []) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    simp [splitCommonPrefix, ih]
+
+private theorem splitCommonSuffix_eq (old new : List Nat) :
+    let (oMid, nMid, suf) := splitCommonSuffix old new
+    old = oMid ++ suf ∧ new = nMid ++ suf := by
+  unfold splitCommonSuffix
+  have h := splitCommonPrefix_eq old.reverse new.reverse
+  cases hsp : splitCommonPrefix old.reverse new.reverse with
+  | mk revSuf rest =>
+    rcases rest with ⟨revOMid, revNMid⟩
+    rw [hsp] at h
+    dsimp only at h ⊢
+    constructor
+    · have hrev := congrArg List.reverse h.1
+      simpa [List.reverse_append] using hrev
+    · have hrev := congrArg List.reverse h.2
+      simpa [List.reverse_append] using hrev
+
+private theorem list_split_three (xs : List Nat) (s l : Nat) :
+    xs = xs.take s ++ (xs.drop s).take l ++ xs.drop (s + l) := by
+  have h1 : xs = xs.take s ++ xs.drop s := (List.take_append_drop s xs).symm
+  have h2 : xs.drop s = (xs.drop s).take l ++ (xs.drop s).drop l :=
+    (List.take_append_drop l (xs.drop s)).symm
+  have h3 : (xs.drop s).drop l = xs.drop (s + l) := by
+    rw [List.drop_drop, Nat.add_comm]
+  rw [h3] at h2
+  rw [List.append_assoc, ← h2]
+  exact h1
+
+private theorem applyOpsStep_diffOpsFuel (fuel : Nat) (old new : List Nat) :
+    applyOpsStep (diffOpsFuel fuel old new) old = some (new, []) := by
+  induction fuel generalizing old new with
+  | zero =>
+    unfold diffOpsFuel
+    have hdel : applyOpsStep (old.map EditOp.del) (old ++ []) = some ([], []) :=
+      applyOpsStep_del old []
+    rw [List.append_nil] at hdel
+    rw [applyOpsStep_append (old.map EditOp.del) (new.map EditOp.ins) old [] [] hdel]
+    rw [applyOpsStep_ins new []]
+    rfl
+  | succ f ih =>
+    unfold diffOpsFuel
+    have hpre := splitCommonPrefix_eq old new
+    cases hsp : splitCommonPrefix old new with
+    | mk pre rest1 =>
+      rcases rest1 with ⟨o1, n1⟩
+      rw [hsp] at hpre
+      dsimp only at hpre ⊢
+      have hsuf := splitCommonSuffix_eq o1 n1
+      cases hss : splitCommonSuffix o1 n1 with
+      | mk oMid rest2 =>
+        rcases rest2 with ⟨nMid, suf⟩
+        rw [hss] at hsuf
+        dsimp only at hsuf ⊢
+        have hold : old = pre ++ (oMid ++ suf) := by rw [hpre.1, hsuf.1]
+        have hnew : new = pre ++ (nMid ++ suf) := by rw [hpre.2, hsuf.2]
+        have hmid :
+            applyOpsStep
+              (if oMid.isEmpty then nMid.map EditOp.ins
+               else if nMid.isEmpty then oMid.map EditOp.del
+               else match findHistogramAnchor oMid nMid with
+                 | some a =>
+                   if a.len > 0
+                       && a.oStart + a.len ≤ oMid.length
+                       && a.nStart + a.len ≤ nMid.length
+                       && (oMid.drop a.oStart).take a.len == (nMid.drop a.nStart).take a.len then
+                     diffOpsFuel f (oMid.take a.oStart) (nMid.take a.nStart)
+                       ++ ((oMid.drop a.oStart).take a.len).map EditOp.keep
+                       ++ diffOpsFuel f (oMid.drop (a.oStart + a.len)) (nMid.drop (a.nStart + a.len))
+                   else
+                     oMid.map EditOp.del ++ nMid.map EditOp.ins
+                 | none => oMid.map EditOp.del ++ nMid.map EditOp.ins)
+              oMid = some (nMid, []) := by
+          by_cases hoEmpty : oMid.isEmpty = true
+          · cases oMid with
+            | nil =>
+              simp only [List.isEmpty_nil, ↓reduceIte]
+              exact applyOpsStep_ins nMid []
+            | cons _ _ => simp at hoEmpty
+          · simp only [hoEmpty, Bool.false_eq_true, ↓reduceIte]
+            by_cases hnEmpty : nMid.isEmpty = true
+            · cases nMid with
+              | nil =>
+                simp only [List.isEmpty_nil, ↓reduceIte]
+                have h := applyOpsStep_del oMid []
+                rwa [List.append_nil] at h
+              | cons _ _ => simp at hnEmpty
+            · simp only [hnEmpty, Bool.false_eq_true, ↓reduceIte]
+              cases hanc : findHistogramAnchor oMid nMid with
+              | none =>
+                have hdel : applyOpsStep (oMid.map EditOp.del) (oMid ++ []) = some ([], []) :=
+                  applyOpsStep_del oMid []
+                rw [List.append_nil] at hdel
+                rw [applyOpsStep_append _ _ _ _ _ hdel, applyOpsStep_ins]
+                rfl
+              | some a =>
+                dsimp only
+                split
+                · rename_i hcond
+                  have hancEq : (oMid.drop a.oStart).take a.len = (nMid.drop a.nStart).take a.len := by
+                    simp only [Bool.and_eq_true, beq_iff_eq] at hcond
+                    exact hcond.2
+                  have hoSplit := list_split_three oMid a.oStart a.len
+                  have hnSplit := list_split_three nMid a.nStart a.len
+                  let oL := oMid.take a.oStart
+                  let anc := (oMid.drop a.oStart).take a.len
+                  let oR := oMid.drop (a.oStart + a.len)
+                  let nL := nMid.take a.nStart
+                  let nR := nMid.drop (a.nStart + a.len)
+                  have hL := applyOpsStep_mono_suffix (diffOpsFuel f oL nL) oL nL [] (anc ++ oR) (ih oL nL)
+                  simp only [List.nil_append] at hL
+                  have hK := applyOpsStep_keep anc oR
+                  have hR := ih oR nR
+                  have hLK := applyOpsStep_append (diffOpsFuel f oL nL) (anc.map EditOp.keep) (oL ++ (anc ++ oR)) nL (anc ++ oR) hL
+                  rw [hK] at hLK
+                  have hAll := applyOpsStep_append (diffOpsFuel f oL nL ++ anc.map EditOp.keep)
+                    (diffOpsFuel f oR nR) (oL ++ (anc ++ oR)) (nL ++ anc) oR hLK
+                  rw [hR] at hAll
+                  rw [List.append_assoc] at hoSplit
+                  rw [← hoSplit] at hAll
+                  rw [hAll]
+                  congr 1
+                  rw [hnSplit, ← hancEq]
+                · have hdel : applyOpsStep (oMid.map EditOp.del) (oMid ++ []) = some ([], []) :=
+                    applyOpsStep_del oMid []
+                  rw [List.append_nil] at hdel
+                  rw [applyOpsStep_append _ _ _ _ _ hdel, applyOpsStep_ins]
+                  rfl
+        have h1 := applyOpsStep_keep pre (oMid ++ suf)
+        have h2 := applyOpsStep_mono_suffix _ oMid nMid [] suf hmid
+        simp only [List.nil_append] at h2
+        have h3 := applyOpsStep_keep suf []
+        rw [List.append_nil] at h3
+        rw [hold]
+        rw [List.append_assoc]
+        rw [applyOpsStep_append (pre.map EditOp.keep) _ (pre ++ (oMid ++ suf)) pre (oMid ++ suf) h1]
+        rw [applyOpsStep_append _ (suf.map EditOp.keep) (oMid ++ suf) nMid suf h2]
+        rw [h3]
+        rw [hnew]
+
+/-- Law I (Patch Round-Trip Soundness): applying `diff old new` to `old` always
+reconstructs `new` byte-for-byte including `eofNewline`. -/
+theorem apply_diff_sound (old new : FileBuf) :
+    applyScript (diff old new) old = some new := by
+  unfold applyScript diff applyOps
+  simp only [beq_self_eq_true, ↓reduceIte]
+  rw [applyOpsStep_diffOpsFuel]
+
+private theorem applyOpsStep_invert (ops : List EditOp) (xs ys rem : List Nat)
+    (h : applyOpsStep ops xs = some (ys, rem)) :
+    applyOpsStep (invertOps ops) ys = some (xs.take (xs.length - rem.length), []) ∧
+    xs = xs.take (xs.length - rem.length) ++ rem := by
+  induction ops generalizing xs ys rem with
+  | nil =>
+    simp only [applyOpsStep, Option.some.injEq, Prod.mk.injEq] at h
+    rcases h with ⟨rfl, rfl⟩
+    simp [invertOps, applyOpsStep]
+  | cons op rest ih =>
+    cases op with
+    | keep t =>
+      cases xs with
+      | nil => simp [applyOpsStep] at h
+      | cons x xs' =>
+        simp only [applyOpsStep] at h
+        split at h
+        · rename_i hteq
+          have hval : t = x := beq_iff_eq.mp hteq
+          subst hval
+          cases hstep : applyOpsStep rest xs' with
+          | none => simp [hstep] at h
+          | some p =>
+            rcases p with ⟨ys', rem'⟩
+            simp only [hstep, Option.some.injEq, Prod.mk.injEq] at h
+            rcases h with ⟨rfl, rfl⟩
+            have ⟨hinv, hsplit⟩ := ih xs' ys' rem' hstep
+            have hle : rem'.length ≤ xs'.length := by
+              have hlen := congrArg List.length hsplit
+              simp only [List.length_append] at hlen
+              omega
+            have hsub : (t :: xs').length - rem'.length = (xs'.length - rem'.length) + 1 := by
+              simp only [List.length_cons]
+              omega
+            constructor
+            · simp only [invertOps, invertOp, applyOpsStep, beq_self_eq_true, ↓reduceIte]
+              rw [hinv, hsub]
+              rfl
+            · rw [hsub]
+              simp only [List.take_succ_cons, List.cons_append]
+              exact congrArg (t :: ·) hsplit
+        · simp at h
+    | del t =>
+      cases xs with
+      | nil => simp [applyOpsStep] at h
+      | cons x xs' =>
+        simp only [applyOpsStep] at h
+        split at h
+        · rename_i hteq
+          have hval : t = x := beq_iff_eq.mp hteq
+          subst hval
+          have ⟨hinv, hsplit⟩ := ih xs' ys rem h
+          have hle : rem.length ≤ xs'.length := by
+            have hlen := congrArg List.length hsplit
+            simp only [List.length_append] at hlen
+            omega
+          have hsub : (t :: xs').length - rem.length = (xs'.length - rem.length) + 1 := by
+            simp only [List.length_cons]
+            omega
+          constructor
+          · simp only [invertOps, invertOp, applyOpsStep]
+            rw [hinv, hsub]
+            rfl
+          · rw [hsub]
+            simp only [List.take_succ_cons, List.cons_append]
+            exact congrArg (t :: ·) hsplit
+        · simp at h
+    | ins t =>
+      simp only [applyOpsStep] at h
+      cases hstep : applyOpsStep rest xs with
+      | none => simp [hstep] at h
+      | some p =>
+        rcases p with ⟨ys', rem'⟩
+        simp only [hstep, Option.some.injEq, Prod.mk.injEq] at h
+        rcases h with ⟨rfl, rfl⟩
+        have ⟨hinv, hsplit⟩ := ih xs ys' rem' hstep
+        constructor
+        · simp only [invertOps, invertOp, applyOpsStep, beq_self_eq_true, ↓reduceIte]
+          exact hinv
+        · exact hsplit
+
+/-- Law I (Inverse Patch Soundness): applying `invertScript (diff old new)` to `new`
+always reconstructs `old` byte-for-byte including `eofNewline`. -/
+theorem apply_invert_diff_sound (old new : FileBuf) :
+    applyScript (invertScript (diff old new)) new = some old := by
+  unfold applyScript invertScript diff applyOps
+  simp only [beq_self_eq_true, ↓reduceIte]
+  have hfwd := applyOpsStep_diffOpsFuel (old.lines.length + new.lines.length + 1) old.lines new.lines
+  have ⟨hinv, _⟩ := applyOpsStep_invert _ old.lines new.lines [] hfwd
+  simp only [List.length_nil, Nat.sub_zero, List.take_length] at hinv
+  rw [hinv]
+
+private theorem countAdds_keep (xs : List Nat) :
+    countAdds (xs.map EditOp.keep) = 0 := by
+  induction xs with
+  | nil => rfl
+  | cons _ xs ih => simp [countAdds, ih]
+
+private theorem countDels_keep (xs : List Nat) :
+    countDels (xs.map EditOp.keep) = 0 := by
+  induction xs with
+  | nil => rfl
+  | cons _ xs ih => simp [countDels, ih]
+
+/-- Law II (Identity): diffing identical buffers emits zero additions and zero deletions. -/
+theorem diff_self_no_changes (buf : FileBuf) :
+    countAdds (diff buf buf).ops = 0 ∧ countDels (diff buf buf).ops = 0 := by
+  unfold diff diffOpsFuel
+  rw [splitCommonPrefix_self buf.lines]
+  simp only [splitCommonSuffix, List.reverse_nil, splitCommonPrefix_self, List.isEmpty_nil,
+    ↓reduceIte, List.map_nil, List.append_nil]
+  exact ⟨countAdds_keep buf.lines, countDels_keep buf.lines⟩
+
+private theorem applyOpsStep_length_conservation (ops : List EditOp) (xs ys rem : List Nat)
+    (h : applyOpsStep ops xs = some (ys, rem)) :
+    countKeeps ops + countDels ops + rem.length = xs.length ∧
+    countKeeps ops + countAdds ops = ys.length := by
+  induction ops generalizing xs ys rem with
+  | nil =>
+    simp only [applyOpsStep, Option.some.injEq, Prod.mk.injEq] at h
+    rcases h with ⟨rfl, rfl⟩
+    simp [countKeeps, countDels, countAdds]
+  | cons op rest ih =>
+    cases op with
+    | keep t =>
+      cases xs with
+      | nil => simp [applyOpsStep] at h
+      | cons x xs' =>
+        simp only [applyOpsStep] at h
+        split at h
+        · cases hstep : applyOpsStep rest xs' with
+          | none => simp [hstep] at h
+          | some p =>
+            rcases p with ⟨ys', rem'⟩
+            simp only [hstep, Option.some.injEq, Prod.mk.injEq] at h
+            rcases h with ⟨rfl, rfl⟩
+            have hrec := ih xs' ys' rem' hstep
+            simp only [countKeeps, countDels, countAdds, List.length_cons] at hrec ⊢
+            omega
+        · simp at h
+    | del t =>
+      cases xs with
+      | nil => simp [applyOpsStep] at h
+      | cons x xs' =>
+        simp only [applyOpsStep] at h
+        split at h
+        · have hrec := ih xs' ys rem h
+          simp only [countKeeps, countDels, countAdds, List.length_cons] at hrec ⊢
+          omega
+        · simp at h
+    | ins t =>
+      simp only [applyOpsStep] at h
+      cases hstep : applyOpsStep rest xs with
+      | none => simp [hstep] at h
+      | some p =>
+        rcases p with ⟨ys', rem'⟩
+        simp only [hstep, Option.some.injEq, Prod.mk.injEq] at h
+        rcases h with ⟨rfl, rfl⟩
+        have hrec := ih xs ys' rem' hstep
+        simp only [countKeeps, countDels, countAdds, List.length_cons] at hrec ⊢
+        omega
+
+/-- Law II (Line-Count Conservation): every sound edit script strictly conserves
+both `old` and `new` line counts. -/
+theorem script_length_conservation (es : EditScript) (old new : FileBuf)
+    (h : applyScript es old = some new) :
+    countKeeps es.ops + countDels es.ops = old.lines.length ∧
+    countKeeps es.ops + countAdds es.ops = new.lines.length := by
+  unfold applyScript applyOps at h
+  split at h
+  · cases hstep : applyOpsStep es.ops old.lines with
+    | none => simp [hstep] at h
+    | some p =>
+      rcases p with ⟨ys, rem⟩
+      cases rem with
+      | nil =>
+        simp only [hstep, Option.some.injEq] at h
+        have hcons := applyOpsStep_length_conservation es.ops old.lines ys [] hstep
+        simp only [List.length_nil, Nat.add_zero] at hcons
+        have hlines : new.lines = ys := by rw [← h]
+        rw [hlines]
+        exact hcons
+      | cons _ _ => simp [hstep] at h
+  · simp at h
+
+/-! ### Hunk Coalescing & Coherence (Law II) -/
+
+/-- 0-based half-open hunk interval plus change counts. -/
+structure HunkSpan where
+  oldLo : Nat
+  oldHi : Nat
+  newLo : Nat
+  newHi : Nat
+  adds : Nat
+  dels : Nat
+  deriving Repr, DecidableEq
+
+/-- Git's 1-based hunk start coordinate (`0` when `count == 0` at start, else `lo + 1`). -/
+def gitHunkStart (lo count : Nat) : Nat :=
+  if count == 0 then lo else lo + 1
+
+/-- Raw maximal contiguous change run extracted from `List EditOp`. -/
+structure ChangeRun where
+  oldLo : Nat
+  oldHi : Nat
+  newLo : Nat
+  newHi : Nat
+  adds : Nat
+  dels : Nat
+  deriving Repr, DecidableEq
+
+/-- Extract raw maximal non-keep change runs from an edit-op list. -/
+def extractChangeRunsAux :
+    List EditOp → Nat → Nat → Option ChangeRun → List ChangeRun
+  | [], _, _, none => []
+  | [], _, _, some c => [c]
+  | .keep _ :: rest, oi, ni, none =>
+    extractChangeRunsAux rest (oi + 1) (ni + 1) none
+  | .keep _ :: rest, oi, ni, some c =>
+    c :: extractChangeRunsAux rest (oi + 1) (ni + 1) none
+  | .del _ :: rest, oi, ni, none =>
+    let c : ChangeRun :=
+      { oldLo := oi, oldHi := oi + 1, newLo := ni, newHi := ni, adds := 0, dels := 1 }
+    extractChangeRunsAux rest (oi + 1) ni (some c)
+  | .del _ :: rest, oi, ni, some c =>
+    let c' := { c with oldHi := oi + 1, dels := c.dels + 1 }
+    extractChangeRunsAux rest (oi + 1) ni (some c')
+  | .ins _ :: rest, oi, ni, none =>
+    let c : ChangeRun :=
+      { oldLo := oi, oldHi := oi, newLo := ni, newHi := ni + 1, adds := 1, dels := 0 }
+    extractChangeRunsAux rest oi (ni + 1) (some c)
+  | .ins _ :: rest, oi, ni, some c =>
+    let c' := { c with newHi := ni + 1, adds := c.adds + 1 }
+    extractChangeRunsAux rest oi (ni + 1) (some c')
+
+def extractChangeRuns (ops : List EditOp) : List ChangeRun :=
+  extractChangeRunsAux ops 0 0 none
+
+/-- Merge adjacent change runs separated by `≤ 2 * ctx` unchanged lines. -/
+def mergeRuns (ctx : Nat) (rs : List ChangeRun) : List ChangeRun :=
+  match rs with
+  | [] => []
+  | [c] => [c]
+  | c1 :: c2 :: rest =>
+    if c2.oldLo - c1.oldHi ≤ 2 * ctx || c2.newLo - c1.newHi ≤ 2 * ctx then
+      let merged : ChangeRun := {
+        oldLo := c1.oldLo,
+        oldHi := c2.oldHi,
+        newLo := c1.newLo,
+        newHi := c2.newHi,
+        adds := c1.adds + c2.adds,
+        dels := c1.dels + c2.dels,
+      }
+      mergeRuns ctx (merged :: rest)
+    else
+      c1 :: mergeRuns ctx (c2 :: rest)
+termination_by rs.length
+
+def expandRun (ctx oldLen newLen : Nat) (c : ChangeRun) : HunkSpan :=
+  { oldLo := c.oldLo - ctx,
+    oldHi := min (c.oldHi + ctx) oldLen,
+    newLo := c.newLo - ctx,
+    newHi := min (c.newHi + ctx) newLen,
+    adds := c.adds,
+    dels := c.dels }
+
+/-- Coalesce an edit operation list into non-overlapping hunks with `ctx` context lines. -/
+def coalesceHunks (ctx : Nat) (ops : List EditOp) : List HunkSpan :=
+  let oldLen := countKeeps ops + countDels ops
+  let newLen := countKeeps ops + countAdds ops
+  (mergeRuns ctx (extractChangeRuns ops)).map (expandRun ctx oldLen newLen)
+
+/-- Pairwise coherence check: every hunk has changes, valid intervals, and consecutive
+hunks are strictly separated on both old and new coordinates (at least 1 elided line). -/
+def hunksCoherent : List HunkSpan → Bool
+  | [] => true
+  | [h] =>
+    h.oldLo ≤ h.oldHi && h.newLo ≤ h.newHi && (h.adds + h.dels > 0)
+  | h1 :: h2 :: rest =>
+    h1.oldLo ≤ h1.oldHi && h1.newLo ≤ h1.newHi && (h1.adds + h1.dels > 0)
+      && h1.oldHi < h2.oldLo && h1.newHi < h2.newLo
+      && hunksCoherent (h2 :: rest)
+
+/-- Well-formedness invariant on extracted change runs within `[minO..maxO] x [minN..maxN]`. -/
+private def RunsBounded (minO maxO minN maxN : Nat) : List ChangeRun → Prop
+  | [] => True
+  | c :: rest =>
+    minO ≤ c.oldLo ∧ c.oldLo ≤ c.oldHi ∧ c.oldHi ≤ maxO ∧
+    minN ≤ c.newLo ∧ c.newLo ≤ c.newHi ∧ c.newHi ≤ maxN ∧
+    c.adds + c.dels > 0 ∧
+    RunsBounded (c.oldHi + 1) maxO (c.newHi + 1) maxN rest
+
+private theorem runsBounded_weaken_min {minO minO' maxO minN minN' maxN : Nat}
+    {rs : List ChangeRun} (ho : minO' ≤ minO) (hn : minN' ≤ minN)
+    (h : RunsBounded minO maxO minN maxN rs) :
+    RunsBounded minO' maxO minN' maxN rs := by
+  cases rs with
+  | nil => trivial
+  | cons c rest =>
+    rcases h with ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩
+    exact ⟨Nat.le_trans ho h1, h2, h3, Nat.le_trans hn h4, h5, h6, h7, h8⟩
+
+private theorem extractChangeRunsAux_bounded (ops : List EditOp) (oi ni : Nat)
+    (cur : Option ChangeRun)
+    (hcur : match cur with
+      | none => True
+      | some c => c.oldLo ≤ c.oldHi ∧ c.oldHi = oi ∧ c.newLo ≤ c.newHi ∧ c.newHi = ni ∧
+                  c.adds + c.dels > 0) :
+    let maxO := oi + countKeeps ops + countDels ops
+    let maxN := ni + countKeeps ops + countAdds ops
+    match cur with
+    | none => RunsBounded oi maxO ni maxN (extractChangeRunsAux ops oi ni none)
+    | some c => RunsBounded c.oldLo maxO c.newLo maxN (extractChangeRunsAux ops oi ni (some c)) := by
+  induction ops generalizing oi ni cur with
+  | nil =>
+    cases cur with
+    | none => simp [extractChangeRunsAux, RunsBounded]
+    | some c =>
+      rcases hcur with ⟨ho, hoEq, hn, hnEq, hpos⟩
+      simp only [extractChangeRunsAux, countKeeps, countDels, countAdds, RunsBounded]
+      refine ⟨Nat.le_refl _, ho, by omega, Nat.le_refl _, hn, by omega, hpos, trivial⟩
+  | cons op rest ih =>
+    cases op with
+    | keep _ =>
+      cases cur with
+      | none =>
+        have h := ih (oi + 1) (ni + 1) none trivial
+        simp only [countKeeps, countDels, countAdds] at h ⊢
+        have heqO : oi + 1 + countKeeps rest + countDels rest =
+            oi + (1 + countKeeps rest) + countDels rest := by omega
+        have heqN : ni + 1 + countKeeps rest + countAdds rest =
+            ni + (1 + countKeeps rest) + countAdds rest := by omega
+        rw [heqO, heqN] at h
+        exact runsBounded_weaken_min (by omega) (by omega) h
+      | some c =>
+        rcases hcur with ⟨ho, hoEq, hn, hnEq, hpos⟩
+        have h := ih (oi + 1) (ni + 1) none trivial
+        simp only [extractChangeRunsAux, countKeeps, countDels, countAdds, RunsBounded] at h ⊢
+        have heqO : oi + 1 + countKeeps rest + countDels rest =
+            oi + (1 + countKeeps rest) + countDels rest := by omega
+        have heqN : ni + 1 + countKeeps rest + countAdds rest =
+            ni + (1 + countKeeps rest) + countAdds rest := by omega
+        rw [heqO, heqN] at h
+        rw [hoEq, hnEq]
+        refine ⟨Nat.le_refl _, by omega, by omega, Nat.le_refl _, by omega, by omega, hpos, h⟩
+    | del _ =>
+      cases cur with
+      | none =>
+        have h := ih (oi + 1) ni
+          (some { oldLo := oi, oldHi := oi + 1, newLo := ni, newHi := ni, adds := 0, dels := 1 })
+          ⟨by dsimp; omega, rfl, Nat.le_refl _, rfl, by dsimp; omega⟩
+        simp only [extractChangeRunsAux, countKeeps, countDels, countAdds] at h ⊢
+        have heqO : oi + 1 + countKeeps rest + countDels rest =
+            oi + countKeeps rest + (1 + countDels rest) := by omega
+        rw [heqO] at h
+        exact h
+      | some c =>
+        rcases hcur with ⟨ho, hoEq, hn, hnEq, hpos⟩
+        have h := ih (oi + 1) ni
+          (some { c with oldHi := oi + 1, dels := c.dels + 1 })
+          ⟨by dsimp; omega, rfl, hn, hnEq, by dsimp; omega⟩
+        simp only [extractChangeRunsAux, countKeeps, countDels, countAdds] at h ⊢
+        have heqO : oi + 1 + countKeeps rest + countDels rest =
+            oi + countKeeps rest + (1 + countDels rest) := by omega
+        rw [heqO] at h
+        exact h
+    | ins _ =>
+      cases cur with
+      | none =>
+        have h := ih oi (ni + 1)
+          (some { oldLo := oi, oldHi := oi, newLo := ni, newHi := ni + 1, adds := 1, dels := 0 })
+          ⟨Nat.le_refl _, rfl, by dsimp; omega, rfl, by dsimp; omega⟩
+        simp only [extractChangeRunsAux, countKeeps, countDels, countAdds] at h ⊢
+        have heqN : ni + 1 + countKeeps rest + countAdds rest =
+            ni + countKeeps rest + (1 + countAdds rest) := by omega
+        rw [heqN] at h
+        exact h
+      | some c =>
+        rcases hcur with ⟨ho, hoEq, hn, hnEq, hpos⟩
+        have h := ih oi (ni + 1)
+          (some { c with newHi := ni + 1, adds := c.adds + 1 })
+          ⟨ho, hoEq, by dsimp; omega, rfl, by dsimp; omega⟩
+        simp only [extractChangeRunsAux, countKeeps, countDels, countAdds] at h ⊢
+        have heqN : ni + 1 + countKeeps rest + countAdds rest =
+            ni + countKeeps rest + (1 + countAdds rest) := by omega
+        rw [heqN] at h
+        exact h
+
+/-- Merged runs are bounded AND consecutive runs are separated by `> 2 * ctx`. -/
+private def RunsSeparated (ctx minO maxO minN maxN : Nat) : List ChangeRun → Prop
+  | [] => True
+  | c :: rest =>
+    minO ≤ c.oldLo ∧ c.oldLo ≤ c.oldHi ∧ c.oldHi ≤ maxO ∧
+    minN ≤ c.newLo ∧ c.newLo ≤ c.newHi ∧ c.newHi ≤ maxN ∧
+    c.adds + c.dels > 0 ∧
+    RunsSeparated ctx (c.oldHi + 2 * ctx + 1) maxO (c.newHi + 2 * ctx + 1) maxN rest
+
+private theorem mergeRuns_separated (ctx minO maxO minN maxN : Nat) :
+    (rs : List ChangeRun) →
+    RunsBounded minO maxO minN maxN rs →
+    RunsSeparated ctx minO maxO minN maxN (mergeRuns ctx rs)
+  | [], _ => by simp [mergeRuns, RunsSeparated]
+  | [c], h => by
+    rcases h with ⟨h1, h2, h3, h4, h5, h6, h7, _⟩
+    simp only [mergeRuns, RunsSeparated]
+    exact ⟨h1, h2, h3, h4, h5, h6, h7, trivial⟩
+  | c1 :: c2 :: rest, h => by
+    rcases h with ⟨o1, o2, o3, n1, n2, n3, p1, hrest⟩
+    rcases hrest with ⟨o21, o22, o23, n21, n22, n23, p2, htail⟩
+    rw [mergeRuns]
+    split
+    · let merged : ChangeRun := {
+        oldLo := c1.oldLo, oldHi := c2.oldHi,
+        newLo := c1.newLo, newHi := c2.newHi,
+        adds := c1.adds + c2.adds, dels := c1.dels + c2.dels
+      }
+      have hmerged : RunsBounded minO maxO minN maxN (merged :: rest) :=
+        ⟨o1, by dsimp [merged]; omega, o23, n1, by dsimp [merged]; omega, n23,
+         by dsimp [merged]; omega, htail⟩
+      exact mergeRuns_separated ctx minO maxO minN maxN (merged :: rest) hmerged
+    · rename_i hnot
+      have hgapO : c1.oldHi + 2 * ctx + 1 ≤ c2.oldLo := by
+        simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hnot
+        omega
+      have hgapN : c1.newHi + 2 * ctx + 1 ≤ c2.newLo := by
+        simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hnot
+        omega
+      have hsub : RunsBounded (c1.oldHi + 2 * ctx + 1) maxO (c1.newHi + 2 * ctx + 1) maxN (c2 :: rest) :=
+        ⟨hgapO, o22, o23, hgapN, n22, n23, p2, htail⟩
+      exact ⟨o1, o2, o3, n1, n2, n3, p1,
+        mergeRuns_separated ctx (c1.oldHi + 2 * ctx + 1) maxO (c1.newHi + 2 * ctx + 1) maxN (c2 :: rest) hsub⟩
+termination_by rs => rs.length
+
+private theorem expandRun_coherent (ctx minO oldLen minN newLen : Nat) (rs : List ChangeRun)
+    (h : RunsSeparated ctx minO oldLen minN newLen rs) :
+    hunksCoherent (rs.map (expandRun ctx oldLen newLen)) = true := by
+  induction rs generalizing minO minN with
+  | nil => rfl
+  | cons c rest ih =>
+    rcases h with ⟨o1, o2, o3, n1, n2, n3, p1, htail⟩
+    cases rest with
+    | nil =>
+      simp only [List.map_cons, List.map_nil, hunksCoherent, expandRun,
+        Bool.and_eq_true, decide_eq_true_eq]
+      omega
+    | cons c2 rs' =>
+      have ih_rec := ih (c.oldHi + 2 * ctx + 1) (c.newHi + 2 * ctx + 1) htail
+      rcases htail with ⟨o21, o22, o23, n21, n22, n23, p2, _⟩
+      simp only [List.map_cons, hunksCoherent, expandRun,
+        Bool.and_eq_true, decide_eq_true_eq] at ih_rec ⊢
+      refine ⟨⟨⟨⟨⟨by omega, by omega⟩, by omega⟩, by omega⟩, by omega⟩, ih_rec⟩
+
+/-- Law II (Hunk Coherence): `coalesceHunks ctx ops` always emits valid, non-empty,
+strictly separated non-overlapping hunks with `> 2 * ctx` gap before context expansion. -/
+theorem coalesceHunks_coherent (ctx : Nat) (ops : List EditOp) :
+    hunksCoherent (coalesceHunks ctx ops) = true := by
+  unfold coalesceHunks extractChangeRuns
+  have hb := extractChangeRunsAux_bounded ops 0 0 none trivial
+  simp only [Nat.zero_add] at hb
+  have hsep := mergeRuns_separated ctx 0 (countKeeps ops + countDels ops)
+    0 (countKeeps ops + countAdds ops) (extractChangeRunsAux ops 0 0 none) hb
+  exact expandRun_coherent ctx 0 (countKeeps ops + countDels ops)
+    0 (countKeeps ops + countAdds ops) _ hsep
 
 end Collet.Diff

@@ -1,6 +1,25 @@
 {
   "format_version": 1,
   "shapes": {
+    "collet_diff::model::ContextRadius": {
+      "sha256": "01df86622b8e173e189d77682487a2ff61759651230e296886357ff356d896d7",
+      "covered_adts": {
+        "collet_diff::model::ContextRadius": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "ContextRadius",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "u16"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
     "collet_proc::schema::DiskIoWireV1": {
       "sha256": "120eef889a0d9a31272ae921f8df425dbc4a76bd3527317057991a1123d1396a",
       "covered_adts": {

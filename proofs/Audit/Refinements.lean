@@ -25,4 +25,7 @@ def types_UnitBps_check (value : Nat) : Bool :=
 def types_ValidPid_check (value : Nat) : Bool :=
   (let v := value; let _ := v; ((value >= 1) && (value <= 4194304)))
 
+def model_ContextRadius_check (value : Nat) : Bool :=
+  (let v := value; let _ := v; (value <= 10000))
+
 end ColletAudit

@@ -107,6 +107,12 @@ dependencies = [
 [[package]]
 name = "collet-diff"
 version = "0.1.0"
+dependencies = [
+ "collet-term",
+ "memchr",
+ "serde",
+ "tauten",
+]
 
 [[package]]
 name = "collet-index"

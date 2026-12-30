@@ -59,6 +59,13 @@ private def auditedTheorems : List Name := [
   `Collet.Proc.attribute_rss_and_count_conserved,
   `Collet.Proc.forest_respects_temporal_causality,
   `Collet.Proc.flattenForest_exact_permutation_and_parent_precedes_child,
+  -- Collet.Diff (Clamps + Laws I–II)
+  `Collet.Diff.clampContextRadius_le_10000,
+  `Collet.Diff.apply_diff_sound,
+  `Collet.Diff.apply_invert_diff_sound,
+  `Collet.Diff.diff_self_no_changes,
+  `Collet.Diff.script_length_conservation,
+  `Collet.Diff.coalesceHunks_coherent,
 ]
 
 private def refinementTheorems : List Name := [
@@ -71,6 +78,7 @@ private def refinementTheorems : List Name := [
   ``ColletAudit.coreCount_accepted,
   ``ColletAudit.positiveMicros_accepted,
   ``ColletAudit.validPid_accepted,
+  ``ColletAudit.contextRadius_accepted,
   ``ColletAudit.first_invalid_rejected,
 ]
 
@@ -169,6 +177,17 @@ private def colletSpecs : List ClaimSpec := [
       `Collet.Proc.flattenForest_exact_permutation_and_parent_precedes_child,
     ],
     mutants := ["proc-flattenForest"] },
+  -- Collet.Diff (Law I–II calibration)
+  { fn := `Collet.Diff.diffOpsFuel,
+    theorems := [
+      `Collet.Diff.apply_diff_sound,
+      `Collet.Diff.apply_invert_diff_sound,
+      `Collet.Diff.diff_self_no_changes,
+    ],
+    mutants := ["diff-anchor-offset"] },
+  { fn := `Collet.Diff.coalesceHunks,
+    theorems := [`Collet.Diff.coalesceHunks_coherent],
+    mutants := ["diff-coalesceHunks"] },
 ]
 
 run_cmd runCalibration `Collet `Collet colletSpecs

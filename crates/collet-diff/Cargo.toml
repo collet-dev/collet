@@ -12,3 +12,7 @@ description = "Pure Histogram/Myers diff engine and virtualized split/unified pa
 workspace = true
 
 [dependencies]
+collet-term.workspace = true
+memchr.workspace = true
+serde.workspace = true
+tauten.workspace = true

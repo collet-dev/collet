@@ -63,6 +63,12 @@ theorem validPid_accepted (raw : Nat) :
   unfold types_ValidPid_check
   simp [h.1, h.2]
 
+theorem contextRadius_accepted (raw : Nat) :
+    model_ContextRadius_check (Diff.clampContextRadius raw) = true := by
+  have h := Diff.clampContextRadius_le_10000 raw
+  unfold model_ContextRadius_check
+  simp [h]
+
 -- Non-vacuity check: concrete out-of-range values must be rejected (`false`).
 theorem first_invalid_rejected :
     width_TabWidth_check 0 = false ∧
@@ -75,6 +81,7 @@ theorem first_invalid_rejected :
     types_CoreCount_check 65537 = false ∧
     types_PositiveMicros_check 0 = false ∧
     types_ValidPid_check 0 = false ∧
-    types_ValidPid_check 4194305 = false := by decide
+    types_ValidPid_check 4194305 = false ∧
+    model_ContextRadius_check 10001 = false := by decide
 
 end ColletAudit
