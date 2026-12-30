@@ -1,8 +1,9 @@
-//! Isolated clean-room MIT Bash 5.x C-ABI hooks (`libstride.so`, RFC-0004 §2.5, Issue #22 & #31).
+//! Isolated clean-room MIT Bash 5.x C-ABI hooks (`libstride.so`, RFC-0004 §2.5,
+//! RFC-0006 §3.3 & §4.6, Issues #22, #29 & #31).
 //!
 //! Exports strictly `{stride_struct, stride_builtin}` via `libstride.map`, enforces
 //! `deny_extern_c_unwind = true`, and delegates all pure logic to `#![forbid(unsafe_code)]`
-//! [`crate::session`].
+//! [`crate::session`] and [`crate::render_2d`].
 
 #![allow(unsafe_code)]
 
@@ -16,9 +17,9 @@ use rustix::stdio::stdout;
 use crate::bash_abi::{
     BUILTIN_ENABLED, BashBuiltin, BashSyms, EXECUTION_FAILURE, EXECUTION_SUCCESS, GetcFn, WordList,
     collect_bash_env, first_arg, read_layout_metrics, read_rl_line, resolve_bash_syms,
-    stream_has_input, write_to_outstream,
+    stream_has_input, sync_rl_buffer, write_to_outstream,
 };
-use crate::session::StrideSession;
+use crate::session::{SessionStep, StrideSession};
 
 struct GlobalState {
     session: StrideSession,
@@ -176,37 +177,32 @@ unsafe extern "C" fn stride_redisplay_hook() {
 }
 
 fn stride_redisplay_inner() {
-    let (orig, outstream) = {
-        let Ok(guard) = state_lock().lock() else {
-            return;
-        };
-        match guard.syms.as_ref() {
-            // SAFETY: Reading `rl_outstream` pointer from Bash Readline.
-            Some(s) => (s.orig.redisplay, unsafe { *s.rl_outstream }),
-            None => (None, ptr::null_mut()),
-        }
-    };
-    if let Some(f) = orig {
-        // SAFETY: Invoking Readline's own redisplay first preserves prompt & cursor math.
-        unsafe { f() };
-    }
-    let overlay = {
+    let (call_orig, orig, outstream, bytes) = {
         let Ok(mut guard) = state_lock().lock() else {
             return;
         };
-        let Some((buf, pt, cols, prompt_col)) = guard.syms.as_ref().map(|s| {
-            let (b, p) = read_rl_line(s);
-            let (c, pc) = read_layout_metrics(s);
-            (b, p, c, pc)
-        }) else {
+        let Some((buf, cols, prompt_col, custom_prefix, orig_fn, out)) =
+            guard.syms.as_ref().map(|s| {
+                let (b, _) = read_rl_line(s);
+                let (c, pc, cp) = read_layout_metrics(s);
+                // SAFETY: Reading `rl_outstream` pointer from Bash Readline.
+                let o = unsafe { *s.rl_outstream };
+                (b, c, pc, cp, s.orig.redisplay, o)
+            })
+        else {
             return;
         };
-        guard.session.set_layout_metrics(cols, prompt_col);
-        let mut bytes = Vec::with_capacity(128);
-        guard.session.render_overlay(&buf, pt, &mut bytes);
-        bytes
+        guard
+            .session
+            .set_layout_metrics(cols, prompt_col, custom_prefix);
+        let (call_orig, bytes) = guard.session.plan_redisplay(&buf);
+        (call_orig, orig_fn, out, bytes)
     };
-    write_to_outstream(outstream, &overlay);
+    if call_orig && let Some(f) = orig {
+        // SAFETY: Invoking Readline's own redisplay for initial PS1 rendering.
+        unsafe { f() };
+    }
+    write_to_outstream(outstream, &bytes);
 }
 
 unsafe extern "C" fn stride_getc_hook(stream: *mut c_void) -> c_int {
@@ -218,121 +214,134 @@ unsafe extern "C" fn stride_getc_hook(stream: *mut c_void) -> c_int {
 }
 
 fn stride_getc_inner(stream: *mut c_void) -> c_int {
-    let orig_getc = {
-        let Ok(mut guard) = state_lock().lock() else {
+    let (orig_getc, has_replace) = {
+        let Ok(guard) = state_lock().lock() else {
             return -1;
         };
-        if let Some(b) = guard.session.pop_replay_byte() {
-            return c_int::from(b);
+        match guard.syms.as_ref() {
+            Some(s) => (s.orig.getc, s.opt.rl_replace_line.is_some()),
+            None => (None, false),
         }
-        guard.syms.as_ref().and_then(|s| s.orig.getc)
     };
-    let Some(f) = orig_getc else {
+    let Some(read_byte) = orig_getc else {
         return -1;
     };
+    if !has_replace {
+        // SAFETY: Fallback when `rl_replace_line` is unavailable.
+        return unsafe { read_byte(stream) };
+    }
+
+    loop {
+        if let Some(rl_ch) = drain_pending_events() {
+            return rl_ch;
+        }
+        let Some(got_event) = read_next_decoded_event(stream, read_byte) else {
+            return -1;
+        };
+        if !got_event {
+            continue;
+        }
+    }
+}
+
+fn read_next_decoded_event(stream: *mut c_void, read_byte: GetcFn) -> Option<bool> {
     // SAFETY: Calling original Readline `rl_getc` outside our mutex so signals work cleanly.
-    let ch = unsafe { f(stream) };
-    if ch < 0 {
-        return ch;
+    let first = unsafe { read_byte(stream) };
+    if first < 0 {
+        return None;
     }
-    let byte = u8::try_from(ch).unwrap_or(0);
-    if byte == 0x1b {
-        return handle_escape_sequence(stream, f, ch);
+    let b0 = u8::try_from(first).unwrap_or(0);
+    let ready = state_lock()
+        .lock()
+        .is_ok_and(|mut g| g.session.input.feed_byte(b0));
+    if ready {
+        return Some(true);
     }
-    if byte == b'\r' || byte == b'\n' {
-        return handle_enter_byte(ch);
-    }
-    ch
-}
 
-fn handle_escape_sequence(stream: *mut c_void, orig_getc: GetcFn, raw_esc: c_int) -> c_int {
-    let can_accept_ghost = {
-        let Ok(guard) = state_lock().lock() else {
-            return raw_esc;
-        };
-        guard.syms.as_ref().is_some_and(|s| {
-            let (buf, pt) = read_rl_line(s);
-            pt == buf.len() && guard.session.suggest_ghost(&buf).is_some()
-        })
-    };
-    if !can_accept_ghost || !stream_has_input(stream, 15) {
-        return raw_esc;
-    }
-    // SAFETY: `stream_has_input` confirmed a follow-up byte is ready on `stream`.
-    let b2 = unsafe { orig_getc(stream) };
-    if b2 < 0 {
-        return raw_esc;
-    }
-    let u2 = u8::try_from(b2).unwrap_or(0);
-    if u2 == b'f' {
-        return accept_ghost_from_hook(false, &[u2], raw_esc);
-    }
-    if u2 == b'[' && stream_has_input(stream, 15) {
-        // SAFETY: `stream_has_input` confirmed CSI final byte is ready on `stream`.
-        let b3 = unsafe { orig_getc(stream) };
-        if b3 >= 0 {
-            let u3 = u8::try_from(b3).unwrap_or(0);
-            if u3 == b'C' {
-                return accept_ghost_from_hook(true, &[u2, u3], raw_esc);
-            }
-            if let Ok(mut guard) = state_lock().lock() {
-                guard.session.push_replay_bytes(&[u2, u3]);
-            }
-            return raw_esc;
+    let mut steps: usize = 0;
+    while steps < 65_536 {
+        steps = steps.saturating_add(1);
+        let timeout_ms = if b0 == 0x1b && steps == 1 { 20 } else { 50 };
+        if !stream_has_input(stream, timeout_ms) {
+            return Some(
+                state_lock()
+                    .lock()
+                    .is_ok_and(|mut g| g.session.input.flush_escape()),
+            );
         }
-    }
-    if let Ok(mut guard) = state_lock().lock() {
-        guard.session.push_replay_bytes(&[u2]);
-    }
-    raw_esc
-}
-
-fn accept_ghost_from_hook(full: bool, fallback_tail: &[u8], raw_esc: c_int) -> c_int {
-    let Ok(mut guard) = state_lock().lock() else {
-        return raw_esc;
-    };
-    let buf_opt = guard.syms.as_ref().map(|s| read_rl_line(s).0);
-    if let Some(buf) = buf_opt {
-        let accepted = if full {
-            guard.session.queue_accept_ghost_full(&buf)
-        } else {
-            guard.session.queue_accept_ghost_word(&buf)
-        };
-        if accepted && let Some(first) = guard.session.pop_replay_byte() {
-            return c_int::from(first);
+        // SAFETY: `stream_has_input` confirmed a follow-up byte is ready on `stream`.
+        let next = unsafe { read_byte(stream) };
+        if next < 0 {
+            return None;
         }
-    }
-    guard.session.push_replay_bytes(fallback_tail);
-    raw_esc
-}
-
-fn handle_enter_byte(raw_ch: c_int) -> c_int {
-    let (clear_bytes, outstream, replay_first) = {
-        let Ok(mut guard) = state_lock().lock() else {
-            return raw_ch;
-        };
-        let Some((buf, pt, cols, prompt_col, out)) = guard.syms.as_ref().map(|s| {
-            let (b, p) = read_rl_line(s);
-            let (c, pc) = read_layout_metrics(s);
-            // SAFETY: Reading `rl_outstream` pointer from Bash Readline.
-            let o = unsafe { *s.rl_outstream };
-            (b, p, c, pc, o)
-        }) else {
-            return raw_ch;
-        };
-        if pt == buf.len()
-            && let Some(indent_seq) = guard.session.check_enter_multiline(&buf)
+        let bn = u8::try_from(next).unwrap_or(0);
+        if state_lock()
+            .lock()
+            .is_ok_and(|mut g| g.session.input.feed_byte(bn))
         {
-            guard.session.push_replay_bytes(indent_seq.as_bytes());
-            let first = guard.session.pop_replay_byte().map(c_int::from);
-            (Vec::new(), ptr::null_mut(), first)
-        } else {
-            guard.session.set_layout_metrics(cols, prompt_col);
-            let mut bytes = Vec::with_capacity(64);
-            guard.session.clear_overlay_on_submit(&buf, pt, &mut bytes);
-            (bytes, out, None)
+            return Some(true);
         }
-    };
-    write_to_outstream(outstream, &clear_bytes);
-    replay_first.unwrap_or(raw_ch)
+    }
+    Some(false)
+}
+
+fn drain_pending_events() -> Option<c_int> {
+    loop {
+        let step_and_out = {
+            let Ok(mut guard) = state_lock().lock() else {
+                return Some(-1);
+            };
+            let ev = guard.session.input.pop_event()?;
+            if let Some((cols, prompt_col, custom_prefix)) =
+                guard.syms.as_ref().map(read_layout_metrics)
+            {
+                guard
+                    .session
+                    .set_layout_metrics(cols, prompt_col, custom_prefix);
+            }
+            let step = guard.session.handle_input_event(ev);
+            let out = guard
+                .syms
+                .as_ref()
+                // SAFETY: Reading `rl_outstream` pointer from Bash Readline.
+                .map_or(ptr::null_mut(), |s| unsafe { *s.rl_outstream });
+            let buf_snap = guard.session.editor.buffer().to_string();
+            let pt_snap = guard.session.editor.cursor().byte_pos;
+            match &step {
+                SessionStep::Redraw(_) => {
+                    if let Some(s) = guard.syms.as_ref() {
+                        sync_rl_buffer(s, &buf_snap, pt_snap);
+                    }
+                }
+                SessionStep::Submit { cmd, .. } => {
+                    if let Some(s) = guard.syms.as_ref() {
+                        sync_rl_buffer(s, cmd, cmd.len());
+                    }
+                }
+                SessionStep::PassToReadline { sync_buf: true, .. } => {
+                    if let Some(s) = guard.syms.as_ref() {
+                        sync_rl_buffer(s, &buf_snap, pt_snap);
+                    }
+                }
+                SessionStep::PassToReadline {
+                    sync_buf: false, ..
+                } => {}
+            }
+            (step, out)
+        };
+
+        match step_and_out.0 {
+            SessionStep::Redraw(bytes) => {
+                write_to_outstream(step_and_out.1, &bytes);
+            }
+            SessionStep::Submit { bytes, .. } => {
+                write_to_outstream(step_and_out.1, &bytes);
+                return Some(c_int::from(b'\r'));
+            }
+            SessionStep::PassToReadline { bytes, rl_byte, .. } => {
+                write_to_outstream(step_and_out.1, &bytes);
+                return Some(c_int::from(rl_byte));
+            }
+        }
+    }
 }

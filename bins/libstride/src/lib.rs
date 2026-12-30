@@ -8,6 +8,7 @@
 
 mod bash_abi;
 mod ffi;
+pub mod render_2d;
 pub mod session;
 
 pub use bash_abi::{

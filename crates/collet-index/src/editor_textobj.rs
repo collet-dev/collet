@@ -61,6 +61,37 @@ pub(crate) fn handle_visual(
             let _ = move_up_or_history(ed);
             EditorEffect::None
         }
+        KeyCode::Char('w' | 'W') => {
+            crate::editor_ops::move_word_forward(ed, 1);
+            EditorEffect::None
+        }
+        KeyCode::Char('b' | 'B') => {
+            crate::editor_ops::move_word_back(ed, 1);
+            EditorEffect::None
+        }
+        KeyCode::Char('e' | 'E') => {
+            let pos = word_end_pos(&ed.buf, ed.cursor.byte_pos, 1);
+            ed.cursor.byte_pos = prev_grapheme_pos(&ed.buf, pos);
+            ed.clamp_cursor_valid();
+            ed.cursor.preferred_col = ed.cursor.visual_col;
+            EditorEffect::None
+        }
+        KeyCode::Char('0') | KeyCode::Home => {
+            crate::editor_ops::move_row_start(ed);
+            EditorEffect::None
+        }
+        KeyCode::Char('$') | KeyCode::End => {
+            crate::editor_ops::move_row_end(ed);
+            EditorEffect::None
+        }
+        KeyCode::Char('v') if !linewise => {
+            ed.vi_mode = ViSubmode::Normal;
+            EditorEffect::None
+        }
+        KeyCode::Char('V') if linewise => {
+            ed.vi_mode = ViSubmode::Normal;
+            EditorEffect::None
+        }
         KeyCode::Char(op_ch @ ('d' | 'c' | 'y')) => {
             let op = match op_ch {
                 'd' => ViOp::Delete,

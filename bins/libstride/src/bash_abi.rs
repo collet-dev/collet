@@ -5,7 +5,9 @@
 
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use std::ffi::CString;
 
+use collet_index::parse_keymap_mode;
 use collet_term::{display_width_sanitized, strip_readline_ignored};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::write;
@@ -46,6 +48,7 @@ pub(crate) type HookFn = unsafe extern "C" fn() -> c_int;
 pub(crate) type GetcFn = unsafe extern "C" fn(stream: *mut c_void) -> c_int;
 pub(crate) type GetStringValueFn = unsafe extern "C" fn(name: *const c_char) -> *const c_char;
 pub(crate) type ScreenSizeFn = unsafe extern "C" fn(rows: *mut c_int, cols: *mut c_int);
+pub(crate) type ReplaceLineFn = unsafe extern "C" fn(text: *const c_char, clear_undo: c_int);
 
 /// Clean-room layout matching Bash 5.x `struct builtin`.
 #[repr(C)]
@@ -75,18 +78,24 @@ pub(crate) struct OrigHooks {
     pub startup: Option<HookFn>,
 }
 
-/// Resolved Bash 5.x Readline symbol table (`11` fields <= 12).
+/// Optional Readline helper symbols resolved opportunistically on Bash 5.x.
+pub(crate) struct OptionalSyms {
+    pub rl_prompt: Option<*mut *mut c_char>,
+    pub rl_get_screen_size: Option<ScreenSizeFn>,
+    pub rl_replace_line: Option<ReplaceLineFn>,
+}
+
+/// Resolved Bash 5.x Readline symbol table (`10` fields <= 12).
 pub(crate) struct BashSyms {
     pub get_string_value: GetStringValueFn,
     pub rl_line_buffer: *mut *mut c_char,
     pub rl_point: *mut c_int,
     pub rl_end: *mut c_int,
     pub rl_outstream: *mut *mut c_void,
-    pub rl_prompt: Option<*mut *mut c_char>,
-    pub rl_get_screen_size: Option<ScreenSizeFn>,
     pub rl_getc_function: *mut Option<GetcFn>,
     pub rl_redisplay_function: *mut Option<VoidFn>,
     pub rl_startup_hook: *mut Option<HookFn>,
+    pub opt: OptionalSyms,
     pub orig: OrigHooks,
 }
 
@@ -149,6 +158,10 @@ pub(crate) fn resolve_bash_syms() -> Option<(BashSyms, String)> {
         // SAFETY: `rl_get_screen_size` has C signature `void (*)(int *, int *)`.
         unsafe { core::mem::transmute::<*mut c_void, ScreenSizeFn>(raw) }
     });
+    let rl_replace_line = resolve_sym(b"rl_replace_line\0").map(|raw| {
+        // SAFETY: `rl_replace_line` has C signature `void (*)(const char *, int)`.
+        unsafe { core::mem::transmute::<*mut c_void, ReplaceLineFn>(raw) }
+    });
     let rl_getc_function = resolve_sym(b"rl_getc_function\0")?.cast::<Option<GetcFn>>();
     let rl_redisplay_function = resolve_sym(b"rl_redisplay_function\0")?.cast::<Option<VoidFn>>();
     let rl_startup_hook = resolve_sym(b"rl_startup_hook\0")?.cast::<Option<HookFn>>();
@@ -164,11 +177,14 @@ pub(crate) fn resolve_bash_syms() -> Option<(BashSyms, String)> {
             rl_point,
             rl_end,
             rl_outstream,
-            rl_prompt,
-            rl_get_screen_size,
             rl_getc_function,
             rl_redisplay_function,
             rl_startup_hook,
+            opt: OptionalSyms {
+                rl_prompt,
+                rl_get_screen_size,
+                rl_replace_line,
+            },
             orig: OrigHooks {
                 getc,
                 redisplay,
@@ -197,6 +213,9 @@ pub(crate) fn collect_bash_env(get_sv: GetStringValueFn) -> BashPromptEnv {
         .unwrap_or(80)
         .max(1);
 
+    let keymap = read_bash_var(get_sv, b"STRIDE_KEYMAP\0")
+        .map_or(collet_index::KeymapMode::Vi, |v| parse_keymap_mode(&v));
+
     BashPromptEnv {
         pwd: read_bash_var(get_sv, b"PWD\0").unwrap_or_default(),
         home,
@@ -208,6 +227,7 @@ pub(crate) fn collect_bash_env(get_sv: GetStringValueFn) -> BashPromptEnv {
         colorterm: read_bash_var(get_sv, b"COLORTERM\0"),
         palette_hint: read_bash_var(get_sv, b"COLLET_PALETTE\0"),
         cols,
+        keymap,
     }
 }
 
@@ -227,8 +247,8 @@ pub(crate) fn read_rl_line(syms: &BashSyms) -> (String, usize) {
     }
 }
 
-pub(crate) fn read_layout_metrics(syms: &BashSyms) -> (u16, usize) {
-    let cols = if let Some(get_sz) = syms.rl_get_screen_size {
+pub(crate) fn read_layout_metrics(syms: &BashSyms) -> (u16, usize, Option<String>) {
+    let cols = if let Some(get_sz) = syms.opt.rl_get_screen_size {
         let mut r: c_int = 0;
         let mut c: c_int = 0;
         // SAFETY: `rl_get_screen_size` writes terminal rows/cols into valid stack pointers.
@@ -240,7 +260,8 @@ pub(crate) fn read_layout_metrics(syms: &BashSyms) -> (u16, usize) {
             .unwrap_or(80)
             .max(1)
     };
-    let prompt_col = syms
+    let (prompt_col, custom_prefix) = syms
+        .opt
         .rl_prompt
         .and_then(|pp| {
             // SAFETY: `rl_prompt` points to Readline's current NUL-terminated prompt string.
@@ -253,11 +274,38 @@ pub(crate) fn read_layout_metrics(syms: &BashSyms) -> (u16, usize) {
                 let last_line = raw.rsplit('\n').next().unwrap_or(&raw);
                 let visible =
                     strip_readline_ignored(last_line).unwrap_or_else(|| last_line.to_string());
-                Some(display_width_sanitized(&visible))
+                let w = display_width_sanitized(&visible);
+                let custom = if visible == "▸ " || visible == "◂ " {
+                    None
+                } else {
+                    Some(visible)
+                };
+                Some((w, custom))
             }
         })
-        .unwrap_or(2);
-    (cols, prompt_col)
+        .unwrap_or((2, None));
+    (cols, prompt_col, custom_prefix)
+}
+
+pub(crate) fn sync_rl_buffer(syms: &BashSyms, text: &str, point: usize) {
+    let Some(replace_fn) = syms.opt.rl_replace_line else {
+        return;
+    };
+    let safe_text = if text.as_bytes().contains(&0) {
+        text.replace('\0', " ")
+    } else {
+        text.to_string()
+    };
+    let Ok(cstr) = CString::new(safe_text) else {
+        return;
+    };
+    // SAFETY: `rl_replace_line` copies `cstr` into Readline's buffer and updates `rl_end`.
+    unsafe {
+        replace_fn(cstr.as_ptr(), 0);
+        let end = (*syms.rl_end).max(0);
+        let pt = c_int::try_from(point).unwrap_or(end).min(end);
+        *syms.rl_point = pt;
+    }
 }
 
 pub(crate) fn write_to_outstream(outstream: *mut c_void, bytes: &[u8]) {

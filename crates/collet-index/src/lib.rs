@@ -13,6 +13,7 @@ pub mod editor;
 mod editor_ops;
 mod editor_textobj;
 mod editor_vi;
+pub mod editor_view;
 pub mod frecency;
 pub mod fuzzy;
 pub mod hash;
@@ -37,6 +38,10 @@ pub use complete_specs::{
 };
 pub use drawer::{DrawerAction, DrawerCandidate, DrawerKind, DrawerState, render_drawer_grid};
 pub use editor::{Cursor2D, EditorEffect, KeymapMode, LineEditor, ViOp, ViSubmode};
+pub use editor_view::{
+    EditorPlateMeta, ModeCaretSpec, format_vi_status_text, highlight_role_style, mode_caret_spec,
+    parse_keymap_mode, render_editor_plate_grid, visual_selection_range,
+};
 pub use frecency::{
     CandidateRankKey, DECAY_LUT_16, F_MAX_Q16, HALF_LIFE_MS, LocalityCtx, ONE_Q16, RankInput,
     compare_candidates, decay_frecency, decay_q16, ilog2_q8, locality_bonus, lut_factor,

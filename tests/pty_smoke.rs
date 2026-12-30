@@ -1881,3 +1881,125 @@ fn stride_init_bash_stamp_zero_fork_clock_and_hairline_style() {
         "hairline mode must be unstamped: {r2_vis:?}"
     );
 }
+
+#[test]
+fn stride_libstride_stage_c_vi_modal_and_2d_multiline_pty() {
+    let bin = stride_bin_path();
+    let so = libstride_so_path();
+    let td = TempDir::new().expect("tempdir");
+    let db = td.path().join("stride-v1.sqlite");
+    let idx = td.path().join("stride-index.bin");
+
+    let pty_system = native_pty_system();
+    let pair = pty_system
+        .openpty(PtySize {
+            rows: 24,
+            cols: 96,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .expect("openpty");
+
+    let mut cmd = CommandBuilder::new("/bin/bash");
+    cmd.args(["--noprofile", "--norc", "-i"]);
+    cmd.env("HOME", td.path());
+    cmd.env("STRIDE_DB", &db);
+    cmd.env("STRIDE_INDEX", &idx);
+    cmd.env("STRIDE_LIB", &so);
+    cmd.env("STRIDE_BIN_TEST", &bin);
+    cmd.env("STRIDE_KEYMAP", "vi");
+    cmd.env("TERM", "xterm-256color");
+    cmd.env("COLORTERM", "truecolor");
+
+    let mut reader = pair.master.try_clone_reader().expect("clone reader");
+    let mut writer = pair.master.take_writer().expect("take writer");
+    let mut child = pair.slave.spawn_command(cmd).expect("spawn bash");
+    drop(pair.slave);
+
+    let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(64);
+    let reader_thread = std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        while let Ok(n @ 1..) = reader.read(&mut buf) {
+            if tx.send(buf[..n].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(12);
+    let mut pty_bytes = Vec::new();
+    let wait_marker = |marker: &[u8], buf: &mut Vec<u8>| {
+        while !buf.windows(marker.len()).any(|w| w == marker) {
+            let left = deadline
+                .checked_duration_since(Instant::now())
+                .expect("deadline before marker");
+            let chunk = rx.recv_timeout(left).unwrap_or_else(|e| {
+                panic!(
+                    "{e} waiting for {:?}; pty={:?}",
+                    String::from_utf8_lossy(marker),
+                    String::from_utf8_lossy(buf)
+                )
+            });
+            buf.extend_from_slice(&chunk);
+        }
+    };
+
+    writer
+        .write_all(b"eval \"$(\"$STRIDE_BIN_TEST\" init bash)\"\rstride status\r")
+        .expect("init bash");
+    writer.flush().expect("flush");
+    wait_marker(b"stride: attached (bash 5.", &mut pty_bytes);
+    std::thread::sleep(Duration::from_millis(80));
+    while let Ok(chunk) = rx.try_recv() {
+        pty_bytes.extend_from_slice(&chunk);
+    }
+
+    // 1. Live modal Vi: type "echo hello world" -> Esc (NOR + DECSCUSR 2) -> b -> dw -> i (DECSCUSR 6) -> "vi_ok\r"
+    let mut vi_bytes = Vec::new();
+    writer.write_all(b"echo hello world").expect("type cmd");
+    writer.flush().expect("flush cmd");
+    std::thread::sleep(Duration::from_millis(50));
+    writer.write_all(b"\x1b").expect("Esc to Normal");
+    writer.flush().expect("flush Esc");
+    wait_marker(b" NOR ", &mut vi_bytes);
+    assert!(
+        vi_bytes
+            .windows(b"\x1b[2 q".len())
+            .any(|w| w == b"\x1b[2 q"),
+        "expected DECSCUSR 2 block cursor on Normal mode"
+    );
+
+    writer.write_all(b"bdwa").expect("b dw a");
+    writer.flush().expect("flush b dw a");
+    wait_marker(b"\x1b[6 q", &mut vi_bytes);
+
+    writer.write_all(b"vi_ok\r").expect("type vi_ok and Enter");
+    writer.flush().expect("flush submit");
+    wait_marker(b"hello vi_ok", &mut vi_bytes);
+
+    // 2. 2D multiline Vi editing with ┆ gutter & k/j navigation (zero PS2 > lock-in!)
+    let mut ml_bytes = Vec::new();
+    writer
+        .write_all(b"for n in 1 2; do\recho ML_VI_$n")
+        .expect("type 2-line loop");
+    writer.flush().expect("flush 2-line");
+    wait_marker("┆".as_bytes(), &mut ml_bytes);
+    std::thread::sleep(Duration::from_millis(50));
+    // Esc -> k (up to row 0) -> j (down to row 1) -> o (open row 2 in Insert) -> "done\r"
+    writer.write_all(b"\x1b").expect("Esc in multiline");
+    writer.flush().expect("flush Esc ml");
+    wait_marker(b"row 2/2", &mut ml_bytes);
+    writer.write_all(b"kjodone\r").expect("k j o done Enter");
+    writer.flush().expect("flush done");
+    wait_marker(b"ML_VI_2", &mut ml_bytes);
+
+    writer.write_all(b"exit 0\r").expect("exit");
+    writer.flush().expect("flush exit");
+    let status = wait_for_exit(&mut *child, &rx, &mut ml_bytes, deadline).expect("wait exit");
+    drop(rx);
+    let _ = reader_thread.join();
+
+    let ml_str = String::from_utf8_lossy(&ml_bytes);
+    assert!(status.success(), "bash PTY exited non-zero: {ml_str:?}");
+    assert!(ml_str.contains("ML_VI_1") && ml_str.contains("ML_VI_2"));
+}

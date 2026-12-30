@@ -1,0 +1,16 @@
+# plate: stride/r1b_vi_normal_multiline · size: 114x7 · palette: strop-copper
+| TAREK  ~/workspace/collet/crates/collet-proc  main *+⇡1   rust-1.98  grove:alder-dev                 1.4s · 18:42|
+| NOR  ◂ gauge --jsonl --interval 500ms \                                                                          |
+|      ┆   | jq -r '.tasks.processes[] | select(.mem.rss_bytes > 500000000)' \                                     |
+|      ┆   | seam --inline --table                                                                                 |
+|                                                                                                                  |
+|▌ NORMAL  row 2/3 · col 39 · 2D buffer (no PS2 lock-in)              h/j/k/l move · ci' inner · u undo · i insert |
+|                                                                                                                  |
+
+00: 1:-/focus 5:on_focus/focus+b 1:-/focus 1:-/ground 12:muted/ground 6:ink/ground+b 19:secondary/ground 2:-/ground 4:warn/ground 1:-/ground 4:focus/ground 2:-/ground 1:-/raised 9:ok/raised 1:-/raised 1:-/ground 15:info/ground 17:-/ground 4:muted/ground 1:-/ground 1:border/ground 1:-/ground 5:faint/ground+d
+01: 1:-/mode_insert 3:on_focus/mode_insert+b 1:-/mode_insert 1:-/ground 1:mode_insert/ground+b 1:-/ground 5:ok/ground 1:-/ground 7:info/ground 1:-/ground 10:info/ground 1:-/ground 5:ink/ground 1:-/ground 1:ink/ground 74:-/ground
+02: 6:-/cursorline 1:focus/cursorline 3:-/cursorline 1:secondary/cursorline 1:-/cursorline 2:ok/cursorline 1:-/cursorline 2:info/cursorline 1:-/cursorline 19:syn_string/cursorline 1:-/cursorline 1:syn_string/cursorline 1:-/cursorline 21:syn_string/cursorline 1:-/cursorline 1:syn_string/cursorline 1:-/cursorline 11:syn_string/cursorline 1:-/cursorline 1:ink/cursorline 37:-/cursorline
+03: 6:-/ground 1:faint/ground+d 3:-/ground 1:secondary/ground 1:-/ground 4:ok/ground 1:-/ground 8:info/ground 1:-/ground 7:info/ground 81:-/ground
+04: 114:-/ground
+05: 1:mode_insert/surface 1:-/surface 6:mode_insert/surface+b 2:-/surface 3:ink/surface 1:-/surface 3:ink/surface 1:-/surface 1:ink/surface 1:-/surface 3:ink/surface 1:-/surface 2:ink/surface 1:-/surface 1:ink/surface 1:-/surface 2:ink/surface 1:-/surface 6:ink/surface 1:-/surface 3:ink/surface 1:-/surface 3:ink/surface 1:-/surface 8:ink/surface 14:-/surface 7:muted/surface 1:-/surface 4:muted/surface 1:-/surface 1:muted/surface 1:-/surface 3:muted/surface 1:-/surface 5:muted/surface 1:-/surface 1:muted/surface 1:-/surface 1:muted/surface 1:-/surface 4:muted/surface 1:-/surface 1:muted/surface 1:-/surface 1:muted/surface 1:-/surface 6:muted/surface 1:-/surface
+06: 114:-/ground
