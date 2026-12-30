@@ -5,6 +5,12 @@
 use std::path::PathBuf;
 use std::process::Command;
 
+use collet_proc::{
+    AttrProc, CgroupPath, ContainerRuntime, CoreCount, CoreTicks, GroupKey, GroveHint,
+    PositiveMicros, ProcTickEntry, ProcessRef, SignalDecision, StartTicks, TreeNode, ValidPid,
+    attribute_attr_procs, build_forest, cpu_unit_bps, flatten_forest, process_tick_rates_sorted,
+    tri_segment_bps, validate_cgroup_kill, verify_signal_target,
+};
 use collet_term::{
     PromptBuilder, SgrStyle, TabWidth, is_forbidden_control, next_tab_stop, sanitize,
     strip_readline_ignored,
@@ -306,5 +312,411 @@ proptest! {
             .join(",");
         let lean_sig = run_oracle(&args);
         prop_assert_eq!(rust_sig, lean_sig);
+    }
+}
+
+fn format_group_key_oracle(k: &GroupKey) -> String {
+    match k {
+        GroupKey::Grove(n) => format!("grove:{n}"),
+        GroupKey::Container {
+            runtime: ContainerRuntime::Podman,
+            id,
+        } => format!("podman:{id}"),
+        GroupKey::Container {
+            runtime: ContainerRuntime::Docker,
+            id,
+        } => format!("docker:{id}"),
+        GroupKey::Container {
+            runtime: ContainerRuntime::Lxc,
+            id,
+        } => format!("lxc:{id}"),
+        GroupKey::App(n) => format!("app:{n}"),
+        GroupKey::Unit(n) => format!("unit:{n}"),
+        GroupKey::Host => "host".to_string(),
+    }
+}
+
+fn format_tick_entries(xs: &[ProcTickEntry]) -> String {
+    if xs.is_empty() {
+        "-".to_string()
+    } else {
+        xs.iter()
+            .map(|e| {
+                format!(
+                    "{}:{}:{}",
+                    e.id.pid.as_u32(),
+                    e.id.start_ticks.as_u64(),
+                    e.cpu_ticks
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+}
+
+fn format_rust_rates(rates: &[(ProcessRef, Option<u64>)]) -> String {
+    if rates.is_empty() {
+        "-".to_string()
+    } else {
+        rates
+            .iter()
+            .map(|(r, v)| match v {
+                None => format!("{}:{}:-", r.pid.as_u32(), r.start_ticks.as_u64()),
+                Some(n) => format!("{}:{}:{n}", r.pid.as_u32(), r.start_ticks.as_u64()),
+            })
+            .collect::<Vec<_>>()
+            .join(";")
+    }
+}
+
+#[test]
+fn diff_proc_adversarial_corpus_matches_lean() {
+    // 1. Adversarial rate wrap, zero dt, and recycled PIDs
+    let prev_core = CoreTicks {
+        user: 500,
+        sys: 300,
+        iowait: 100,
+        idle: 100,
+    };
+    let next_core = CoreTicks {
+        user: 400,
+        sys: 300,
+        iowait: 50,
+        idle: 100,
+    };
+    let prev_p = vec![ProcTickEntry {
+        id: ProcessRef::new(ValidPid::clamped(42), StartTicks(700)),
+        cpu_ticks: 1000,
+    }];
+    let next_p = vec![ProcTickEntry {
+        id: ProcessRef::new(ValidPid::clamped(42), StartTicks(815)),
+        cpu_ticks: 1200,
+    }];
+    let dt = PositiveMicros::clamped(1);
+    let cores = CoreCount::clamped(16);
+    let rust_u = cpu_unit_bps(prev_core, next_core).as_u64();
+    let rust_tri = tri_segment_bps(prev_core, next_core);
+    let rust_rates = process_tick_rates_sorted(&prev_p, &next_p, 100, dt, cores);
+    let rust_out = format!(
+        "{rust_u}|{},{},{}|{}",
+        rust_tri.user.as_u64(),
+        rust_tri.sys.as_u64(),
+        rust_tri.iowait.as_u64(),
+        format_rust_rates(&rust_rates)
+    );
+    let lean_out = run_oracle(&[
+        "proc".into(),
+        "rates".into(),
+        format!(
+            "{}:{}:{}:{}",
+            prev_core.user, prev_core.sys, prev_core.iowait, prev_core.idle
+        ),
+        format!(
+            "{}:{}:{}:{}",
+            next_core.user, next_core.sys, next_core.iowait, next_core.idle
+        ),
+        format_tick_entries(&prev_p),
+        format_tick_entries(&next_p),
+        "100".into(),
+        "1".into(),
+        "16".into(),
+    ]);
+    assert_eq!(rust_out, lean_out);
+
+    // 2. Adversarial cyclic + self-loop + younger-imposter tree
+    let nodes = vec![
+        TreeNode {
+            id: ProcessRef::new(ValidPid::clamped(10), StartTicks(100)),
+            ppid: Some(ValidPid::clamped(20)),
+        },
+        TreeNode {
+            id: ProcessRef::new(ValidPid::clamped(20), StartTicks(100)),
+            ppid: Some(ValidPid::clamped(30)),
+        },
+        TreeNode {
+            id: ProcessRef::new(ValidPid::clamped(30), StartTicks(100)),
+            ppid: Some(ValidPid::clamped(10)),
+        },
+        TreeNode {
+            id: ProcessRef::new(ValidPid::clamped(40), StartTicks(999)),
+            ppid: Some(ValidPid::clamped(40)),
+        },
+        TreeNode {
+            id: ProcessRef::new(ValidPid::clamped(50), StartTicks(50)),
+            ppid: Some(ValidPid::clamped(40)),
+        },
+    ];
+    let rust_tree = flatten_forest(&build_forest(&nodes));
+    let rust_tree_str = rust_tree
+        .iter()
+        .map(|r| {
+            let par = match r.parent {
+                None => "-".to_string(),
+                Some(p) => format!("{}:{}", p.pid.as_u32(), p.start_ticks.as_u64()),
+            };
+            format!(
+                "{}:{}:{}:{}",
+                r.id.pid.as_u32(),
+                r.id.start_ticks.as_u64(),
+                par,
+                r.depth
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(";");
+    let mut tree_args = vec!["proc".to_string(), "tree".to_string()];
+    for n in &nodes {
+        let pp = n.ppid.map_or("-".into(), |p| p.as_u32().to_string());
+        tree_args.push(format!(
+            "{}:{}:{pp}",
+            n.id.pid.as_u32(),
+            n.id.start_ticks.as_u64()
+        ));
+    }
+    assert_eq!(rust_tree_str, run_oracle(&tree_args));
+}
+
+fn arb_cg_segment() -> impl Strategy<Value = &'static str> {
+    prop::sample::select(vec![
+        "user.slice",
+        "system.slice",
+        "init.scope",
+        "user-1000.slice",
+        "user@1000.service",
+        "libpod-8f3c1a9e12345678.scope",
+        "docker-abcdef0123456789.scope",
+        "grove-alder-dev.scope",
+        "app-org.gnome.Terminal.scope",
+        "systemd-journald.service",
+        "container",
+    ])
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(512))]
+
+    #[test]
+    fn proptest_proc_rates_matches_lean(
+        pu in 0u64..10_000, ps in 0u64..10_000, pio in 0u64..10_000, pidle in 0u64..10_000,
+        nu in 0u64..10_000, ns in 0u64..10_000, nio in 0u64..10_000, nidle in 0u64..10_000,
+        raw_prev in prop::collection::vec((1u32..32, 0u64..4, 0u64..5000), 0..6),
+        raw_next in prop::collection::vec((1u32..32, 0u64..4, 0u64..5000), 0..6),
+        dt_us in 1u64..2_000_000,
+        cores in 1u32..64,
+    ) {
+        let prev_core = CoreTicks { user: pu, sys: ps, iowait: pio, idle: pidle };
+        let next_core = CoreTicks { user: nu, sys: ns, iowait: nio, idle: nidle };
+
+        let mut prev_entries: Vec<ProcTickEntry> = raw_prev
+            .into_iter()
+            .map(|(p, st, tk)| ProcTickEntry {
+                id: ProcessRef::new(ValidPid::clamped(p), StartTicks(st)),
+                cpu_ticks: tk,
+            })
+            .collect();
+        prev_entries.sort_by_key(|e| e.id);
+        prev_entries.dedup_by_key(|e| e.id);
+
+        let mut next_entries: Vec<ProcTickEntry> = raw_next
+            .into_iter()
+            .map(|(p, st, tk)| ProcTickEntry {
+                id: ProcessRef::new(ValidPid::clamped(p), StartTicks(st)),
+                cpu_ticks: tk,
+            })
+            .collect();
+        next_entries.sort_by_key(|e| e.id);
+        next_entries.dedup_by_key(|e| e.id);
+
+        let unit = cpu_unit_bps(prev_core, next_core).as_u64();
+        let tri = tri_segment_bps(prev_core, next_core);
+        let rates = process_tick_rates_sorted(
+            &prev_entries,
+            &next_entries,
+            100,
+            PositiveMicros::clamped(dt_us),
+            CoreCount::clamped(cores),
+        );
+        prop_assert!(unit <= 10_000);
+        prop_assert!(tri.user.as_u64() + tri.sys.as_u64() + tri.iowait.as_u64() <= 10_000);
+
+        let rust_out = format!(
+            "{unit}|{},{},{}|{}",
+            tri.user.as_u64(),
+            tri.sys.as_u64(),
+            tri.iowait.as_u64(),
+            format_rust_rates(&rates)
+        );
+        let lean_out = run_oracle(&[
+            "proc".into(),
+            "rates".into(),
+            format!("{pu}:{ps}:{pio}:{pidle}"),
+            format!("{nu}:{ns}:{nio}:{nidle}"),
+            format_tick_entries(&prev_entries),
+            format_tick_entries(&next_entries),
+            "100".into(),
+            dt_us.to_string(),
+            cores.to_string(),
+        ]);
+        prop_assert_eq!(rust_out, lean_out);
+    }
+
+    #[test]
+    fn proptest_proc_attribute_matches_lean(
+        raw_hints in prop::collection::vec((prop::collection::vec(arb_cg_segment(), 1..4), 0u8..3), 0..4),
+        raw_procs in prop::collection::vec((1u32..50, 0u64..10, prop::collection::vec(arb_cg_segment(), 0..5), 0u64..50_000), 0..8),
+    ) {
+        let hints: Vec<GroveHint> = raw_hints
+            .into_iter()
+            .map(|(segs, idx)| {
+                let path = CgroupPath::from_segments(segs.into_iter().map(String::from).collect());
+                let key = match idx {
+                    0 => GroupKey::Grove("alder-dev".into()),
+                    1 => GroupKey::Grove("work-wsl".into()),
+                    _ => GroupKey::App("custom".into()),
+                };
+                GroveHint { path, key }
+            })
+            .collect();
+
+        let mut procs: Vec<AttrProc> = raw_procs
+            .into_iter()
+            .map(|(pid, st, segs, rss)| AttrProc {
+                id: ProcessRef::new(ValidPid::clamped(pid), StartTicks(st)),
+                cgroup: CgroupPath::from_segments(segs.into_iter().map(String::from).collect()),
+                rss_bytes: rss,
+            })
+            .collect();
+        procs.sort_by_key(|p| p.id);
+        procs.dedup_by_key(|p| p.id);
+
+        let groups = attribute_attr_procs(&procs, &hints);
+        let rust_out = if groups.is_empty() {
+            "-".to_string()
+        } else {
+            groups
+                .iter()
+                .map(|g| {
+                    let refs = g
+                        .members
+                        .iter()
+                        .map(|r| format!("{}:{}", r.pid.as_u32(), r.start_ticks.as_u64()))
+                        .collect::<Vec<_>>()
+                        .join(",");
+                    format!(
+                        "{}|{}|{}|{refs}",
+                        format_group_key_oracle(&g.key),
+                        g.members.len(),
+                        g.rss_sum
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(";")
+        };
+
+        let hints_csv = if hints.is_empty() {
+            "-".to_string()
+        } else {
+            hints
+                .iter()
+                .map(|h| format!("{}={}", h.path.as_str(), format_group_key_oracle(&h.key)))
+                .collect::<Vec<_>>()
+                .join(";")
+        };
+        let mut args = vec!["proc".to_string(), "attribute".to_string(), hints_csv];
+        for p in &procs {
+            args.push(format!(
+                "{}|{}|{}|{}",
+                p.id.pid.as_u32(),
+                p.id.start_ticks.as_u64(),
+                p.cgroup.as_str(),
+                p.rss_bytes
+            ));
+        }
+        let lean_out = run_oracle(&args);
+        prop_assert_eq!(rust_out, lean_out);
+    }
+
+    #[test]
+    fn proptest_proc_tree_matches_lean(
+        raw_nodes in prop::collection::vec((1u32..16, 0u64..4, prop::option::of(1u32..16)), 0..10),
+    ) {
+        let mut nodes: Vec<TreeNode> = raw_nodes
+            .into_iter()
+            .map(|(pid, st, ppid)| TreeNode {
+                id: ProcessRef::new(ValidPid::clamped(pid), StartTicks(st)),
+                ppid: ppid.map(ValidPid::clamped),
+            })
+            .collect();
+        nodes.sort_by_key(|n| n.id.pid);
+        nodes.dedup_by_key(|n| n.id.pid);
+
+        let rows = flatten_forest(&build_forest(&nodes));
+        prop_assert_eq!(rows.len(), nodes.len());
+        let rust_out = if rows.is_empty() {
+            "-".to_string()
+        } else {
+            rows.iter()
+                .map(|r| {
+                    let par = match r.parent {
+                        None => "-".to_string(),
+                        Some(p) => format!("{}:{}", p.pid.as_u32(), p.start_ticks.as_u64()),
+                    };
+                    format!(
+                        "{}:{}:{}:{}",
+                        r.id.pid.as_u32(),
+                        r.id.start_ticks.as_u64(),
+                        par,
+                        r.depth
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(";")
+        };
+
+        let mut args = vec!["proc".to_string(), "tree".to_string()];
+        for n in &nodes {
+            let pp = n.ppid.map_or("-".into(), |p| p.as_u32().to_string());
+            args.push(format!(
+                "{}:{}:{pp}",
+                n.id.pid.as_u32(),
+                n.id.start_ticks.as_u64()
+            ));
+        }
+        let lean_out = run_oracle(&args);
+        prop_assert_eq!(rust_out, lean_out);
+    }
+
+    #[test]
+    fn proptest_proc_signal_check_matches_lean(
+        t_pid in 1u32..100,
+        t_st in 0u64..10,
+        live_opt in prop::option::of((1u32..100, 0u64..10)),
+        fd_ok in any::<bool>(),
+        cg_segs in prop::collection::vec(arb_cg_segment(), 0..5),
+    ) {
+        let target = ProcessRef::new(ValidPid::clamped(t_pid), StartTicks(t_st));
+        let live = live_opt.map(|(p, st)| ProcessRef::new(ValidPid::clamped(p), StartTicks(st)));
+        let cg = CgroupPath::from_segments(cg_segs.into_iter().map(String::from).collect());
+
+        let dec = match verify_signal_target(target, live, fd_ok) {
+            SignalDecision::Deliver => "deliver",
+            SignalDecision::Gone => "gone",
+        };
+        let cg_ok = if validate_cgroup_kill(&cg) { "true" } else { "false" };
+        let rust_out = format!("{dec}|{cg_ok}");
+
+        let live_s = match live {
+            None => "-".to_string(),
+            Some(l) => format!("{}:{}", l.pid.as_u32(), l.start_ticks.as_u64()),
+        };
+        let lean_out = run_oracle(&[
+            "proc".into(),
+            "signal-check".into(),
+            format!("{t_pid}:{t_st}"),
+            live_s,
+            if fd_ok { "true" } else { "false" }.into(),
+            cg.as_str().to_string(),
+        ]);
+        prop_assert_eq!(rust_out, lean_out);
     }
 }

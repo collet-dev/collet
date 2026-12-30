@@ -39,6 +39,12 @@ theorem unitBps_accepted (raw : Nat) :
   unfold types_UnitBps_check
   simp [h]
 
+theorem cpuUnitBps_accepted (prev next : Proc.CoreTicks) :
+    types_UnitBps_check (Proc.cpuUnitBps prev next) = true := by
+  have h := Proc.cpuUnitBps_le_10000 prev next
+  unfold types_UnitBps_check
+  simp [h]
+
 theorem coreCount_accepted (raw : Nat) :
     types_CoreCount_check (Proc.clampCoreCount raw) = true := by
   have h := Proc.clampCoreCount_bounds raw

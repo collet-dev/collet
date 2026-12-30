@@ -40,11 +40,25 @@ private def auditedTheorems : List Name := [
   `Collet.Tui.clampScroll_idempotent,
   `Collet.Tui.writeCell_length,
   `Collet.Tui.writeCell_preserves_wellFormed,
-  -- Collet.Proc
+  -- Collet.Proc (Clamps + Law Groups I–IV: 14 domain theorems)
   `Collet.Proc.clampBasisPoints_le_10000,
   `Collet.Proc.clampCoreCount_bounds,
   `Collet.Proc.clampPositiveMicros_pos,
   `Collet.Proc.clampValidPid_bounds,
+  `Collet.Proc.cpuUnitBps_le_10000,
+  `Collet.Proc.cpuUnitBps_zero_of_regressed,
+  `Collet.Proc.cpuUnitBps_monotone_busy,
+  `Collet.Proc.triSegment_sum_le_10000,
+  `Collet.Proc.procCpuBps_bounded_and_antitone_dt,
+  `Collet.Proc.signal_rejected_on_pid_reuse,
+  `Collet.Proc.signal_deliver_iff_exact_match,
+  `Collet.Proc.rateJoin_disjoint_across_startTicks,
+  `Collet.Proc.cgroupKill_rejects_protected_slices,
+  `Collet.Proc.attribute_exact_partition,
+  `Collet.Proc.attribute_deepest_prefix_wins,
+  `Collet.Proc.attribute_rss_and_count_conserved,
+  `Collet.Proc.forest_respects_temporal_causality,
+  `Collet.Proc.flattenForest_exact_permutation_and_parent_precedes_child,
 ]
 
 private def refinementTheorems : List Name := [
@@ -53,6 +67,7 @@ private def refinementTheorems : List Name := [
   ``ColletAudit.schemaVersion_accepted,
   ``ColletAudit.viewportHeight_accepted,
   ``ColletAudit.unitBps_accepted,
+  ``ColletAudit.cpuUnitBps_accepted,
   ``ColletAudit.coreCount_accepted,
   ``ColletAudit.positiveMicros_accepted,
   ``ColletAudit.validPid_accepted,
@@ -121,10 +136,39 @@ private def colletSpecs : List ClaimSpec := [
       `Collet.Tui.writeCell_preserves_wellFormed,
     ],
     mutants := ["tui-writeCell"] },
-  -- Collet.Proc
-  { fn := `Collet.Proc.clampBasisPoints,
-    theorems := [`Collet.Proc.clampBasisPoints_le_10000],
-    mutants := ["proc-clampBasisPoints"] },
+  -- Collet.Proc (6 RFC-0002 §7.3 calibration specs)
+  { fn := `Collet.Proc.cpuUnitBps,
+    theorems := [
+      `Collet.Proc.cpuUnitBps_le_10000,
+      `Collet.Proc.cpuUnitBps_zero_of_regressed,
+      `Collet.Proc.cpuUnitBps_monotone_busy,
+    ],
+    mutants := ["proc-cpuUnitBps"] },
+  { fn := `Collet.Proc.triSegmentBps,
+    theorems := [`Collet.Proc.triSegment_sum_le_10000],
+    mutants := ["proc-triSegmentBps"] },
+  { fn := `Collet.Proc.verifySignal,
+    theorems := [
+      `Collet.Proc.signal_rejected_on_pid_reuse,
+      `Collet.Proc.signal_deliver_iff_exact_match,
+    ],
+    mutants := ["proc-verifySignal"] },
+  { fn := `Collet.Proc.validateCgroupKill,
+    theorems := [`Collet.Proc.cgroupKill_rejects_protected_slices],
+    mutants := ["proc-validateCgroupKill"] },
+  { fn := `Collet.Proc.attributeSnapshot,
+    theorems := [
+      `Collet.Proc.attribute_exact_partition,
+      `Collet.Proc.attribute_deepest_prefix_wins,
+      `Collet.Proc.attribute_rss_and_count_conserved,
+    ],
+    mutants := ["proc-attributeSnapshot"] },
+  { fn := `Collet.Proc.flattenForest,
+    theorems := [
+      `Collet.Proc.forest_respects_temporal_causality,
+      `Collet.Proc.flattenForest_exact_permutation_and_parent_precedes_child,
+    ],
+    mutants := ["proc-flattenForest"] },
 ]
 
 run_cmd runCalibration `Collet `Collet colletSpecs

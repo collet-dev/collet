@@ -64,6 +64,86 @@ def formatCellKind : Collet.Tui.CellKind → String
   | .wideLead => "L"
   | .wideCont => "C"
 
+def parseCoreTicks (s : String) : Option Collet.Proc.CoreTicks :=
+  match s.splitOn ":" with
+  | [u, sy, io, id] =>
+    some { user := parseNat u, sys := parseNat sy, iowait := parseNat io, idle := parseNat id }
+  | _ => none
+
+def parseProcRef (s : String) : Option Collet.Proc.ProcessRef :=
+  match s.splitOn ":" with
+  | [p, st] => some { pid := parseNat p, startTicks := parseNat st }
+  | _ => none
+
+def parseTickEntry (s : String) : Option Collet.Proc.ProcTickEntry :=
+  match s.splitOn ":" with
+  | [p, st, tk] => some { ref := { pid := parseNat p, startTicks := parseNat st }, cpuTicks := parseNat tk }
+  | _ => none
+
+def parseTickList (s : String) : List Collet.Proc.ProcTickEntry :=
+  if s.isEmpty || s == "-" then [] else (s.splitOn ",").filterMap parseTickEntry
+
+def parseSegments (s : String) : List String :=
+  if s.isEmpty || s == "/" || s == "-" then
+    []
+  else
+    (s.splitOn "/").filter fun seg => !seg.isEmpty
+
+def parseGroupKey (s : String) : Collet.Proc.GroupKey :=
+  match s.splitOn ":" with
+  | ["grove", n] => .grove n
+  | ["podman", id] => .container .podman id
+  | ["docker", id] => .container .docker id
+  | ["lxc", id] => .container .lxc id
+  | ["app", n] => .app n
+  | ["unit", n] => .unit n
+  | _ => .host
+
+def formatGroupKey : Collet.Proc.GroupKey → String
+  | .grove n => s!"grove:{n}"
+  | .container .podman id => s!"podman:{id}"
+  | .container .docker id => s!"docker:{id}"
+  | .container .lxc id => s!"lxc:{id}"
+  | .app n => s!"app:{n}"
+  | .unit n => s!"unit:{n}"
+  | .host => "host"
+
+def parseHint (s : String) : Option Collet.Proc.GroveHint :=
+  match s.splitOn "=" with
+  | [path, key] => some { path := parseSegments path, key := parseGroupKey key }
+  | _ => none
+
+def parseAttrProc (s : String) : Option Collet.Proc.AttrProc :=
+  match s.splitOn "|" with
+  | [pidS, stS, cgS, rssS] =>
+    some {
+      ref := { pid := parseNat pidS, startTicks := parseNat stS },
+      cgroup := parseSegments cgS,
+      rssBytes := parseNat rssS,
+    }
+  | _ => none
+
+def parseTreeNode (s : String) : Option Collet.Proc.TreeNode :=
+  match s.splitOn ":" with
+  | [p, st, pp] =>
+    let ppid := if pp == "-" then none else some (parseNat pp)
+    some { ref := { pid := parseNat p, startTicks := parseNat st }, ppid := ppid }
+  | _ => none
+
+def formatRateRow : Collet.Proc.ProcessRef × Option Nat → String
+  | (r, none) => s!"{r.pid}:{r.startTicks}:-"
+  | (r, some v) => s!"{r.pid}:{r.startTicks}:{v}"
+
+def formatGroupRollup (g : Collet.Proc.GroupRollup) : String :=
+  let refs := String.intercalate "," (g.members.map fun r => s!"{r.pid}:{r.startTicks}")
+  s!"{formatGroupKey g.key}|{g.members.length}|{g.rssSum}|{refs}"
+
+def formatTreeRow (r : Collet.Proc.TreeRow) : String :=
+  let par := match r.parent with
+    | none => "-"
+    | some p => s!"{p.pid}:{p.startTicks}"
+  s!"{r.ref.pid}:{r.ref.startTicks}:{par}:{r.depth}"
+
 def main (args : List String) : IO UInt32 := do
   match args with
   | ["ping"] =>
@@ -107,6 +187,37 @@ def main (args : List String) : IO UInt32 := do
     let final := ops.foldl (fun row (c, isW) => Collet.Tui.writeCell row c isW) init
     IO.println (String.intercalate "," (final.map formatCellKind))
     return 0
+  | ["proc", "rates", prevCoreS, nextCoreS, prevProcsS, nextProcsS, hzS, dtS, coresS] =>
+    let prevCore := (parseCoreTicks prevCoreS).getD { user := 0, sys := 0, iowait := 0, idle := 0 }
+    let nextCore := (parseCoreTicks nextCoreS).getD { user := 0, sys := 0, iowait := 0, idle := 0 }
+    let unit := Collet.Proc.cpuUnitBps prevCore nextCore
+    let (u, s, io) := Collet.Proc.triSegmentBps prevCore nextCore
+    let rates := Collet.Proc.processRates (parseTickList prevProcsS) (parseTickList nextProcsS)
+      (parseNat hzS) (parseNat dtS) (parseNat coresS)
+    let ratesStr := if rates.isEmpty then "-" else String.intercalate ";" (rates.map formatRateRow)
+    IO.println s!"{unit}|{u},{s},{io}|{ratesStr}"
+    return 0
+  | "proc" :: "attribute" :: hintsCsv :: procArgs =>
+    let hints := if hintsCsv == "-" then [] else (hintsCsv.splitOn ";").filterMap parseHint
+    let procs := procArgs.filterMap parseAttrProc
+    let groups := Collet.Proc.attributeSnapshot procs hints
+    IO.println (if groups.isEmpty then "-" else String.intercalate ";" (groups.map formatGroupRollup))
+    return 0
+  | "proc" :: "tree" :: nodeArgs =>
+    let nodes := nodeArgs.filterMap parseTreeNode
+    let rows := Collet.Proc.flattenForest (Collet.Proc.buildForest nodes)
+    IO.println (if rows.isEmpty then "-" else String.intercalate ";" (rows.map formatTreeRow))
+    return 0
+  | ["proc", "signal-check", targetS, liveS, fdOkS, cgS] =>
+    let target := (parseProcRef targetS).getD { pid := 1, startTicks := 0 }
+    let liveOpt := if liveS == "-" then none else parseProcRef liveS
+    let fdOk := fdOkS == "true"
+    let dec := match Collet.Proc.verifySignal target liveOpt fdOk with
+      | .deliver => "deliver"
+      | .gone => "gone"
+    let cgOk := if Collet.Proc.validateCgroupKill (parseSegments cgS) then "true" else "false"
+    IO.println s!"{dec}|{cgOk}"
+    return 0
   | _ =>
-    IO.eprintln "usage: collet-calc <ping|term|tui> ..."
+    IO.eprintln "usage: collet-calc <ping|term|tui|proc> ..."
     return 2
