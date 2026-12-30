@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en" data-studio="dark" data-palette="strop-copper">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Collet · Sanzo Wada Terminal Look-Plates (gauge · seam · stride)</title>
+  <link rel="stylesheet" href="gallery.css">
+  <script defer src="cellgrid.js"></script>
+  <script defer src="plates-gauge.js"></script>
+  <script defer src="plates-seam.js"></script>
+  <script defer src="plates-stride.js"></script>
+  <script defer src="gallery.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <rect x="2" y="2" width="28" height="28" rx="6" fill="var(--studio-face)" stroke="var(--studio-line)" stroke-width="1.5"/>
+          <rect x="7" y="7" width="4" height="18" fill="var(--studio-accent)"/>
+          <path d="M14 10h11M14 16h8M14 22h11" stroke="var(--studio-ink)" stroke-width="2" stroke-linecap="square"/>
+        </svg>
+        collet
+      </div>
+      <span class="edition">Look-Plates · CellGrid Parity</span>
+
+      <div class="palette-bar">
+        <span class="palette-label">Palette</span>
+        <div class="switch" role="group" aria-label="Terminal Palette">
+          <button type="button" data-palette-btn="strop-copper" aria-pressed="true" title="Sanzo Wada Plate 263 (Default)">
+            <span class="swatch" style="background:#E8985F"></span>
+            <span>Strop Copper</span>
+          </button>
+          <button type="button" data-palette-btn="alder-olive" aria-pressed="false" title="Sanzo Wada Plate 268 (Deep Slate Olive)">
+            <span class="swatch" style="background:#E29A52"></span>
+            <span>Alder Olive</span>
+          </button>
+          <button type="button" data-palette-btn="alder-dark" aria-pressed="false" title="Alder Warm Charcoal">
+            <span class="swatch" style="background:#EDA06E"></span>
+            <span>Alder Dark</span>
+          </button>
+          <button type="button" data-palette-btn="collet-dark" aria-pressed="false" title="Carbon Canon Deep Slate">
+            <span class="swatch" style="background:#E3A54B"></span>
+            <span>Collet Dark</span>
+          </button>
+          <button type="button" data-palette-btn="alder-light" aria-pressed="false" title="Sanzo Wada Plate 343 (Washi Paper)">
+            <span class="swatch" style="background:#8D3F16"></span>
+            <span>Alder Light</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section class="intro">
+      <div>
+        <h1>Three instruments, <em>character-cell true.</em></h1>
+        <p>
+          Museum-grade terminal look-plates for <strong>gauge</strong>, <strong>seam</strong>, and <strong>stride</strong>—grounded in Sanzo Wada’s <em>A Dictionary of Color Combinations</em> and constructed strictly on integer <code>(col, row)</code> cell grids so every approved plate maps 1:1 to <code>collet-tui::CellGrid</code> golden frames.
+        </p>
+      </div>
+      <div class="intro-meta">
+        <div id="wada-ref">Sanzo Wada Plate 263 · Burnt Sienna · Turquoise Green · Slate Color · Pinkish Cinnamon</div>
+        <div id="token-strip" class="token-strip"></div>
+      </div>
+    </section>
+
+    <nav class="instrument-nav" aria-label="Collet Instruments">
+      <button type="button" data-instrument="gauge" aria-pressed="true">
+        <span class="num">01</span>
+        <strong>gauge</strong>
+        <span class="sub">3 studies + v0.1.0</span>
+      </button>
+      <button type="button" data-instrument="seam" aria-pressed="false">
+        <span class="num">02</span>
+        <strong>seam</strong>
+        <span class="sub">3 studies · sink</span>
+      </button>
+      <button type="button" data-instrument="stride" aria-pressed="false">
+        <span class="num">03</span>
+        <strong>stride</strong>
+        <span class="sub">2 studies · Stage C</span>
+      </button>
+      <button type="button" data-instrument="diagnosis" aria-pressed="false">
+        <span class="num">04</span>
+        <strong>v0.1.0 Gap Diagnosis</strong>
+        <span class="sub">8 CellGrid fixes</span>
+      </button>
+    </nav>
+
+    <div id="study-controls" class="study-bar">
+      <div id="study-tabs" class="study-tabs" role="group" aria-label="Visual Studies"></div>
+      <div class="view-actions">
+        <button type="button" id="btn-overview" class="tool-btn" aria-pressed="false" title="Compare all studies side by side (Shortcut: o)">Compare All</button>
+        <button type="button" id="btn-grid" class="tool-btn" aria-pressed="false" title="Overlay 1×1 terminal cell boundaries (Shortcut: g)">Cell Grid 1×1</button>
+        <button type="button" id="btn-enlarge" class="tool-btn" aria-pressed="false" title="Enlarge plate for close inspection (Shortcut: z)">Enlarge 1.3×</button>
+      </div>
+    </div>
+
+    <!-- Focused Study Workspace -->
+    <section id="focused-workspace" class="workspace" aria-label="Focused terminal look-plate">
+      <div class="plate-stage">
+        <div class="plate-tools">
+          <div id="variant-switch" class="switch" role="group" aria-label="Plate state"></div>
+          <span style="font:500 11.5px/1 var(--mono);color:var(--studio-faint);">Keys: 1–4 instrument · o compare · g grid · z enlarge</span>
+        </div>
+        <figure>
+          <div id="plate-stage-frame" class="plate-frame-wrap" tabindex="0" role="region" aria-label="Terminal character-cell plate"></div>
+          <figcaption class="plate-caption">
+            <strong id="plate-source"></strong>
+            <span id="plate-dims"></span>
+          </figcaption>
+        </figure>
+      </div>
+
+      <aside class="notes-aside" aria-label="Design rationale and magnified crops">
+        <p id="aside-kicker" class="kicker"></p>
+        <h2 id="aside-headline"></h2>
+        <p id="aside-rationale" class="rationale"></p>
+        <div id="aside-crops" class="crop-section"></div>
+        <p id="aside-contract" class="contract-box"></p>
+      </aside>
+    </section>
+
+    <!-- Compare-All Overview Grid -->
+    <section id="overview-grid" class="overview-grid hidden" aria-label="Side-by-side studies overview"></section>
+
+    <!-- Honest v0.1.0 Gap Diagnosis Card -->
+    <section id="diagnosis-section" class="diagnosis-panel" aria-label="Honest v0.1.0 Gap Diagnosis">
+      <div class="diagnosis-head">
+        <div>
+          <p class="kicker">Honest Audit · crates/collet-proc/src/view*.rs</p>
+          <h2>Why <code>gauge v0.1.0</code> felt rough &amp; exact <code>CellGrid</code> fixes</h2>
+        </div>
+        <p>
+          Every defect below was observed directly in the current Rust painter (<code>view.rs</code> and <code>view_table.rs</code>). None requires a new dependency or non-TTY trick—all 8 fixes compile straight onto <code>collet_tui::CellGrid</code> and <code>SemanticTokens</code>.
+        </p>
+      </div>
+
+      <div class="diag-grid">
+        <article class="diag-card">
+          <div class="diag-top">
+            <h3>1. Crude ASCII-bracketed block bars</h3>
+            <span class="diag-src">view.rs:34–63</span>
+          </div>
+          <p><code>paint_meter_bar</code> wraps whole-cell <code>█</code>/<code>░</code> fills in hard square brackets <code>[████░░░░]</code> with integer step truncation directly over <code>planes.ground</code>, creating noisy stippled walls that read like a 1990s curses utility.</p>
+          <div class="diag-fix">v0.2 CellGrid fix → <span>Switch to 8-level Unicode fractional blocks (<code>█ ▉ ▊ ▋ ▌ ▍ ▎ ▏</code>) and stacked multi-series bars (<code>usr/sys/io</code>, <code>groves/apps/cache</code>) over quiet <code>─</code> hairline tracks in <code>inks.border</code>.</span></div>
+        </article>
+
+        <article class="diag-card">
+          <div class="diag-top">
+            <h3>2. Flat ground plane with zero telemetry breathing</h3>
+            <span class="diag-src">view.rs:94–227</span>
+          </div>
+          <p><code>paint_cpu_meters</code> and <code>paint_mem_and_psi</code> paint directly onto <code>planes.ground</code> with zero plane step or separator rule between the banner, meters, and process table—causing every section to collide vertically.</p>
+          <div class="diag-fix">v0.2 CellGrid fix → <span>Elevate the 2-folio telemetry horizon onto <code>planes.surface</code> (<code>#2A2826</code>) framed by 1-cell <code>─</code> / <code>│</code> hairlines in <code>inks.border</code>, separated cleanly from the <code>planes.ground</code> process ledger.</span></div>
+        </article>
+
+        <article class="diag-card">
+          <div class="diag-top">
+            <h3>3. Verbose, all-bold banner missing uptime &amp; view tabs</h3>
+            <span class="diag-src">view.rs:65–92</span>
+          </div>
+          <p><code>paint_header_banner</code> prints <code>gauge — linux 6.12.9 · alder-workstation · 1.0s sample</code> in flat bold without uptime, load average, or visible mode tabs (Procs / Tree / Groves / Ports).</p>
+          <div class="diag-fix">v0.2 CellGrid fix → <span>Anchor col 0 with a 7-cell Wada hanko stamp (<code> GAUGE </code> on <code>accents.focus</code>), pair hostname + uptime + load in muted hierarchy, and right-align quiet view tabs with a live <code>● 1.0s</code> pulse.</span></div>
+        </article>
+
+        <article class="diag-card">
+          <div class="diag-top">
+            <h3>4. Cramped 1-col gutters &amp; misaligned table headers</h3>
+            <span class="diag-src">view_table.rs:21–101</span>
+          </div>
+          <p><code>apportion_table(&amp;specs, geom.cols, 1)</code> packs columns 1 cell apart; <code>CPU%</code>, <code>MEM</code>, and <code>IO/s</code> headers are left-aligned above right-aligned numbers, while <code>"    PID"</code> uses brittle hardcoded spaces.</p>
+          <div class="diag-fix">v0.2 CellGrid fix → <span>Use 2-cell column gutters, right-align all numeric headers (<code>PID</code>, <code>CPU% ↓</code>, <code>MEM</code>, <code>IO/s</code>) to match tabular digits, add a 4-cell inline <code>LOAD</code> micro-bar, and add a crisp hairline rule under headers.</span></div>
+        </article>
+
+        <article class="diag-card">
+          <div class="diag-top">
+            <h3>5. Noisy <code>▶</code> selected row &amp; flat monochrome cmdlines</h3>
+            <span class="diag-src">view_table.rs:214–265</span>
+          </div>
+          <p><code>paint_process_row</code> crams <code>▶</code> inside the PID column, bolds every single cell on the selected row, and paints executable names and long argument flags in identical flat <code>inks.ink</code>.</p>
+          <div class="diag-fix">v0.2 CellGrid fix → <span>Adopt Strop Rule 5: full-row <code>planes.selection</code> (Wada Slate <code>#2F4149</code>) + copper <code>▌</code> left rail at col 0, quiet <code>● grove</code> tags, and two-ink commands (<code>comm</code> in <code>inks.ink</code>, args in <code>inks.muted</code>).</span></div>
+        </article>
+
+        <article class="diag-card">
+          <div class="diag-top">
+            <h3>6. Raw wall-of-text bottom bar that silently clips</h3>
+            <span class="diag-src">view.rs:265–325</span>
+          </div>
+          <p><code>paint_bottom_bars</code> dumps a 140-char flat string of keys and task counts in one unstyled <code>inks.secondary</code> run—visually unreadable and silently truncated mid-word on standard 80–120 col terminals.</p>
+          <div class="diag-fix">v0.2 CellGrid fix → <span>Replace with Strop’s whole-chord keycap renderer: <code>planes.raised</code> chips with copper bold keys + <code>inks.muted</code> labels on <code>planes.surface</code>, dropping whole chords cleanly before right-aligned scan telemetry.</span></div>
+        </article>
+
+        <article class="diag-card">
+          <div class="diag-top">
+            <h3>7. Cramped 5-row bottom slice inspector</h3>
+            <span class="diag-src">view.rs:348 &amp; view_table.rs:267</span>
+          </div>
+          <p><code>paint_inspector_drawer</code> slices only 5 horizontal rows at the bottom, jamming 9 identity metrics onto one dense line and hiding cmdline/cgroup/smaps structure.</p>
+          <div class="diag-fix">v0.2 CellGrid fix → <span>On ≥104 cols, dock a 45-col right-hand <code>surface</code> Dossier (Study G2) with ruled headings, 60s CPU sparkline, PSS/RSS/Swap fractional bars, and a live <code>pidfd</code> signal preview—keeping the process table visible.</span></div>
+        </article>
+
+        <article class="diag-card">
+          <div class="diag-top">
+            <h3>8. Unpolished Grove headers &amp; F6 Ports rows</h3>
+            <span class="diag-src">view_table.rs:159–212</span>
+          </div>
+          <p>Grove rollup rows paint on the same flat <code>ground</code> plane as child processes with no budget bar or visual hierarchy, and F6 Ports gives wildcard <code>0.0.0.0</code> binds the same visual weight as loopback.</p>
+          <div class="diag-fix">v0.2 CellGrid fix → <span>Step rollup headers onto <code>planes.surface</code> with live grove memory/core budget bars (Study G3a), tint wildcard port binds in Wada Cinnamon <code>accents.warn</code>, and align <code>collet-term</code> Wada 263/268/343 palettes.</span></div>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="shell site-footer">
+    <span>Collet Look-Plates · 100% offline, zero external dependencies · Pure integer (col, row) CellGrid SVGs</span>
+    <span>Sanzo Wada Plates 263 · 268 · 343 &amp; Carbon Canon</span>
+  </footer>
+</body>
+</html>
