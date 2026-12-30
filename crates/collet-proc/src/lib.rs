@@ -10,6 +10,7 @@ pub mod parse;
 pub mod parse_sys;
 pub mod rates;
 pub mod schema;
+pub mod schema_ports;
 pub mod signal;
 pub mod state;
 mod state_keys;
@@ -25,7 +26,10 @@ pub use attribute::{
     attribute_attr_procs, attribute_snapshot, best_hint, classify_cgroup_fallback,
     container_scope_prefix, unescape_systemd_name,
 };
-pub use net::{BoundPortRow, RawKernelSocket, SocketProto, SocketState, join_listening_sockets};
+pub use net::{
+    BoundPortRow, RawKernelSocket, SocketProto, SocketState, join_listening_sockets,
+    parse_socket_inode_link,
+};
 pub use rates::{
     ProcTickEntry, ProcessRates, TriSegmentBps, byte_rate_per_sec, cpu_unit_bps, group_rates,
     irix_to_solaris_bps, proc_cpu_bps, process_rates, process_tick_rates_sorted, ratio_bps,
@@ -38,13 +42,18 @@ pub use schema::{
     ProcessWireV1, PsiResourceWireV1, PsiWireV1, SnapshotTasks, SystemSnapshot, TaskStateWireV1,
     build_snapshot_envelope, build_summary_envelope,
 };
+pub use schema_ports::{
+    BoundPortWireV1, GaugePortsV1, GaugeSignalV1, KIND_PORTS_V1, KIND_SIGNAL_V1,
+    SignalResultItemV1, SignalTargetWireV1, SocketProtoWireV1, build_ports_envelope,
+    build_signal_envelope, format_ports_plain,
+};
 pub use signal::{
     SignalBarMode, SignalBarState, SignalDecision, SignalKind, SignalOutcome, SignalScope,
     validate_cgroup_kill, verify_signal_target,
 };
 pub use state::{
-    GaugeEffect, GaugeEvent, GaugeReducer, GaugeState, SortColumn, UiState, ViewConfig, VisibleRow,
-    compute_frame,
+    GaugeEffect, GaugeEvent, GaugeReducer, GaugeState, GaugeTab, SortColumn, UiState, ViewConfig,
+    VisibleRow, compute_frame,
 };
 pub use tree::{ForestEdge, TreeNode, TreeRow, build_forest, flatten_forest};
 pub use types::{

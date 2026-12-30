@@ -171,6 +171,13 @@ fn is_listening_or_bound(sock: &RawKernelSocket) -> bool {
     }
 }
 
+/// Parse a Linux `/proc/<pid>/fd/<n>` symlink target (`"socket:[12345]"`) into its inode.
+#[must_use]
+pub fn parse_socket_inode_link(target: &str) -> Option<u64> {
+    let inner = target.strip_prefix("socket:[")?.strip_suffix(']')?;
+    inner.parse::<u64>().ok()
+}
+
 /// Filter listening TCP / bound UDP sockets and join against an `inode -> ProcessRef` table.
 #[must_use]
 pub fn join_listening_sockets(

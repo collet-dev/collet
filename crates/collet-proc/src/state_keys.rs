@@ -4,7 +4,7 @@ use collet_tui::{KeyCode, Modifiers};
 
 use crate::attribute::GroupKey;
 use crate::signal::{SignalBarMode, SignalBarState, SignalKind, SignalScope, validate_cgroup_kill};
-use crate::state::{GaugeEffect, GaugeState, SortColumn, VisibleRow};
+use crate::state::{GaugeEffect, GaugeState, GaugeTab, SortColumn, VisibleRow};
 
 fn handle_filter_key(state: &mut GaugeState, code: KeyCode) {
     match code {
@@ -98,10 +98,11 @@ fn toggle_current_grove_filter(state: &mut GaugeState) {
     } else if let Some(ref g) = state.active_grove {
         state.view.grove_filter = Some(GroupKey::Grove(g.clone()));
     } else if let Some(row) = state.visible_rows().get(state.ui.scroll.cursor) {
-        state.view.grove_filter = Some(match row {
-            VisibleRow::Process { group, .. } => group.clone(),
-            VisibleRow::GroupHeader { key, .. } => key.clone(),
-        });
+        state.view.grove_filter = match row {
+            VisibleRow::Process { group, .. } => Some(group.clone()),
+            VisibleRow::GroupHeader { key, .. } => Some(key.clone()),
+            VisibleRow::Port { group, .. } => group.clone(),
+        };
     }
     state.sync_selection();
 }
@@ -122,7 +123,17 @@ fn handle_enter_key(state: &mut GaugeState, effects: &mut Vec<GaugeEffect>) {
                 state.ui.inspector_detail = None;
             }
         }
-        None => {}
+        Some(VisibleRow::Port {
+            owner: Some(id), ..
+        }) => {
+            state.ui.inspector_open = !state.ui.inspector_open;
+            if state.ui.inspector_open {
+                effects.push(GaugeEffect::InspectProcess(*id));
+            } else {
+                state.ui.inspector_detail = None;
+            }
+        }
+        Some(VisibleRow::Port { owner: None, .. }) | None => {}
     }
 }
 
@@ -160,12 +171,19 @@ fn handle_char_shortcut(state: &mut GaugeState, ch: char, effects: &mut Vec<Gaug
         'q' => effects.push(GaugeEffect::Quit),
         '/' => state.ui.filter_editing = true,
         't' => {
-            state.view.tree_mode = !state.view.tree_mode;
-            state.view.group_mode = false;
+            state.view.tab = if state.view.tab == GaugeTab::Tree {
+                GaugeTab::Flat
+            } else {
+                GaugeTab::Tree
+            };
             state.sync_selection();
         }
         'G' => {
-            state.view.group_mode = !state.view.group_mode;
+            state.view.tab = if state.view.tab == GaugeTab::Groups {
+                GaugeTab::Flat
+            } else {
+                GaugeTab::Groups
+            };
             state.sync_selection();
         }
         'g' => toggle_current_grove_filter(state),
@@ -238,9 +256,23 @@ pub(crate) fn handle_key_event(
         KeyCode::End => state.move_cursor(isize::MAX / 2, effects),
         KeyCode::Enter => handle_enter_key(state, effects),
         KeyCode::F(5) => {
-            state.view.tree_mode = !state.view.tree_mode;
-            state.view.group_mode = false;
+            state.view.tab = if state.view.tab == GaugeTab::Tree {
+                GaugeTab::Flat
+            } else {
+                GaugeTab::Tree
+            };
             state.sync_selection();
+        }
+        KeyCode::F(6) => {
+            state.view.tab = if state.view.tab == GaugeTab::Ports {
+                GaugeTab::Flat
+            } else {
+                GaugeTab::Ports
+            };
+            state.sync_selection();
+            if state.view.tab == GaugeTab::Ports {
+                effects.push(GaugeEffect::RequestRescan);
+            }
         }
         KeyCode::F(9) => open_signal_bar(state),
         KeyCode::F(1) => state.view.show_help = !state.view.show_help,

@@ -1,6 +1,16 @@
-//! Zero-dependency CLI argument parser for `gauge` (RFC-0002 §3.4).
+//! Zero-dependency CLI argument parser for `gauge` (RFC-0002 §3.4, Issue #26).
 
-use collet_proc::{GroupKey, SortColumn, ViewConfig};
+use collet_proc::{GaugeTab, GroupKey, SignalKind, SortColumn, ViewConfig};
+
+/// Parsed arguments for `gauge signal` race-free `pidfd` subcommand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SignalCliArgs {
+    pub pid: Option<u32>,
+    pub start_ticks: Option<u64>,
+    pub signal: SignalKind,
+    pub stdin_jsonl: bool,
+    pub json: bool,
+}
 
 /// Top-level execution mode selected by CLI flags and TTY detection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -8,6 +18,9 @@ pub enum RunMode {
     Interactive,
     Summary,
     SummaryJson,
+    Ports,
+    PortsJson,
+    Signal(SignalCliArgs),
     Json,
     Jsonl {
         interval_ms: u64,
@@ -17,7 +30,7 @@ pub enum RunMode {
     Version,
 }
 
-/// Parsed CLI configuration (`9` fields, within budget).
+/// Parsed CLI configuration (`7` fields, within budget).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CliConfig {
     pub mode: RunMode,
@@ -31,16 +44,21 @@ pub struct CliConfig {
 
 /// CLI usage text printed by `--help` / `-h`.
 pub const HELP_TEXT: &str = "\
-gauge — Linux & WSL2 process, cgroups v2, PSI & grove observatory
+gauge — Linux & WSL2 process, cgroups v2, PSI, ports & grove observatory
 
 USAGE:
   gauge [OPTIONS]
+  gauge --ports [--json]
+  gauge signal --pid <PID> --start-ticks <TICKS> [--sig TERM|KILL|INT|HUP|STOP|CONT] [--json]
+  gauge signal --stdin-jsonl [--sig TERM] [--json]
 
 MODES:
   (default)             Interactive AltScreen TUI on /dev/tty (auto --json if stdout is piped)
   --summary             One-shot 6-line terminal health summary (default --sample-ms 25)
-  --json                Emit deterministic gauge.snapshot.v1 (or gauge.summary.v1 with --summary)
+  --ports               One-shot listening TCP / bound UDP port table with owning ProcessRef
+  --json                Emit deterministic gauge.snapshot.v1 (or gauge.summary.v1 / gauge.ports.v1)
   --jsonl               Stream newline-delimited gauge.snapshot.v1 JSON envelopes
+  signal                Deliver a 3-step pidfd-verified signal to (pid, start_ticks) target(s)
 
 OPTIONS:
   --sample-ms <MS>      CPU delta sample window in ms (default: 25 for --summary, 100 for --json; 0 disables wait)
@@ -84,9 +102,47 @@ fn parse_u64_arg(args: &[String], idx: &mut usize, flag: &str) -> Result<u64, St
         .map_err(|_| format!("invalid integer '{raw}' for {flag}"))
 }
 
+fn parse_signal_subcommand(args: &[String]) -> Result<CliConfig, String> {
+    let mut cfg = SignalCliArgs {
+        pid: None,
+        start_ticks: None,
+        signal: SignalKind::Term,
+        stdin_jsonl: false,
+        json: false,
+    };
+    let mut idx: usize = 0;
+    while let Some(arg) = args.get(idx).map(String::as_str) {
+        match arg {
+            "-h" | "--help" => return Ok(quick_mode(RunMode::Help)),
+            "--stdin-jsonl" => cfg.stdin_jsonl = true,
+            "--json" => cfg.json = true,
+            "--pid" => {
+                let v = parse_u64_arg(args, &mut idx, arg)?;
+                cfg.pid = Some(u32::try_from(v).map_err(|_| format!("invalid --pid '{v}'"))?);
+            }
+            "--start-ticks" => cfg.start_ticks = Some(parse_u64_arg(args, &mut idx, arg)?),
+            "--sig" | "-s" => {
+                let name = next_val(args, &mut idx, arg)?;
+                cfg.signal = SignalKind::from_name(&name)
+                    .ok_or_else(|| format!("unknown signal '{name}'"))?;
+            }
+            other => return Err(format!("unknown signal argument '{other}'")),
+        }
+        idx += 1;
+    }
+    if !cfg.stdin_jsonl && (cfg.pid.is_none() || cfg.start_ticks.is_none()) {
+        return Err("gauge signal requires --pid <P> --start-ticks <T> or --stdin-jsonl".into());
+    }
+    if cfg.stdin_jsonl && (cfg.pid.is_some() || cfg.start_ticks.is_some()) {
+        return Err("--stdin-jsonl cannot be combined with --pid / --start-ticks".into());
+    }
+    Ok(quick_mode(RunMode::Signal(cfg)))
+}
+
 #[derive(Default)]
 struct RawFlags {
     summary: bool,
+    ports: bool,
     json: bool,
     jsonl: bool,
     interval_ms: Option<u64>,
@@ -99,14 +155,23 @@ struct RawFlags {
 }
 
 fn resolve_mode(raw: &RawFlags, stdout_is_tty: bool) -> Result<RunMode, String> {
-    if raw.jsonl && (raw.summary || raw.json) {
-        return Err("--jsonl cannot be combined with --summary or --json".into());
+    if raw.jsonl && (raw.summary || raw.ports || raw.json) {
+        return Err("--jsonl cannot be combined with --summary, --ports, or --json".into());
+    }
+    if raw.summary && raw.ports {
+        return Err("--summary and --ports cannot be combined".into());
     }
     if raw.jsonl {
         return Ok(RunMode::Jsonl {
             interval_ms: raw.interval_ms.unwrap_or(1000).max(10),
             count: raw.count,
         });
+    }
+    if raw.ports && raw.json {
+        return Ok(RunMode::PortsJson);
+    }
+    if raw.ports {
+        return Ok(RunMode::Ports);
     }
     if raw.summary && raw.json {
         return Ok(RunMode::SummaryJson);
@@ -122,6 +187,10 @@ fn resolve_mode(raw: &RawFlags, stdout_is_tty: bool) -> Result<RunMode, String> 
 
 /// Parse CLI arguments (excluding `argv[0]`) into a validated [`CliConfig`].
 pub fn parse_args(args: &[String], stdout_is_tty: bool) -> Result<CliConfig, String> {
+    if args.first().map(String::as_str) == Some("signal") {
+        return parse_signal_subcommand(args.get(1..).unwrap_or(&[]));
+    }
+
     let mut raw = RawFlags::default();
     let mut view = ViewConfig::default();
     let mut idx: usize = 0;
@@ -131,12 +200,13 @@ pub fn parse_args(args: &[String], stdout_is_tty: bool) -> Result<CliConfig, Str
             "-h" | "--help" => return Ok(quick_mode(RunMode::Help)),
             "-V" | "--version" => return Ok(quick_mode(RunMode::Version)),
             "--summary" => raw.summary = true,
+            "--ports" => raw.ports = true,
             "--json" => raw.json = true,
             "--jsonl" => raw.jsonl = true,
             "--verbose" => raw.verbose = true,
             "--no-color" => raw.no_color = true,
-            "--tree" => view.tree_mode = true,
-            "--group-by-grove" => view.group_mode = true,
+            "--tree" => view.tab = GaugeTab::Tree,
+            "--group-by-grove" => view.tab = GaugeTab::Groups,
             "--threads" => view.show_threads = true,
             "--sample-ms" => raw.sample_ms = Some(parse_u64_arg(args, &mut idx, arg)?),
             "-i" | "--interval-ms" => {
@@ -197,26 +267,40 @@ mod tests {
         let tty = parse_args(&[], true).expect("tty default");
         assert_eq!(tty.mode, RunMode::Interactive);
 
-        let jsonl = parse_args(
+        let ports = parse_args(&["--ports".into(), "--json".into()], true).expect("ports json");
+        assert_eq!(ports.mode, RunMode::PortsJson);
+
+        let sig = parse_args(
             &[
-                "--jsonl".into(),
-                "-i".into(),
-                "250".into(),
-                "-n".into(),
-                "3".into(),
+                "signal".into(),
+                "--pid".into(),
+                "1234".into(),
+                "--start-ticks".into(),
+                "99999".into(),
+                "--sig".into(),
+                "KILL".into(),
             ],
-            true,
+            false,
         )
-        .expect("jsonl");
+        .expect("signal cli");
         assert_eq!(
-            jsonl.mode,
-            RunMode::Jsonl {
-                interval_ms: 250,
-                count: Some(3)
-            }
+            sig.mode,
+            RunMode::Signal(SignalCliArgs {
+                pid: Some(1234),
+                start_ticks: Some(99999),
+                signal: SignalKind::Kill,
+                stdin_jsonl: false,
+                json: false,
+            })
         );
 
-        let sum = parse_args(&["--summary".into(), "--json".into()], true).expect("sum json");
-        assert_eq!(sum.mode, RunMode::SummaryJson);
+        let batch = parse_args(&["signal".into(), "--stdin-jsonl".into()], false).expect("batch");
+        assert!(matches!(
+            batch.mode,
+            RunMode::Signal(SignalCliArgs {
+                stdin_jsonl: true,
+                ..
+            })
+        ));
     }
 }

@@ -12,8 +12,18 @@ use crate::rates::{byte_rate_per_sec, cpu_unit_bps, group_rates, process_rates, 
 use crate::schema::{ComputedFrame, InspectorDetail, SystemSnapshot};
 use crate::signal::{SignalBarState, SignalKind, SignalOutcome, SignalScope};
 use crate::state_keys::handle_key_event;
-use crate::state_project::{project_group_rows, project_process_rows};
+use crate::state_project::{project_group_rows, project_port_rows, project_process_rows};
 use crate::types::{CoreCount, PositiveMicros, ProcessRecord, ProcessRef};
+
+/// Active top-level table projection tab (`Flat`, `F5` Tree, `G` Groups, `F6` Ports).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GaugeTab {
+    #[default]
+    Flat,
+    Tree,
+    Groups,
+    Ports,
+}
 
 /// Supported process table sort columns.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -27,13 +37,12 @@ pub enum SortColumn {
     Grove,
 }
 
-/// Interactive display and sampling configuration (`12` fields, within budget).
+/// Interactive display and sampling configuration (`11` fields, within budget).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ViewConfig {
     pub sort_col: SortColumn,
     pub sort_desc: bool,
-    pub tree_mode: bool,
-    pub group_mode: bool,
+    pub tab: GaugeTab,
     pub grove_filter: Option<GroupKey>,
     pub show_threads: bool,
     pub show_kernel_threads: bool,
@@ -49,8 +58,7 @@ impl Default for ViewConfig {
         Self {
             sort_col: SortColumn::Cpu,
             sort_desc: true,
-            tree_mode: false,
-            group_mode: false,
+            tab: GaugeTab::Flat,
             grove_filter: None,
             show_threads: false,
             show_kernel_threads: false,
@@ -124,6 +132,11 @@ pub enum VisibleRow {
     GroupHeader {
         key: GroupKey,
         expanded: bool,
+    },
+    Port {
+        port_idx: usize,
+        owner: Option<ProcessRef>,
+        group: Option<GroupKey>,
     },
 }
 
@@ -210,16 +223,16 @@ impl GaugeState {
         }
     }
 
-    /// Compute the currently visible rows (flat, tree, or group rollup).
+    /// Compute the currently visible rows (flat, `F5` tree, `G` group rollup, or `F6` ports).
     #[must_use]
     pub fn visible_rows(&self) -> Vec<VisibleRow> {
         let Some(ref curr) = self.curr else {
             return Vec::new();
         };
-        if self.view.group_mode {
-            project_group_rows(self, curr)
-        } else {
-            project_process_rows(self, curr)
+        match self.view.tab {
+            GaugeTab::Groups => project_group_rows(self, curr),
+            GaugeTab::Ports => project_port_rows(self, curr),
+            GaugeTab::Flat | GaugeTab::Tree => project_process_rows(self, curr),
         }
     }
 
@@ -238,18 +251,20 @@ impl GaugeState {
     pub fn sync_selection(&mut self) {
         let rows = self.visible_rows();
         let h = ViewportHeight::clamped(self.viewport_rows.saturating_sub(8).max(1));
-        if let Some(target) = self.ui.pinned_process
-            && let Some(idx) = rows
-                .iter()
-                .position(|r| matches!(r, VisibleRow::Process { id, .. } if *id == target))
-        {
-            self.ui.scroll.cursor = idx;
-        } else if let Some(ref gkey) = self.ui.pinned_group
-            && let Some(idx) = rows
-                .iter()
-                .position(|r| matches!(r, VisibleRow::GroupHeader { key, .. } if key == gkey))
-        {
-            self.ui.scroll.cursor = idx;
+        if self.view.tab != GaugeTab::Ports {
+            if let Some(target) = self.ui.pinned_process
+                && let Some(idx) = rows
+                    .iter()
+                    .position(|r| matches!(r, VisibleRow::Process { id, .. } if *id == target))
+            {
+                self.ui.scroll.cursor = idx;
+            } else if let Some(ref gkey) = self.ui.pinned_group
+                && let Some(idx) = rows
+                    .iter()
+                    .position(|r| matches!(r, VisibleRow::GroupHeader { key, .. } if key == gkey))
+            {
+                self.ui.scroll.cursor = idx;
+            }
         }
         self.ui.scroll = clamp_scroll(self.ui.scroll, rows.len(), h);
         self.pin_cursor_row(&rows);
@@ -264,6 +279,10 @@ impl GaugeState {
             Some(VisibleRow::GroupHeader { key, .. }) => {
                 self.ui.pinned_group = Some(key.clone());
                 self.ui.pinned_process = None;
+            }
+            Some(VisibleRow::Port { owner, .. }) => {
+                self.ui.pinned_process = *owner;
+                self.ui.pinned_group = None;
             }
             None => {
                 self.ui.pinned_process = None;

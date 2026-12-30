@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod cli;
+mod cmd_signal;
 mod event_loop;
 mod pidfd;
 mod procfs;
@@ -14,13 +15,15 @@ use std::os::fd::OwnedFd;
 use std::process::ExitCode;
 
 use collet_proc::{
-    GaugeState, build_snapshot_envelope, build_summary_envelope, compute_frame, format_summary,
+    GaugeState, build_ports_envelope, build_snapshot_envelope, build_summary_envelope,
+    compute_frame, format_ports_plain, format_summary,
 };
 use collet_schema::{EXIT_ERROR, EXIT_OK, EXIT_USAGE, to_canonical_json};
 use collet_term::{ColorTier, SemanticTokens, TermCaps, TermEnv};
 use rustix::fs::{Mode, OFlags, open};
 
 use crate::cli::{CliConfig, HELP_TEXT, RunMode, parse_args};
+use crate::cmd_signal::run_signal_cmd;
 use crate::event_loop::{
     GaugeClock, run_interactive, run_jsonl, sleep_ms, timed_scan, write_stdout_epipe_safe,
 };
@@ -52,14 +55,22 @@ fn run_one_shot(
     color_tier: ColorTier,
     tokens: &SemanticTokens,
 ) -> io::Result<()> {
+    let is_ports = matches!(cfg.mode, RunMode::Ports | RunMode::PortsJson);
     let is_summary = matches!(cfg.mode, RunMode::Summary | RunMode::SummaryJson);
-    let default_ms = if is_summary { 25 } else { 100 };
+    let default_ms = if is_ports {
+        0
+    } else if is_summary {
+        25
+    } else {
+        100
+    };
     let sample_ms = cfg.sample_ms.unwrap_or(default_ms);
 
     let opts = ScanOptions {
-        include_io: !is_summary,
+        include_io: !is_summary && !is_ports,
         include_threads: cfg.view.show_threads,
         include_mounts: is_summary,
+        include_ports: is_ports,
     };
 
     let (prev, curr) = if sample_ms > 0 {
@@ -75,6 +86,7 @@ fn run_one_shot(
                     include_io: opts.include_io,
                     include_threads: false,
                     include_mounts: false,
+                    include_ports: false,
                 },
             )?
         };
@@ -93,6 +105,14 @@ fn run_one_shot(
     let computed = compute_frame(prev.as_ref(), &curr, scanner.user_hz());
     let output = match cfg.mode {
         RunMode::Summary => format_summary(&curr, &computed, color_tier, tokens, cfg.verbose),
+        RunMode::Ports => format_ports_plain(&curr, color_tier, tokens),
+        RunMode::PortsJson => {
+            let env = build_ports_envelope(&curr);
+            let mut j = to_canonical_json(&env)
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
+            j.push('\n');
+            j
+        }
         RunMode::SummaryJson => {
             let env = build_summary_envelope(&curr, &computed);
             let mut j = to_canonical_json(&env)
@@ -186,10 +206,30 @@ fn main() -> ExitCode {
         startup_env.active_grove.clone(),
     );
 
+    if let RunMode::Signal(sig_cfg) = cfg.mode {
+        let sig_proc = match open_dir_cap("/proc") {
+            Ok(fd) => fd,
+            Err(e) => {
+                let _ = writeln!(io::stderr().lock(), "gauge: failed to open /proc: {e}");
+                return exit_from_code(EXIT_ERROR);
+            }
+        };
+        let pidfds = RustixPidfds::from_caps(sig_proc, open_dir_cap("/sys/fs/cgroup").ok());
+        return match run_signal_cmd(sig_cfg, &pidfds, clock) {
+            Ok(code) => exit_from_code(code),
+            Err(e) => {
+                let _ = writeln!(io::stderr().lock(), "gauge: {e}");
+                exit_from_code(EXIT_ERROR)
+            }
+        };
+    }
+
     let result = match cfg.mode {
-        RunMode::Summary | RunMode::SummaryJson | RunMode::Json => {
-            run_one_shot(&cfg, &mut scanner, clock, caps.color_tier, &tokens)
-        }
+        RunMode::Summary
+        | RunMode::SummaryJson
+        | RunMode::Ports
+        | RunMode::PortsJson
+        | RunMode::Json => run_one_shot(&cfg, &mut scanner, clock, caps.color_tier, &tokens),
         RunMode::Jsonl { interval_ms, count } => run_jsonl(
             &mut scanner,
             clock,
@@ -212,7 +252,7 @@ fn main() -> ExitCode {
             }
             run_interactive(state, &mut scanner, clock, &pidfds, tokens, caps.color_tier)
         }
-        RunMode::Help | RunMode::Version => Ok(()),
+        RunMode::Help | RunMode::Version | RunMode::Signal(_) => Ok(()),
     };
 
     match result {

@@ -413,6 +413,7 @@ dependencies = [
  "collet-tty",
  "collet-tui",
  "rustix",
+ "serde_json",
  "tauten",
  "tempfile",
 ]

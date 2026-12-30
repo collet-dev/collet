@@ -10,14 +10,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd};
 
+use collet_proc::net::parse_proc_net_sockets;
 use collet_proc::parse::{
     parse_diskstats, parse_environ_var, parse_loadavg, parse_meminfo, parse_passwd_map,
     parse_proc_stat, parse_smaps_rollup, parse_task_cgroup, parse_task_cmdline, parse_task_io,
     parse_task_stat, parse_task_statm, parse_task_status, parse_uptime_ms,
 };
 use collet_proc::{
-    CgroupPath, GroupKey, GroveHint, HostInfo, InspectorDetail, ProcessRecord, ProcessRef,
-    SnapshotTasks, SystemSnapshot, TaskMemory, TaskTiming, ValidPid, container_scope_prefix,
+    BoundPortRow, CgroupPath, GroupKey, GroveHint, HostInfo, InspectorDetail, ProcessRecord,
+    ProcessRef, SnapshotTasks, SocketProto, SystemSnapshot, TaskMemory, TaskTiming, ValidPid,
+    container_scope_prefix, join_listening_sockets, parse_socket_inode_link,
 };
 use rustix::fs::{AtFlags, readlinkat, statat};
 
@@ -29,12 +31,13 @@ use crate::procfs_sys::{
 
 const SCRATCH_CAP: usize = 16 * 1024;
 
-/// Controls optional scan work (e.g. `--summary` skips `/proc/<pid>/io`).
+/// Controls optional scan work (e.g. `--summary` skips `/proc/<pid>/io`; ports only scanned for `--ports` or `F6`).
 #[derive(Clone, Copy, Debug)]
 pub struct ScanOptions {
     pub include_io: bool,
     pub include_threads: bool,
     pub include_mounts: bool,
+    pub include_ports: bool,
 }
 
 impl Default for ScanOptions {
@@ -43,6 +46,7 @@ impl Default for ScanOptions {
             include_io: true,
             include_threads: false,
             include_mounts: false,
+            include_ports: false,
         }
     }
 }
@@ -354,6 +358,43 @@ impl ProcScanner {
         active_scopes
     }
 
+    fn scan_ports(&mut self, procs: &[ProcessRecord]) -> Vec<BoundPortRow> {
+        let pfd = self.caps.proc_dir.as_fd();
+        let tables: [(&str, SocketProto); 4] = [
+            ("net/tcp", SocketProto::Tcp),
+            ("net/tcp6", SocketProto::Tcp6),
+            ("net/udp", SocketProto::Udp),
+            ("net/udp6", SocketProto::Udp6),
+        ];
+        let mut raw = Vec::new();
+        for (rel, proto) in tables {
+            if let Ok(text) = read_text_at(pfd, rel, &mut self.scratch, 256 * 1024) {
+                raw.extend(parse_proc_net_sockets(proto, text));
+            }
+        }
+        if raw.is_empty() {
+            return Vec::new();
+        }
+        let mut inode_owners: BTreeMap<u64, ProcessRef> = BTreeMap::new();
+        for rec in procs {
+            let rel_fd = format!("{}/fd", rec.id.pid.as_u32());
+            let Ok(fd_dir) = open_subdir(pfd, &rel_fd) else {
+                continue;
+            };
+            let Ok(list_fd) = open_subdir(fd_dir.as_fd(), ".") else {
+                continue;
+            };
+            for fd_name in list_dir_names(list_fd) {
+                if let Ok(link) = readlinkat(fd_dir.as_fd(), &fd_name, Vec::new())
+                    && let Some(inode) = parse_socket_inode_link(&link.to_string_lossy())
+                {
+                    inode_owners.entry(inode).or_insert(rec.id);
+                }
+            }
+        }
+        join_listening_sockets(&raw, &inode_owners)
+    }
+
     /// Perform a full synchronous machine + process snapshot.
     pub fn scan(
         &mut self,
@@ -399,6 +440,11 @@ impl ProcScanner {
         };
 
         let processes = self.scan_processes(opts);
+        let ports = if opts.include_ports {
+            self.scan_ports(&processes)
+        } else {
+            Vec::new()
+        };
         let active_scopes = self.update_grove_hints(&processes);
         let mut cgroup_stats = BTreeMap::new();
         if let Some(ref sfd) = self.caps.sys_dir {
@@ -435,6 +481,7 @@ impl ProcScanner {
                 cgroup_stats,
                 freq_mhz,
                 temp_mdeg_c,
+                ports,
             },
         })
     }
@@ -560,6 +607,12 @@ mod tests {
         fs::create_dir_all(p1842.join("fd")).expect("fd dir");
         write_file(&p1842.join("fd/0"), b"");
         write_file(&p1842.join("fd/1"), b"");
+        std::os::unix::fs::symlink("socket:[55123]", p1842.join("fd/3")).expect("socket symlink");
+        write_file(
+            &proc_root.join("net/tcp"),
+            b"  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n\
+               0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 55123 1 0\n",
+        );
 
         // Vanishing/malformed PID directory 9999 (missing stat)
         fs::create_dir_all(proc_root.join("9999")).expect("vanished pid dir");
@@ -570,9 +623,22 @@ mod tests {
             etc_dir: Some(open_dir(&etc_root)),
         };
         let mut scanner = ProcScanner::from_caps(caps, 4096, 100, Some("alder-dev".into()));
+        let opts = ScanOptions {
+            include_ports: true,
+            ..ScanOptions::default()
+        };
         let snap = scanner
-            .scan(1_700_000_000_000, 1_000_000, 250, ScanOptions::default())
+            .scan(1_700_000_000_000, 1_000_000, 250, opts)
             .expect("scan synthetic proc");
+        assert_eq!(snap.tasks.ports.len(), 1);
+        assert_eq!(snap.tasks.ports[0].local_port, 8080);
+        assert_eq!(
+            snap.tasks.ports[0].owner,
+            Some(ProcessRef::new(
+                ValidPid::clamped(1842),
+                StartTicks(948_120)
+            ))
+        );
         assert!(
             snap.psi.is_unsupported(),
             "missing /proc/pressure must be unsupported"
@@ -595,7 +661,7 @@ mod tests {
         let detail = scanner
             .read_inspector_detail(target)
             .expect("inspector detail");
-        assert_eq!(detail.open_fds, Some(2));
+        assert_eq!(detail.open_fds, Some(3));
         assert_eq!(detail.smaps.expect("smaps").pss_bytes, 3000 * 1024);
 
         let wrong_ticks = ProcessRef::new(ValidPid::clamped(1842), StartTicks(999_999));

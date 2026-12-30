@@ -4334,6 +4334,551 @@
         }
       }
     },
+    "collet_proc::schema_ports::BoundPortWireV1": {
+      "sha256": "ecaab53ee3daabcecf3e506b00d0a68a5ea68614a0b1803b23745996ac584929",
+      "covered_adts": {
+        "collet_proc::schema::GroupKindWireV1": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Grove",
+              "fields": []
+            },
+            {
+              "name": "Container",
+              "fields": []
+            },
+            {
+              "name": "App",
+              "fields": []
+            },
+            {
+              "name": "Unit",
+              "fields": []
+            },
+            {
+              "name": "Host",
+              "fields": []
+            }
+          ]
+        },
+        "collet_proc::schema_ports::BoundPortWireV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "BoundPortWireV1",
+              "fields": [
+                {
+                  "name": "proto",
+                  "ty": "schema_ports::SocketProtoWireV1",
+                  "adt_paths": [
+                    "collet_proc::schema_ports::SocketProtoWireV1"
+                  ]
+                },
+                {
+                  "name": "local_addr",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "local_port",
+                  "ty": "u16"
+                },
+                {
+                  "name": "uid",
+                  "ty": "u32"
+                },
+                {
+                  "name": "inode",
+                  "ty": "u64"
+                },
+                {
+                  "name": "pid",
+                  "ty": "std::option::Option<u32>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "start_ticks",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "user",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "group_kind",
+                  "ty": "std::option::Option<schema::GroupKindWireV1>",
+                  "adt_paths": [
+                    "collet_proc::schema::GroupKindWireV1",
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "group_name",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "command",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_proc::schema_ports::SocketProtoWireV1": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Tcp",
+              "fields": []
+            },
+            {
+              "name": "Tcp6",
+              "fields": []
+            },
+            {
+              "name": "Udp",
+              "fields": []
+            },
+            {
+              "name": "Udp6",
+              "fields": []
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::option::Option",
+        "std::string::String"
+      ]
+    },
+    "collet_proc::schema_ports::GaugePortsV1": {
+      "sha256": "58204640fb181744458a80a1d30c4713c7a5939009b674f66a700df1bd43ad44",
+      "covered_adts": {
+        "collet_proc::schema::GroupKindWireV1": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Grove",
+              "fields": []
+            },
+            {
+              "name": "Container",
+              "fields": []
+            },
+            {
+              "name": "App",
+              "fields": []
+            },
+            {
+              "name": "Unit",
+              "fields": []
+            },
+            {
+              "name": "Host",
+              "fields": []
+            }
+          ]
+        },
+        "collet_proc::schema::HostWireV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "HostWireV1",
+              "fields": [
+                {
+                  "name": "hostname",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "kernel_release",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "arch",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "uptime_ms",
+                  "ty": "u64"
+                },
+                {
+                  "name": "logical_cpus",
+                  "ty": "u32"
+                },
+                {
+                  "name": "active_grove",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_proc::schema_ports::BoundPortWireV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "BoundPortWireV1",
+              "fields": [
+                {
+                  "name": "proto",
+                  "ty": "schema_ports::SocketProtoWireV1",
+                  "adt_paths": [
+                    "collet_proc::schema_ports::SocketProtoWireV1"
+                  ]
+                },
+                {
+                  "name": "local_addr",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "local_port",
+                  "ty": "u16"
+                },
+                {
+                  "name": "uid",
+                  "ty": "u32"
+                },
+                {
+                  "name": "inode",
+                  "ty": "u64"
+                },
+                {
+                  "name": "pid",
+                  "ty": "std::option::Option<u32>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "start_ticks",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "user",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "group_kind",
+                  "ty": "std::option::Option<schema::GroupKindWireV1>",
+                  "adt_paths": [
+                    "collet_proc::schema::GroupKindWireV1",
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "group_name",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "command",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_proc::schema_ports::GaugePortsV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "GaugePortsV1",
+              "fields": [
+                {
+                  "name": "host",
+                  "ty": "schema::HostWireV1",
+                  "adt_paths": [
+                    "collet_proc::schema::HostWireV1"
+                  ]
+                },
+                {
+                  "name": "ports",
+                  "ty": "std::vec::Vec<schema_ports::BoundPortWireV1>",
+                  "adt_paths": [
+                    "collet_proc::schema_ports::BoundPortWireV1",
+                    "std::alloc::Global",
+                    "std::vec::Vec"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_proc::schema_ports::SocketProtoWireV1": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Tcp",
+              "fields": []
+            },
+            {
+              "name": "Tcp6",
+              "fields": []
+            },
+            {
+              "name": "Udp",
+              "fields": []
+            },
+            {
+              "name": "Udp6",
+              "fields": []
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::alloc::Global",
+        "std::option::Option",
+        "std::string::String",
+        "std::vec::Vec"
+      ]
+    },
+    "collet_proc::schema_ports::GaugeSignalV1": {
+      "sha256": "59c95343391096d459fcd0aec6605c2287ec8bdb72043d5db7194f09973f2abf",
+      "covered_adts": {
+        "collet_proc::schema_ports::GaugeSignalV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "GaugeSignalV1",
+              "fields": [
+                {
+                  "name": "sent_count",
+                  "ty": "u32"
+                },
+                {
+                  "name": "failed_count",
+                  "ty": "u32"
+                },
+                {
+                  "name": "results",
+                  "ty": "std::vec::Vec<schema_ports::SignalResultItemV1>",
+                  "adt_paths": [
+                    "collet_proc::schema_ports::SignalResultItemV1",
+                    "std::alloc::Global",
+                    "std::vec::Vec"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_proc::schema_ports::SignalResultItemV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "SignalResultItemV1",
+              "fields": [
+                {
+                  "name": "pid",
+                  "ty": "u32"
+                },
+                {
+                  "name": "start_ticks",
+                  "ty": "u64"
+                },
+                {
+                  "name": "signal",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "status",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "delivered",
+                  "ty": "bool"
+                },
+                {
+                  "name": "detail",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::alloc::Global",
+        "std::option::Option",
+        "std::string::String",
+        "std::vec::Vec"
+      ]
+    },
+    "collet_proc::schema_ports::SignalResultItemV1": {
+      "sha256": "e95a071ac0c86239d9e4c4c07e19ec4f3f55ec221ea3efc44e0858827966b79f",
+      "covered_adts": {
+        "collet_proc::schema_ports::SignalResultItemV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "SignalResultItemV1",
+              "fields": [
+                {
+                  "name": "pid",
+                  "ty": "u32"
+                },
+                {
+                  "name": "start_ticks",
+                  "ty": "u64"
+                },
+                {
+                  "name": "signal",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "status",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "delivered",
+                  "ty": "bool"
+                },
+                {
+                  "name": "detail",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::option::Option",
+        "std::string::String"
+      ]
+    },
+    "collet_proc::schema_ports::SignalTargetWireV1": {
+      "sha256": "6e53ef251c1fa089935109bbde0377c41ca0e11c0b534297b41853fa46c423a7",
+      "covered_adts": {
+        "collet_proc::schema_ports::SignalTargetWireV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "SignalTargetWireV1",
+              "fields": [
+                {
+                  "name": "pid",
+                  "ty": "u32"
+                },
+                {
+                  "name": "start_ticks",
+                  "ty": "u64"
+                },
+                {
+                  "name": "sig",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::option::Option",
+        "std::string::String"
+      ]
+    },
+    "collet_proc::schema_ports::SocketProtoWireV1": {
+      "sha256": "79c9df03ee327c04c5369852eb27bbd49a689de5e8c82794bdd9860263162131",
+      "covered_adts": {
+        "collet_proc::schema_ports::SocketProtoWireV1": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Tcp",
+              "fields": []
+            },
+            {
+              "name": "Tcp6",
+              "fields": []
+            },
+            {
+              "name": "Udp",
+              "fields": []
+            },
+            {
+              "name": "Udp6",
+              "fields": []
+            }
+          ]
+        }
+      }
+    },
     "collet_proc::types::CoreCount": {
       "sha256": "f4d2b3047749c1451cf12f01da4a0fb5d6a8bcdc608b14c8b01a08bac1005a52",
       "covered_adts": {

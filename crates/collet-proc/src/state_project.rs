@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use crate::attribute::{GroupKey, GroupRollup, assign_group};
 use crate::schema::SystemSnapshot;
-use crate::state::{GaugeState, SortColumn, VisibleRow};
+use crate::state::{GaugeState, GaugeTab, SortColumn, VisibleRow};
 use crate::tree::{TreeNode, build_forest, flatten_forest};
 use crate::types::{ProcessRecord, ProcessRef};
 
@@ -196,7 +196,7 @@ pub(crate) fn project_process_rows(state: &GaugeState, curr: &SystemSnapshot) ->
         .collect();
     pairs.sort_by(|(a, ga), (b, gb)| compare_processes(a, b, ga, gb, state));
 
-    if !state.view.tree_mode {
+    if state.view.tab != GaugeTab::Tree {
         return pairs
             .into_iter()
             .map(|(r, g)| VisibleRow::Process {
@@ -224,4 +224,49 @@ pub(crate) fn project_process_rows(state: &GaugeState, curr: &SystemSnapshot) ->
             group: group_map.get(&row.id).cloned().unwrap_or(GroupKey::Host),
         })
         .collect()
+}
+
+/// Project visible rows in `F6` listening/bound Ports mode.
+#[must_use]
+pub(crate) fn project_port_rows(state: &GaugeState, curr: &SystemSnapshot) -> Vec<VisibleRow> {
+    let query = state.ui.filter_text.trim();
+    let by_ref: BTreeMap<ProcessRef, &ProcessRecord> =
+        curr.tasks.processes.iter().map(|r| (r.id, r)).collect();
+    let mut rows = Vec::new();
+    for (idx, p) in curr.tasks.ports.iter().enumerate() {
+        let owner_rec = p.owner.and_then(|id| by_ref.get(&id).copied());
+        let group = owner_rec.map(|rec| assign_group(&rec.cgroup, &curr.tasks.grove_hints));
+        if let Some(ref gf) = state.view.grove_filter
+            && group.as_ref() != Some(gf)
+        {
+            continue;
+        }
+        if !query.is_empty() {
+            let port_s = p.local_port.to_string();
+            let pid_s = p
+                .owner
+                .map_or_else(String::new, |o| o.pid.as_u32().to_string());
+            let matches = port_s.contains(query)
+                || contains_ci(p.proto.as_str(), query)
+                || contains_ci(&p.local_addr, query)
+                || pid_s.contains(query)
+                || owner_rec.is_some_and(|r| {
+                    contains_ci(&r.command, query)
+                        || contains_ci(&r.comm, query)
+                        || contains_ci(&r.user, query)
+                })
+                || group
+                    .as_ref()
+                    .is_some_and(|g| contains_ci(&g.display_name(), query));
+            if !matches {
+                continue;
+            }
+        }
+        rows.push(VisibleRow::Port {
+            port_idx: idx,
+            owner: p.owner,
+            group,
+        });
+    }
+    rows
 }

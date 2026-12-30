@@ -10,6 +10,7 @@ use collet_schema::{JsonEnvelope, Millis, ToolName};
 use serde::{Deserialize, Serialize};
 
 use crate::attribute::{GroupKey, GroupRollup, GroveHint};
+use crate::net::BoundPortRow;
 use crate::rates::{ProcessRates, TriSegmentBps, group_rates};
 use crate::types::{
     CgroupPath, CgroupStats, CoreCount, DiskIoTotals, LoadAvg, MemInfo, ProcStatSample,
@@ -70,7 +71,7 @@ pub struct SystemSnapshot {
     pub tasks: SnapshotTasks,
 }
 
-/// Process list, grove hints, and cgroup controller stats bundled inside [`SystemSnapshot`].
+/// Process list, grove hints, cgroup stats, and optional listening ports bundled inside [`SystemSnapshot`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SnapshotTasks {
     pub processes: Vec<ProcessRecord>,
@@ -78,6 +79,7 @@ pub struct SnapshotTasks {
     pub cgroup_stats: BTreeMap<CgroupPath, CgroupStats>,
     pub freq_mhz: Option<u32>,
     pub temp_mdeg_c: Option<i32>,
+    pub ports: Vec<BoundPortRow>,
 }
 
 /// Derived differential rates and attributions computed purely from `(prev, curr)` snapshots.
@@ -266,7 +268,7 @@ pub struct ProcessWireV1 {
     pub command: String,
 }
 
-fn project_host(h: &HostInfo) -> HostWireV1 {
+pub(crate) fn project_host(h: &HostInfo) -> HostWireV1 {
     HostWireV1 {
         hostname: h.hostname.clone(),
         kernel_release: h.kernel_release.clone(),
@@ -334,7 +336,7 @@ fn project_psi(psi: PsiReading) -> Option<PsiWireV1> {
     })
 }
 
-fn project_group_kind(key: &GroupKey) -> GroupKindWireV1 {
+pub(crate) fn project_group_kind(key: &GroupKey) -> GroupKindWireV1 {
     match key {
         GroupKey::Grove(_) => GroupKindWireV1::Grove,
         GroupKey::Container { .. } => GroupKindWireV1::Container,

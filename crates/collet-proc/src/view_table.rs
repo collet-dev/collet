@@ -6,7 +6,7 @@ use collet_tui::{CellGrid, ColumnSpec, ViewportGeom, cut};
 use crate::attribute::GroupKey;
 use crate::rates::irix_to_solaris_bps;
 use crate::schema::SystemSnapshot;
-use crate::state::{GaugeState, SortColumn, VisibleRow};
+use crate::state::{GaugeState, GaugeTab, SortColumn, VisibleRow};
 use crate::types::CoreCount;
 use crate::view_summary::{format_bps_1dp, format_bytes_compact, format_bytes_iec};
 
@@ -18,16 +18,27 @@ pub(crate) struct RowPaintCtx<'a> {
     pub tokens: &'a SemanticTokens,
 }
 
-pub(crate) fn process_table_specs() -> [ColumnSpec; 7] {
-    [
-        ColumnSpec::fixed(7),
-        ColumnSpec::flex(6, 10, 1),
-        ColumnSpec::flex(10, 18, 2),
-        ColumnSpec::fixed(7),
-        ColumnSpec::fixed(7),
-        ColumnSpec::fixed(7),
-        ColumnSpec::flex(12, 0, 5),
-    ]
+pub(crate) fn table_specs_for(tab: GaugeTab) -> [ColumnSpec; 7] {
+    match tab {
+        GaugeTab::Ports => [
+            ColumnSpec::fixed(7),
+            ColumnSpec::fixed(6),
+            ColumnSpec::flex(10, 16, 1),
+            ColumnSpec::fixed(7),
+            ColumnSpec::flex(6, 10, 1),
+            ColumnSpec::flex(12, 24, 2),
+            ColumnSpec::flex(12, 0, 4),
+        ],
+        GaugeTab::Flat | GaugeTab::Tree | GaugeTab::Groups => [
+            ColumnSpec::fixed(7),
+            ColumnSpec::flex(6, 10, 1),
+            ColumnSpec::flex(10, 18, 2),
+            ColumnSpec::fixed(7),
+            ColumnSpec::fixed(7),
+            ColumnSpec::fixed(7),
+            ColumnSpec::flex(12, 0, 5),
+        ],
+    }
 }
 
 pub(crate) fn paint_table_header(
@@ -43,8 +54,8 @@ pub(crate) fn paint_table_header(
         .with_bold();
     grid.fill_row(y, hdr_st);
     let arrow = if state.view.sort_desc { "▼" } else { "▲" };
-    let labels: [&str; 7] = if state.view.group_mode {
-        [
+    let labels: [&str; 7] = match state.view.tab {
+        GaugeTab::Groups => [
             "  TASKS",
             "KIND",
             "GROVE / CGROUP",
@@ -52,9 +63,17 @@ pub(crate) fn paint_table_header(
             "RSS SUM",
             "IO/s",
             "CGROUP / COMMAND",
-        ]
-    } else {
-        [
+        ],
+        GaugeTab::Ports => [
+            "  PROTO",
+            "PORT",
+            "GROVE / CGROUP",
+            "PID",
+            "USER",
+            "ADDR",
+            "COMMAND",
+        ],
+        GaugeTab::Flat | GaugeTab::Tree => [
             "    PID",
             "USER",
             "GROVE / CGROUP",
@@ -62,7 +81,7 @@ pub(crate) fn paint_table_header(
             "MEM",
             "IO/s",
             "COMMAND",
-        ]
+        ],
     };
     let mut x: u16 = 0;
     for (idx, (&w, &raw_lbl)) in widths.iter().zip(labels.iter()).enumerate() {
@@ -175,6 +194,32 @@ fn format_group_cells(
     Some((cells, hot_cpu, is_grove))
 }
 
+fn format_port_cells(
+    ctx: &RowPaintCtx<'_>,
+    port_idx: usize,
+    owner: Option<crate::types::ProcessRef>,
+    group: Option<&GroupKey>,
+    marker: &str,
+) -> Option<([String; 7], bool, bool)> {
+    let row = ctx.snap.tasks.ports.get(port_idx)?;
+    let rec = owner.and_then(|id| ctx.state.find_process(id));
+    let is_grove = matches!(group, Some(GroupKey::Grove(_)));
+    let pid_s = owner.map_or_else(|| "—".to_string(), |o| o.pid.as_u32().to_string());
+    let user_s = rec.map_or_else(|| row.uid.to_string(), |r| r.user.clone());
+    let grove_s = group.map_or_else(|| "—".to_string(), GroupKey::display_name);
+    let cmd_s = rec.map_or_else(|| "—".to_string(), |r| r.command.clone());
+    let cells = [
+        format!("{marker}{:>6}", row.proto.as_str()),
+        format!("{:>5}", row.local_port),
+        grove_s,
+        format!("{pid_s:>6}"),
+        user_s,
+        row.local_addr.clone(),
+        cmd_s,
+    ];
+    Some((cells, false, is_grove))
+}
+
 pub(crate) fn paint_process_row(
     ctx: &RowPaintCtx<'_>,
     row_item: &VisibleRow,
@@ -205,6 +250,11 @@ pub(crate) fn paint_process_row(
         VisibleRow::GroupHeader { key, expanded } => {
             format_group_cells(ctx, key, *expanded, marker)
         }
+        VisibleRow::Port {
+            port_idx,
+            owner,
+            group,
+        } => format_port_cells(ctx, *port_idx, *owner, group.as_ref(), marker),
     };
     let Some((cells, hot_cpu, is_grove)) = formatted else {
         return;

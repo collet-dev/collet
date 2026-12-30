@@ -14,7 +14,7 @@ use crate::signal::{SignalBarMode, SignalBarState, validate_cgroup_kill};
 use crate::state::GaugeState;
 use crate::view_summary::{format_bps_1dp, format_bytes_compact};
 use crate::view_table::{
-    RowPaintCtx, paint_inspector_drawer, paint_process_row, paint_table_header, process_table_specs,
+    RowPaintCtx, paint_inspector_drawer, paint_process_row, paint_table_header, table_specs_for,
 };
 
 /// Read-only `collet_tui::View` projector for [`GaugeState`].
@@ -328,7 +328,7 @@ fn paint_bottom_bars(
         return CursorPlacement::HIDDEN;
     }
     let text = if state.view.show_help {
-        " KEYS: ↑/↓ move · / filter · P/M/I/N/T sort · F5 tree · G groves · g my-grove · k/F9 signal · Enter inspect · Space freeze · q quit".to_string()
+        " KEYS: ↑/↓ move · / filter · P/M/I/N/T sort · F5 tree · F6 ports · G groves · g my-grove · k/F9 signal · Enter inspect · Space freeze · q quit".to_string()
     } else {
         let scan_tenths_ms = snap.scan_duration_us / 100;
         let groves_n = state
@@ -338,7 +338,7 @@ fn paint_bottom_bars(
             .filter(|g| matches!(g.key, GroupKey::Grove(_) | GroupKey::Container { .. }))
             .count();
         format!(
-            " / filter  F5 tree  G groves  g my-grove  H threads  P/M/I sort  k/F9 signal  Enter inspect  Space freeze │ {} tasks · {} groves · {}.{} ms",
+            " / filter  F5 tree  F6 ports  G groves  g my-grove  H threads  P/M/I sort  k/F9 signal  Enter inspect  Space freeze │ {} tasks · {} groves · {}.{} ms",
             snap.tasks.processes.len(),
             groves_n,
             scan_tenths_ms / 10,
@@ -389,7 +389,7 @@ pub fn render_alt_screen(
     let footer_y = geom.rows.saturating_sub(1);
     let table_end_y = footer_y.saturating_sub(inspector_rows);
 
-    let specs = process_table_specs();
+    let specs = table_specs_for(state.view.tab);
     let widths = apportion_table(&specs, geom.cols, 1);
 
     if table_hdr_y < table_end_y {
@@ -564,6 +564,17 @@ mod tests {
                 cgroup_stats: BTreeMap::new(),
                 freq_mhz: Some(4150),
                 temp_mdeg_c: Some(54_000),
+                ports: vec![crate::net::BoundPortRow {
+                    proto: crate::net::SocketProto::Tcp,
+                    local_addr: "127.0.0.1".into(),
+                    local_port: 8080,
+                    uid: 1000,
+                    inode: 55_123,
+                    owner: Some(ProcessRef::new(
+                        ValidPid::clamped(1842),
+                        StartTicks(948_120),
+                    )),
+                }],
             },
         }
     }
@@ -662,5 +673,50 @@ mod tests {
             effects.as_slice(),
             [crate::state::GaugeEffect::SendSignal { .. }]
         ));
+    }
+
+    #[test]
+    fn f6_ports_tab_renders_and_signals_owning_process_ref() {
+        let tokens = SemanticTokens::for_palette(PaletteId::ColletDark);
+        let state = GaugeState::new(100, Some("alder-dev".into()), ViewConfig::default());
+        let (state, _) = GaugeReducer::reduce(
+            state,
+            GaugeEvent::Snapshot(Box::new(sample_snapshot(4, true))),
+        );
+        let (state, effects) = GaugeReducer::reduce(
+            state,
+            GaugeEvent::Input(collet_tui::InputEvent::Key {
+                code: KeyCode::F(6),
+                mods: Modifiers::NONE,
+            }),
+        );
+        assert_eq!(state.view.tab, crate::state::GaugeTab::Ports);
+        assert!(matches!(
+            effects.as_slice(),
+            [crate::state::GaugeEffect::RequestRescan]
+        ));
+
+        let mut grid = CellGrid::new(100, 24);
+        let _ = GaugeView::paint(&state, ViewportGeom::new(100, 24), &tokens, &mut grid);
+        assert!(grid.is_well_formed());
+        let txt = grid_text(&grid);
+        assert!(txt.contains("PROTO"));
+        assert!(txt.contains("8080"));
+        assert!(txt.contains("127.0.0.1"));
+
+        let (state, _) = GaugeReducer::reduce(
+            state,
+            GaugeEvent::Input(collet_tui::InputEvent::Key {
+                code: KeyCode::Char('k'),
+                mods: Modifiers::NONE,
+            }),
+        );
+        let bar = state
+            .ui
+            .signal_bar
+            .as_ref()
+            .expect("signal bar opens for port owner");
+        assert_eq!(bar.target.pid.as_u32(), 1842);
+        assert_eq!(bar.target.start_ticks.as_u64(), 948_120);
     }
 }

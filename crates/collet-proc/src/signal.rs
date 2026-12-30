@@ -62,6 +62,25 @@ impl SignalKind {
         }
     }
 
+    /// Parse a signal name or number (e.g., `"TERM"`, `"SIGTERM"`, `"15"`, `"KILL"`, `"9"`).
+    #[must_use]
+    pub fn from_name(raw: &str) -> Option<Self> {
+        let trimmed = raw.trim();
+        let upper = trimmed.to_ascii_uppercase();
+        let stripped = upper.strip_prefix("SIG").unwrap_or(&upper);
+        match stripped {
+            "TERM" | "15" => Some(Self::Term),
+            "KILL" | "9" => Some(Self::Kill),
+            "INT" | "2" => Some(Self::Int),
+            "HUP" | "1" => Some(Self::Hup),
+            "STOP" | "19" => Some(Self::Stop),
+            "CONT" | "18" => Some(Self::Cont),
+            "USR1" | "10" => Some(Self::Usr1),
+            "USR2" | "12" => Some(Self::Usr2),
+            _ => None,
+        }
+    }
+
     /// Next signal in the confirmation bar cycle.
     #[must_use]
     pub const fn next(self) -> Self {

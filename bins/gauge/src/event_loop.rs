@@ -7,8 +7,8 @@
 use std::io::{self, Write};
 
 use collet_proc::{
-    GaugeEffect, GaugeEvent, GaugeReducer, GaugeState, GaugeView, SystemSnapshot, ViewConfig,
-    build_snapshot_envelope, compute_frame,
+    GaugeEffect, GaugeEvent, GaugeReducer, GaugeState, GaugeTab, GaugeView, SystemSnapshot,
+    ViewConfig, build_snapshot_envelope, compute_frame,
 };
 use collet_schema::to_jsonl_line;
 use collet_term::{ColorTier, SemanticTokens};
@@ -102,6 +102,7 @@ pub fn run_jsonl(
         include_io: true,
         include_threads,
         include_mounts: false,
+        include_ports: false,
     };
     let mut prev: Option<SystemSnapshot> = None;
     let mut last_mono = clock.monotonic_us();
@@ -238,6 +239,7 @@ fn do_scan_step<P: PidfdPort>(
         include_io: true,
         include_threads: state.view.show_threads,
         include_mounts: false,
+        include_ports: state.view.tab == GaugeTab::Ports,
     };
     let Ok(snap) = timed_scan(ctx.scanner, ctx.clock, dt_us, opts) else {
         return state;

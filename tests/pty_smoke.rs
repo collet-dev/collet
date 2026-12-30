@@ -427,6 +427,92 @@ fn gauge_cli_summary_json_jsonl_and_epipe() {
 }
 
 #[test]
+fn gauge_ports_and_signal_mismatch_rejection() {
+    let bin = gauge_bin_path();
+    // Bind a real ephemeral loopback TCP listener owned by this test process.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+    let local_port = listener.local_addr().expect("local_addr").port();
+    let my_pid = std::process::id();
+
+    // 1. gauge --ports --json finds our exact listening port + owning (pid, start_ticks)
+    let ports_json = std::process::Command::new(&bin)
+        .args(["--ports", "--json"])
+        .output()
+        .expect("run gauge --ports --json");
+    assert!(ports_json.status.success());
+    let val: serde_json::Value =
+        serde_json::from_slice(&ports_json.stdout).expect("valid gauge.ports.v1 json");
+    assert_eq!(val["schema_version"], 1);
+    assert_eq!(val["tool"], "gauge");
+    assert_eq!(val["kind"], "gauge.ports.v1");
+    assert_no_json_floats(&val);
+    let ports = val["data"]["ports"].as_array().expect("ports array");
+    let found = ports.iter().find(|p| {
+        p["local_port"] == u64::from(local_port)
+            && p["local_addr"] == "127.0.0.1"
+            && p["pid"] == u64::from(my_pid)
+    });
+    assert!(
+        found.is_some(),
+        "expected port {local_port} owned by pid {my_pid} in {ports:?}"
+    );
+
+    // 2. gauge --ports human output includes the bound port and PROTO header
+    let ports_txt = std::process::Command::new(&bin)
+        .args(["--ports", "--no-color"])
+        .output()
+        .expect("run gauge --ports");
+    assert!(ports_txt.status.success());
+    let txt = String::from_utf8(ports_txt.stdout).expect("utf8");
+    assert!(txt.contains("PROTO"));
+    assert!(txt.contains(&local_port.to_string()));
+    drop(listener);
+
+    // 3. gauge signal rejects mismatched start_ticks safely (zero signals sent to self!)
+    let sig_out = std::process::Command::new(&bin)
+        .args([
+            "signal",
+            "--pid",
+            &my_pid.to_string(),
+            "--start-ticks",
+            "999999999999",
+            "--sig",
+            "TERM",
+            "--json",
+        ])
+        .output()
+        .expect("run gauge signal mismatch");
+    assert!(
+        !sig_out.status.success(),
+        "mismatched start_ticks must exit non-zero"
+    );
+    let sig_val: serde_json::Value =
+        serde_json::from_slice(&sig_out.stdout).expect("valid gauge.signal.v1 json");
+    assert_eq!(sig_val["kind"], "gauge.signal.v1");
+    assert_eq!(sig_val["data"]["sent_count"], 0);
+    assert_eq!(sig_val["data"]["failed_count"], 1);
+    assert_eq!(sig_val["data"]["results"][0]["status"], "gone");
+    assert_eq!(sig_val["data"]["results"][0]["delivered"], false);
+
+    // 4. gauge signal --stdin-jsonl batch mode rejects mismatched start_ticks safely
+    let mut batch_cmd = std::process::Command::new(&bin)
+        .args(["signal", "--stdin-jsonl", "--sig", "TERM", "--json"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn gauge signal --stdin-jsonl");
+    {
+        let mut stdin = batch_cmd.stdin.take().expect("stdin");
+        writeln!(stdin, "{{\"pid\":{my_pid},\"start_ticks\":999999999998}}").expect("write jsonl");
+    }
+    let batch_out = batch_cmd.wait_with_output().expect("wait batch");
+    assert!(!batch_out.status.success());
+    let batch_val: serde_json::Value =
+        serde_json::from_slice(&batch_out.stdout).expect("valid batch json");
+    assert_eq!(batch_val["data"]["results"][0]["status"], "gone");
+}
+
+#[test]
 fn gauge_interactive_pty_alt_screen_keys_resize_and_termios_restore() {
     let bin = gauge_bin_path();
     assert!(bin.exists(), "missing gauge binary at {}", bin.display());
@@ -491,9 +577,14 @@ fn gauge_interactive_pty_alt_screen_keys_resize_and_termios_restore() {
     writer.flush().expect("flush clear filter");
     std::thread::sleep(Duration::from_millis(80));
     writer
-        .write_all(b"\x1b[15~GG\r")
-        .expect("F5 tree, G groves, Enter inspector");
+        .write_all(b"\x1b[15~GG\x1b[17~")
+        .expect("F5 tree, G groves, F6 ports");
     writer.flush().expect("flush views");
+    wait_for_marker(b"PROTO", &mut pty_bytes);
+    writer
+        .write_all(b"\x1b[17~\r")
+        .expect("F6 back to flat, Enter inspector");
+    writer.flush().expect("flush flat");
     std::thread::sleep(Duration::from_millis(80));
     writer.write_all(b"k").expect("k signal bar");
     writer.flush().expect("flush k");
