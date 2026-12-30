@@ -6,7 +6,7 @@ Collet is a tightly curated, distro-agnostic Rust monorepo of daily terminal too
 
 [**Website & Interactive Tier 1 Mocks →**](https://collet-dev.github.io/) · [Tier 1 Admission Charter](docs/tier-1-admission.md) · [RFC-0001: Monorepo Architecture](docs/rfcs/0001-monorepo-architecture.md) · [Decision Records](docs/decisions/README.md)
 
-> **Status: Tier 1 implemented & verified (`M0`–`M3` + `RFC-0005`, `v0.1.0` ready).** All 12 workspace crates pass **Tauten v2.2.0** (`0` errors, `0` warnings, empty `tauten-structure-ratchet.toml`, `TAU-P002` `0` uncovered serde boundaries) and **Lean 4** (**82 domain + 18 refinement theorems**, zero `sorry`, standard axioms only, `32` calibration claims / `54` perturbations / `failures=0`).
+> **Status: `v0.2.0` shipped (`M0`–`M5`, `RFC-0001`–`0006`).** All 12 workspace crates pass **Tauten v2.2.0** (`0` errors, `0` warnings, empty `tauten-structure-ratchet.toml`, `TAU-P002` `0` uncovered serde boundaries) and **Lean 4** (**100 domain + 18 refinement theorems**, zero `sorry`, standard axioms only, `41` calibration claims / `76` perturbations / `failures=0`), plus **23 Sanzo Wada golden `.plate` fixtures** audited across all 7 palettes + `NoColor` × 7 widths (`48..140c`).
 
 ## Tier 1 Candidates
 
