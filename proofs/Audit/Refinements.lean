@@ -40,7 +40,13 @@ def types_DecayLutFactorQ16_check (value : Nat) : Bool :=
 def types_DecayShiftBits_check (value : Nat) : Bool :=
   (let v := value; let _ := v; (value <= 31))
 
+def types_NestingDepth_check (value : Nat) : Bool :=
+  (let v := value; let _ := v; (value <= 64))
+
 def types_PromptBudgetCols_check (value : Nat) : Bool :=
   (let v := value; let _ := v; ((value >= 16) && (value <= 2048)))
+
+def types_UndoCapacity_check (value : Nat) : Bool :=
+  (let v := value; let _ := v; ((value >= 1) && (value <= 128)))
 
 end ColletAudit

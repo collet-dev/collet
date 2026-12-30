@@ -12,8 +12,9 @@ use collet_diff::{
     slide_ambiguous_clusters, split_lines, split_pair_hunk, trim_prefix_suffix_bytes,
 };
 use collet_index::{
-    F_MAX_Q16, GIT_STATUS_MODIFIED, GitPromptWire, HALF_LIFE_MS, PersistDecision, PromptBudgetCols,
-    PromptContextWire, PromptInputs, PromptLayout, PromptStyleOpts, decay_frecency, decay_q16,
+    Completeness, F_MAX_Q16, GIT_STATUS_MODIFIED, GitPromptWire, HALF_LIFE_MS, IncompleteReason,
+    KeymapMode, LineEditor, PersistDecision, PromptBudgetCols, PromptContextWire, PromptInputs,
+    PromptLayout, PromptStyleOpts, UndoCapacity, check_completeness, decay_frecency, decay_q16,
     decide_persist, fit_prompt, score_single, step_frecency,
 };
 use collet_proc::{
@@ -1343,5 +1344,124 @@ proptest! {
         let lean_budget: usize = parts[2].parse().expect("lean budget");
         prop_assert_eq!(lean_budget, usize::from(budget.as_u16()));
         prop_assert!(lean_w <= lean_budget);
+    }
+
+    #[test]
+    fn diff_index_bash_complete_proptest(
+        kind in 0u8..8,
+        word in "[a-z0-9]{1,8}",
+    ) {
+        let cmd = match kind {
+            0 => format!("echo {word}"),
+            1 => format!("echo '{word}\\"),
+            2 => format!("echo \"{word}\\\""),
+            3 => format!("{word} | "),
+            4 => format!("for x in {word}; do\n  echo $x"),
+            5 => format!("for x in {word}; do\n  echo $x\ndone"),
+            6 => format!("({word}"),
+            _ => "fi".to_string(),
+        };
+        let rust = match check_completeness(&cmd) {
+            Completeness::Complete => "complete",
+            Completeness::UnrecoverableClose => "unrecoverable",
+            Completeness::Incomplete(IncompleteReason::BackslashContinuation) => "inc:backslash",
+            Completeness::Incomplete(IncompleteReason::UnclosedSingleQuote) => "inc:squote",
+            Completeness::Incomplete(IncompleteReason::UnclosedDoubleQuote) => "inc:dquote",
+            Completeness::Incomplete(IncompleteReason::TrailingOperator) => "inc:trailing_op",
+            Completeness::Incomplete(IncompleteReason::UnclosedGroup) => "inc:group",
+            Completeness::Incomplete(IncompleteReason::UnclosedCompoundBlock) => "inc:compound",
+            _ => "other",
+        };
+        let lean = run_oracle(&[
+            "index".into(),
+            "bash-complete".into(),
+            encode_codepoints(&cmd),
+        ]);
+        prop_assert_eq!(rust, lean);
+    }
+
+    #[test]
+    fn diff_index_editor_trace_proptest(
+        ops in proptest::collection::vec(0u8..12, 1..20),
+    ) {
+        let mut ed = LineEditor::new(KeymapMode::Vi, UndoCapacity::DEFAULT);
+        let mut oracle_args: Vec<String> = vec!["index".into(), "editor-trace".into()];
+        let alphabet = ['a', 'b', 'c', 'x', 'y'];
+        for op in ops {
+            if ed.is_vi_normal_like() {
+                match op % 7 {
+                    0 => {
+                        ed.handle_key(collet_tui::KeyCode::Char('h'), collet_tui::Modifiers::NONE);
+                        oracle_args.push("L".into());
+                    }
+                    1 => {
+                        ed.handle_key(collet_tui::KeyCode::Char('l'), collet_tui::Modifiers::NONE);
+                        oracle_args.push("R".into());
+                    }
+                    2 => {
+                        ed.handle_key(collet_tui::KeyCode::Char('k'), collet_tui::Modifiers::NONE);
+                        oracle_args.push("U".into());
+                    }
+                    3 => {
+                        ed.handle_key(collet_tui::KeyCode::Char('j'), collet_tui::Modifiers::NONE);
+                        oracle_args.push("D".into());
+                    }
+                    4 => {
+                        ed.handle_key(collet_tui::KeyCode::Char('u'), collet_tui::Modifiers::NONE);
+                        oracle_args.push("UNDO".into());
+                    }
+                    _ => {
+                        ed.handle_key(collet_tui::KeyCode::Char('i'), collet_tui::Modifiers::NONE);
+                        oracle_args.push("INS".into());
+                    }
+                }
+            } else {
+                match op {
+                    0..=4 => {
+                        let ch = alphabet[usize::from(op)];
+                        ed.handle_key(collet_tui::KeyCode::Char(ch), collet_tui::Modifiers::NONE);
+                        oracle_args.push(format!("I:{}", ch as u32));
+                    }
+                    5 => {
+                        ed.handle_key(collet_tui::KeyCode::Backspace, collet_tui::Modifiers::NONE);
+                        oracle_args.push("BS".into());
+                    }
+                    6 => {
+                        ed.handle_key(collet_tui::KeyCode::Enter, collet_tui::Modifiers::SHIFT);
+                        oracle_args.push("NL".into());
+                    }
+                    7 => {
+                        ed.handle_key(collet_tui::KeyCode::Left, collet_tui::Modifiers::NONE);
+                        oracle_args.push("L".into());
+                    }
+                    8 => {
+                        ed.handle_key(collet_tui::KeyCode::Right, collet_tui::Modifiers::NONE);
+                        oracle_args.push("R".into());
+                    }
+                    9 => {
+                        ed.handle_key(collet_tui::KeyCode::Up, collet_tui::Modifiers::NONE);
+                        oracle_args.push("U".into());
+                    }
+                    10 => {
+                        ed.handle_key(collet_tui::KeyCode::Down, collet_tui::Modifiers::NONE);
+                        oracle_args.push("D".into());
+                    }
+                    _ => {
+                        ed.handle_key(collet_tui::KeyCode::Escape, collet_tui::Modifiers::NONE);
+                        oracle_args.push("ESC".into());
+                    }
+                }
+            }
+        }
+        let mode = if ed.is_vi_normal_like() { "N" } else { "I" };
+        let rust_fmt = format!(
+            "{}|{}|{}|{}",
+            encode_codepoints(ed.buffer()),
+            ed.cursor().row,
+            ed.cursor().visual_col,
+            mode
+        );
+        let lean_out = run_oracle(&oracle_args);
+        prop_assert_eq!(rust_fmt, lean_out);
     }
 }

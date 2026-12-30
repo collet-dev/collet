@@ -17,3 +17,4 @@ collet-term.workspace = true
 collet-tui.workspace = true
 serde.workspace = true
 tauten.workspace = true
+unicode-segmentation.workspace = true

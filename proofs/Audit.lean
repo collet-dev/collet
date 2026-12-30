@@ -79,8 +79,10 @@ private def auditedTheorems : List Name := [
   `Collet.Diff.hunkNav_empty_safe,
   `Collet.Diff.nextHunk_prevHunk_inverse,
   `Collet.Diff.clampScroll_bounds,
-  -- Collet.Index (Clamps + Laws I–IV)
+  -- Collet.Index (Clamps + Laws I–VI: all 16 domain theorems + 5 clamps)
   `Collet.Index.clampPromptBudgetCols_bounds,
+  `Collet.Index.clampNestingDepth_le_64,
+  `Collet.Index.clampUndoCapacity_bounds,
   `Collet.Index.clampDecayShiftBits_le_31,
   `Collet.Index.clampDecayLutFactor_bounds,
   `Collet.Index.fitPrompt_width_le_budget,
@@ -95,6 +97,10 @@ private def auditedTheorems : List Name := [
   `Collet.Index.compareCandidate_strictWeakOrder,
   `Collet.Index.fuzzyScore_some_iff_subseq,
   `Collet.Index.fuzzyScore_prefix_dominates_gapped,
+  `Collet.Index.editorStep_preserves_valid2D,
+  `Collet.Index.editor_undo_restores_text_and_cursor,
+  `Collet.Index.completeness_unclosed_quote_incomplete,
+  `Collet.Index.completeness_compound_balance,
 ]
 
 private def refinementTheorems : List Name := [
@@ -113,6 +119,8 @@ private def refinementTheorems : List Name := [
   ``ColletAudit.decayShiftBits_accepted,
   ``ColletAudit.decayLutFactor_accepted,
   ``ColletAudit.promptBudgetCols_accepted,
+  ``ColletAudit.nestingDepth_accepted,
+  ``ColletAudit.undoCapacity_accepted,
   ``ColletAudit.first_invalid_rejected,
 ]
 
@@ -276,6 +284,18 @@ private def colletSpecs : List ClaimSpec := [
       `Collet.Index.fuzzyScore_prefix_dominates_gapped,
     ],
     mutants := ["index-fuzzy-step"] },
+  { fn := `Collet.Index.editorStep,
+    theorems := [
+      `Collet.Index.editorStep_preserves_valid2D,
+      `Collet.Index.editor_undo_restores_text_and_cursor,
+    ],
+    mutants := ["M_IDX_05-editor-2d-clamp"] },
+  { fn := `Collet.Index.bashLexStep,
+    theorems := [
+      `Collet.Index.completeness_unclosed_quote_incomplete,
+      `Collet.Index.completeness_compound_balance,
+    ],
+    mutants := ["M_IDX_06-single-quote-escape"] },
 ]
 
 run_cmd runCalibration `Collet `Collet colletSpecs

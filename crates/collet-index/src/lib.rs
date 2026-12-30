@@ -4,6 +4,12 @@
 
 #![forbid(unsafe_code)]
 
+pub mod bash_highlight;
+pub mod bash_lex;
+pub mod editor;
+mod editor_ops;
+mod editor_textobj;
+mod editor_vi;
 pub mod frecency;
 pub mod fuzzy;
 pub mod prefix;
@@ -13,6 +19,9 @@ pub mod redact;
 pub mod schema;
 pub mod types;
 
+pub use bash_highlight::{HighlightRole, HighlightSpan, tokenize_for_highlight};
+pub use bash_lex::{Completeness, IncompleteReason, check_completeness, compute_auto_indent};
+pub use editor::{Cursor2D, EditorEffect, KeymapMode, LineEditor, ViOp, ViSubmode};
 pub use frecency::{
     CandidateRankKey, DECAY_LUT_16, F_MAX_Q16, HALF_LIFE_MS, LocalityCtx, ONE_Q16, RankInput,
     compare_candidates, decay_frecency, decay_q16, ilog2_q8, locality_bonus, lut_factor,
@@ -43,7 +52,7 @@ pub use schema::{
     build_history_envelope, build_history_item_envelope, build_jump_envelope, build_pick_envelope,
     build_prompt_envelope,
 };
-pub use types::{DecayLutFactorQ16, DecayShiftBits, PromptBudgetCols};
+pub use types::{DecayLutFactorQ16, DecayShiftBits, NestingDepth, PromptBudgetCols, UndoCapacity};
 
 /// Crate version marker for M0 workspace harness verification.
 #[must_use]

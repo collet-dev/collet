@@ -152,6 +152,7 @@ dependencies = [
  "collet-tui",
  "serde",
  "tauten",
+ "unicode-segmentation",
 ]
 
 [[package]]

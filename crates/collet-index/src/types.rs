@@ -98,6 +98,68 @@ impl PromptBudgetCols {
     }
 }
 
+/// Bounded Bash completeness PDA stack depth (`0..=64`).
+#[tauten::refined(value <= 64, serde)]
+#[tauten::persisted]
+pub struct NestingDepth(u8);
+
+impl NestingDepth {
+    /// Ground nesting depth (`0`).
+    pub const ZERO: Self = Self::lit::<0>();
+    /// Maximum tracked compound nesting depth (`64`).
+    pub const MAX: Self = Self::lit::<64>();
+
+    /// Clamp any raw `usize` into `0..=64`.
+    #[must_use]
+    pub const fn clamped_usize(raw: usize) -> Self {
+        let bounded = if raw > 64 { 64 } else { raw as u8 };
+        match Self::try_new(bounded) {
+            Some(v) => v,
+            None => Self::MAX,
+        }
+    }
+
+    /// Return the underlying nesting depth (`0..=64`).
+    #[must_use]
+    pub const fn as_u8(self) -> u8 {
+        self.0
+    }
+}
+
+/// Bounded 2D line-editor undo stack capacity (`1..=128`).
+#[tauten::refined(value >= 1 && value <= 128, serde)]
+#[tauten::persisted]
+pub struct UndoCapacity(u8);
+
+impl UndoCapacity {
+    /// Minimum undo capacity (`1`).
+    pub const MIN: Self = Self::lit::<1>();
+    /// Default undo stack depth (`128`).
+    pub const DEFAULT: Self = Self::lit::<128>();
+
+    /// Clamp any raw `u8` into `1..=128`.
+    #[must_use]
+    pub const fn clamped(raw: u8) -> Self {
+        let bounded = if raw < 1 {
+            1
+        } else if raw > 128 {
+            128
+        } else {
+            raw
+        };
+        match Self::try_new(bounded) {
+            Some(v) => v,
+            None => Self::MIN,
+        }
+    }
+
+    /// Return the underlying undo capacity (`1..=128`).
+    #[must_use]
+    pub const fn as_usize(self) -> usize {
+        self.0 as usize
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,5 +182,14 @@ mod tests {
         assert_eq!(PromptBudgetCols::clamped(9999).as_u16(), 2048);
         assert!(PromptBudgetCols::try_new(15).is_none());
         assert!(PromptBudgetCols::try_new(2049).is_none());
+
+        assert_eq!(NestingDepth::clamped_usize(0).as_u8(), 0);
+        assert_eq!(NestingDepth::clamped_usize(99).as_u8(), 64);
+        assert!(NestingDepth::try_new(65).is_none());
+
+        assert_eq!(UndoCapacity::clamped(0).as_usize(), 1);
+        assert_eq!(UndoCapacity::clamped(200).as_usize(), 128);
+        assert!(UndoCapacity::try_new(0).is_none());
+        assert!(UndoCapacity::try_new(129).is_none());
     }
 }

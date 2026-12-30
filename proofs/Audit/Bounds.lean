@@ -99,6 +99,18 @@ theorem promptBudgetCols_accepted (raw : Nat) :
   unfold types_PromptBudgetCols_check
   simp [h.1, h.2]
 
+theorem nestingDepth_accepted (raw : Nat) :
+    types_NestingDepth_check (Index.clampNestingDepth raw) = true := by
+  have h := Index.clampNestingDepth_le_64 raw
+  unfold types_NestingDepth_check
+  simp [h]
+
+theorem undoCapacity_accepted (raw : Nat) :
+    types_UndoCapacity_check (Index.clampUndoCapacity raw) = true := by
+  have h := Index.clampUndoCapacity_bounds raw
+  unfold types_UndoCapacity_check
+  simp [h.1, h.2]
+
 -- Non-vacuity check: concrete out-of-range values must be rejected (`false`).
 theorem first_invalid_rejected :
     width_TabWidth_check 0 = false ∧
@@ -120,6 +132,9 @@ theorem first_invalid_rejected :
     types_DecayLutFactorQ16_check 32767 = false ∧
     types_DecayLutFactorQ16_check 65537 = false ∧
     types_PromptBudgetCols_check 15 = false ∧
-    types_PromptBudgetCols_check 2049 = false := by decide
+    types_PromptBudgetCols_check 2049 = false ∧
+    types_NestingDepth_check 65 = false ∧
+    types_UndoCapacity_check 0 = false ∧
+    types_UndoCapacity_check 129 = false := by decide
 
 end ColletAudit

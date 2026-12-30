@@ -2356,6 +2356,25 @@
         }
       }
     },
+    "collet_index::types::NestingDepth": {
+      "sha256": "c85e03df9c95f1996f0ae39683105cc2a4042ab882092f8642643d9ad5eecaf9",
+      "covered_adts": {
+        "collet_index::types::NestingDepth": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "NestingDepth",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "u8"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
     "collet_index::types::PromptBudgetCols": {
       "sha256": "71c7024e31bf9ffb27e0898d2d7a0b2205643f3f3f4ffd107b66418d05514caa",
       "covered_adts": {
@@ -2368,6 +2387,25 @@
                 {
                   "name": "0",
                   "ty": "u16"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "collet_index::types::UndoCapacity": {
+      "sha256": "b20f1d01ba71b3882bb81b6ce1c6736ff838c9c6fa7cc8a9bf237bf26820b480",
+      "covered_adts": {
+        "collet_index::types::UndoCapacity": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "UndoCapacity",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "u8"
                 }
               ]
             }

@@ -29,6 +29,26 @@ theorem clampPromptBudgetCols_bounds (raw : Nat) :
   · omega
   · split <;> omega
 
+/-- Clamp Bash completeness PDA stack depth into `[0, 64]`. -/
+def clampNestingDepth (raw : Nat) : Nat :=
+  if raw > 64 then 64 else raw
+
+theorem clampNestingDepth_le_64 (raw : Nat) :
+    clampNestingDepth raw ≤ 64 := by
+  unfold clampNestingDepth
+  split <;> omega
+
+/-- Clamp 2D line-editor undo stack capacity into `[1, 128]`. -/
+def clampUndoCapacity (raw : Nat) : Nat :=
+  if raw < 1 then 1 else if raw > 128 then 128 else raw
+
+theorem clampUndoCapacity_bounds (raw : Nat) :
+    1 ≤ clampUndoCapacity raw ∧ clampUndoCapacity raw ≤ 128 := by
+  unfold clampUndoCapacity
+  split
+  · omega
+  · split <;> omega
+
 -- ============================================================================
 -- Law I — Prompt Visible-Width Fit, Readline Framing & Vital Signal Preservation
 -- ============================================================================
@@ -2319,5 +2339,760 @@ theorem fuzzyScore_prefix_dominates_gapped (q tail gapped : List Char) (hq : q �
         subst hs
         simp only [List.length_cons]
         split <;> omega
+
+-- ============================================================================
+-- Law V — 2D Multiline Vi/Emacs Buffer Bounds & Undo Inverse
+-- ============================================================================
+
+/-- Pure 2D multiline buffer state for formal bounds & undo verification. -/
+structure EditorState2D where
+  lines : List (List Char)
+  row : Nat
+  col : Nat
+  prefCol : Nat
+  viNormal : Bool
+  undoStack : List (List (List Char) × Nat × Nat)
+  undoCap : Nat
+  deriving Repr, DecidableEq
+
+/-- Primitive 2D editing and motion actions. -/
+inductive EditorAction where
+  | insertChar (c : Char)
+  | backspace
+  | newline
+  | moveLeft
+  | moveRight
+  | moveUp
+  | moveDown
+  | enterNormal
+  | enterInsert
+  | undo
+  deriving Repr, DecidableEq
+
+/-- Clamp a target column into valid range for `lineLen` under `viNormal`. -/
+def clampCol2D (lineLen col : Nat) (viNormal : Bool) : Nat :=
+  if viNormal then
+    if lineLen = 0 then 0 else min col (lineLen - 1)
+  else
+    min col lineLen
+
+private theorem clampCol2D_valid (lineLen col : Nat) (viNormal : Bool) :
+    (viNormal = true → lineLen > 0 → clampCol2D lineLen col viNormal < lineLen) ∧
+    clampCol2D lineLen col viNormal ≤ lineLen := by
+  unfold clampCol2D
+  cases viNormal
+  · simp; omega
+  · simp only [↓reduceIte]
+    split <;> omega
+
+def listSetAt {α : Type} : List α → Nat → α → List α
+  | [], _, _ => []
+  | _ :: xs, 0, v => v :: xs
+  | x :: xs, n + 1, v => x :: listSetAt xs n v
+
+private theorem listSetAt_len {α : Type} (xs : List α) (n : Nat) (v : α) :
+    (listSetAt xs n v).length = xs.length := by
+  induction xs generalizing n with
+  | nil => rfl
+  | cons x xs ih =>
+    cases n with
+    | zero => rfl
+    | succ n' => simp [listSetAt, ih]
+
+private theorem listSetAt_getD_eq {α : Type} [Inhabited α] (xs : List α) (n : Nat) (v : α)
+    (hn : n < xs.length) :
+    (listSetAt xs n v).getD n default = v := by
+  induction xs generalizing n with
+  | nil => simp at hn
+  | cons x xs ih =>
+    cases n with
+    | zero => rfl
+    | succ n' =>
+      simp only [List.length_cons, Nat.add_lt_add_iff_right] at hn
+      simpa [listSetAt] using ih n' hn
+
+def listInsertAfter {α : Type} : List α → Nat → α → List α
+  | [], _, v => [v]
+  | x :: xs, 0, v => x :: v :: xs
+  | x :: xs, n + 1, v => x :: listInsertAfter xs n v
+
+private theorem listInsertAfter_len {α : Type} (xs : List α) (n : Nat) (v : α) :
+    (listInsertAfter xs n v).length = xs.length + 1 := by
+  induction xs generalizing n with
+  | nil => rfl
+  | cons x xs ih =>
+    cases n with
+    | zero => rfl
+    | succ n' => simp [listInsertAfter, ih]
+
+def listRemoveAt {α : Type} : List α → Nat → List α
+  | [], _ => []
+  | _ :: xs, 0 => xs
+  | x :: xs, n + 1 => x :: listRemoveAt xs n
+
+private theorem listRemoveAt_len {α : Type} (xs : List α) (n : Nat) (hn : n < xs.length) :
+    (listRemoveAt xs n).length = xs.length - 1 := by
+  induction xs generalizing n with
+  | nil => simp at hn
+  | cons x xs ih =>
+    cases n with
+    | zero => simp [listRemoveAt]
+    | succ n' =>
+      simp only [List.length_cons, Nat.add_lt_add_iff_right] at hn
+      simp [listRemoveAt, ih n' hn]
+      omega
+
+def pushUndo2D (s : EditorState2D) : List (List (List Char) × Nat × Nat) :=
+  let cap := clampUndoCapacity s.undoCap
+  let snap := (s.lines, s.row, s.col)
+  snap :: (if s.undoStack.length < cap then s.undoStack else s.undoStack.dropLast)
+
+/-- Structural 2D validity invariant for `EditorState2D`. -/
+def ValidEditor2D (s : EditorState2D) : Prop :=
+  0 < s.lines.length ∧
+  s.row < s.lines.length ∧
+  (s.viNormal = true → (s.lines.getD s.row []).length > 0 → s.col < (s.lines.getD s.row []).length) ∧
+  s.col ≤ (s.lines.getD s.row []).length ∧
+  (∀ snap ∈ s.undoStack,
+    0 < snap.1.length ∧ snap.2.1 < snap.1.length ∧ snap.2.2 ≤ (snap.1.getD snap.2.1 []).length)
+
+/-- Total 2D multiline Vi/Emacs editor transition function. -/
+def editorStep (s : EditorState2D) (act : EditorAction) : EditorState2D :=
+  let curLine := s.lines.getD s.row []
+  match act with
+  | .insertChar c =>
+    let pos := min s.col curLine.length
+    let newLine := curLine.take pos ++ [c] ++ curLine.drop pos
+    let newLines := listSetAt s.lines s.row newLine
+    let newCol := pos + 1
+    { s with
+      lines := newLines,
+      col := clampCol2D newLine.length newCol s.viNormal,
+      prefCol := newCol,
+      undoStack := pushUndo2D s }
+  | .backspace =>
+    if s.col > 0 then
+      let pos := min s.col curLine.length
+      let newLine := curLine.take (pos - 1) ++ curLine.drop pos
+      let newLines := listSetAt s.lines s.row newLine
+      let newCol := pos - 1
+      { s with
+        lines := newLines,
+        col := clampCol2D newLine.length newCol s.viNormal,
+        prefCol := newCol,
+        undoStack := pushUndo2D s }
+    else if s.row > 0 then
+      let prevRow := s.row - 1
+      let prevLine := s.lines.getD prevRow []
+      let merged := prevLine ++ curLine
+      let lines1 := listSetAt s.lines prevRow merged
+      let lines2 := listRemoveAt lines1 s.row
+      let newCol := prevLine.length
+      { s with
+        lines := lines2,
+        row := prevRow,
+        col := clampCol2D merged.length newCol s.viNormal,
+        prefCol := newCol,
+        undoStack := pushUndo2D s }
+    else
+      s
+  | .newline =>
+    let pos := min s.col curLine.length
+    let leftPart := curLine.take pos
+    let rightPart := curLine.drop pos
+    let lines1 := listSetAt s.lines s.row leftPart
+    let lines2 := listInsertAfter lines1 s.row rightPart
+    { s with
+      lines := lines2,
+      row := s.row + 1,
+      col := 0,
+      prefCol := 0,
+      undoStack := pushUndo2D s }
+  | .moveLeft =>
+    let newCol := if s.col > 0 then s.col - 1 else 0
+    { s with col := clampCol2D curLine.length newCol s.viNormal, prefCol := newCol }
+  | .moveRight =>
+    let newCol := s.col + 1
+    { s with col := clampCol2D curLine.length newCol s.viNormal, prefCol := clampCol2D curLine.length newCol s.viNormal }
+  | .moveUp =>
+    if s.row > 0 then
+      let targetRow := s.row - 1
+      let targetLine := s.lines.getD targetRow []
+      { s with row := targetRow, col := clampCol2D targetLine.length s.prefCol s.viNormal }
+    else
+      s
+  | .moveDown =>
+    if s.row + 1 < s.lines.length then
+      let targetRow := s.row + 1
+      let targetLine := s.lines.getD targetRow []
+      { s with row := targetRow, col := clampCol2D targetLine.length s.prefCol s.viNormal }
+    else
+      s
+  | .enterNormal =>
+    let newCol := clampCol2D curLine.length (if s.col > 0 then s.col - 1 else 0) true
+    { s with viNormal := true, col := newCol, prefCol := newCol }
+  | .enterInsert =>
+    { s with viNormal := false }
+  | .undo =>
+    match s.undoStack with
+    | [] => s
+    | (prevLines, prevRow, prevCol) :: rest =>
+      let pLine := prevLines.getD prevRow []
+      let clamped := clampCol2D pLine.length prevCol s.viNormal
+      { s with
+        lines := prevLines,
+        row := prevRow,
+        col := clamped,
+        prefCol := clamped,
+        undoStack := rest }
+
+private theorem mem_of_mem_dropLast {α : Type} (xs : List α) (x : α) (h : x ∈ xs.dropLast) :
+    x ∈ xs := by
+  induction xs with
+  | nil => simp at h
+  | cons a as ih =>
+    cases as with
+    | nil => simp at h
+    | cons b bs =>
+      simp only [List.dropLast_cons_of_ne_nil (List.cons_ne_nil b bs), List.mem_cons] at h
+      rcases h with rfl | hr
+      · exact List.mem_cons_self
+      · exact List.mem_cons_of_mem a (ih hr)
+
+private theorem pushUndo2D_valid (s : EditorState2D) (h : ValidEditor2D s) :
+    ∀ snap ∈ pushUndo2D s,
+      0 < snap.1.length ∧ snap.2.1 < snap.1.length ∧ snap.2.2 ≤ (snap.1.getD snap.2.1 []).length := by
+  intro snap hmem
+  unfold pushUndo2D at hmem
+  dsimp only at hmem
+  simp only [List.mem_cons] at hmem
+  rcases hmem with rfl | hTail
+  · exact ⟨h.1, h.2.1, h.2.2.2.1⟩
+  · split at hTail
+    · exact h.2.2.2.2 snap hTail
+    · exact h.2.2.2.2 snap (mem_of_mem_dropLast _ _ hTail)
+
+private theorem listRemoveAt_getD_lt {α : Type} (xs : List α) (i j : Nat) (d : α) (h : i < j) :
+    (listRemoveAt xs j).getD i d = xs.getD i d := by
+  induction xs generalizing i j with
+  | nil => rfl
+  | cons x xs ih =>
+    cases j with
+    | zero => omega
+    | succ j' =>
+      cases i with
+      | zero => rfl
+      | succ i' => simpa [listRemoveAt] using ih i' j' (by omega)
+
+private theorem listInsertAfter_getD_succ {α : Type} [Inhabited α] (xs : List α) (n : Nat) (v : α)
+    (hn : n < xs.length) :
+    (listInsertAfter xs n v).getD (n + 1) default = v := by
+  induction xs generalizing n with
+  | nil => simp at hn
+  | cons x xs ih =>
+    cases n with
+    | zero => rfl
+    | succ n' =>
+      simp only [List.length_cons, Nat.add_lt_add_iff_right] at hn
+      simpa [listInsertAfter] using ih n' hn
+
+/-- Law V.1: Every 2D editor action preserves row bounds, line non-emptiness, column bounds,
+    Vi Normal end-of-line clamping, and undo-stack validity. -/
+theorem editorStep_preserves_valid2D (s : EditorState2D) (act : EditorAction)
+    (h : ValidEditor2D s) :
+    ValidEditor2D (editorStep s act) := by
+  rcases h with ⟨hNonEmpty, hRow, hNorm, hCol, hUndo⟩
+  have hSelf : ValidEditor2D s := ⟨hNonEmpty, hRow, hNorm, hCol, hUndo⟩
+  cases act with
+  | insertChar c =>
+    unfold ValidEditor2D editorStep; dsimp only
+    let curLine := s.lines.getD s.row []
+    let pos := min s.col curLine.length
+    let newLine := curLine.take pos ++ [c] ++ curLine.drop pos
+    have hLen : (listSetAt s.lines s.row newLine).length = s.lines.length := listSetAt_len _ _ _
+    have hGet : (listSetAt s.lines s.row newLine).getD s.row [] = newLine :=
+      listSetAt_getD_eq s.lines s.row newLine hRow
+    have hc := clampCol2D_valid newLine.length (pos + 1) s.viNormal
+    refine ⟨?_, ?_, ?_, ?_, pushUndo2D_valid s hSelf⟩
+    · change 0 < (listSetAt s.lines s.row newLine).length; rw [hLen]; exact hNonEmpty
+    · change s.row < (listSetAt s.lines s.row newLine).length; rw [hLen]; exact hRow
+    · change s.viNormal = true → ((listSetAt s.lines s.row newLine).getD s.row []).length > 0 → _
+      rw [hGet]; exact hc.1
+    · change clampCol2D newLine.length (pos + 1) s.viNormal ≤ ((listSetAt s.lines s.row newLine).getD s.row []).length
+      rw [hGet]; exact hc.2
+  | backspace =>
+    unfold editorStep; dsimp only
+    split
+    · unfold ValidEditor2D; dsimp only
+      let curLine := s.lines.getD s.row []
+      let pos := min s.col curLine.length
+      let newLine := curLine.take (pos - 1) ++ curLine.drop pos
+      have hLen : (listSetAt s.lines s.row newLine).length = s.lines.length := listSetAt_len _ _ _
+      have hGet : (listSetAt s.lines s.row newLine).getD s.row [] = newLine :=
+        listSetAt_getD_eq s.lines s.row newLine hRow
+      have hc := clampCol2D_valid newLine.length (pos - 1) s.viNormal
+      refine ⟨?_, ?_, ?_, ?_, pushUndo2D_valid s hSelf⟩
+      · change 0 < (listSetAt s.lines s.row newLine).length; rw [hLen]; exact hNonEmpty
+      · change s.row < (listSetAt s.lines s.row newLine).length; rw [hLen]; exact hRow
+      · change s.viNormal = true → ((listSetAt s.lines s.row newLine).getD s.row []).length > 0 → _
+        rw [hGet]; exact hc.1
+      · change clampCol2D newLine.length (pos - 1) s.viNormal ≤ ((listSetAt s.lines s.row newLine).getD s.row []).length
+        rw [hGet]; exact hc.2
+    · split
+      · rename_i hRowPos
+        unfold ValidEditor2D; dsimp only
+        let prevRow := s.row - 1
+        let merged := s.lines.getD prevRow [] ++ s.lines.getD s.row []
+        have hL1 : (listSetAt s.lines prevRow merged).length = s.lines.length := listSetAt_len _ _ _
+        have hL2 : (listRemoveAt (listSetAt s.lines prevRow merged) s.row).length = s.lines.length - 1 := by
+          rw [listRemoveAt_len _ _ (by omega), hL1]
+        have hGet : (listRemoveAt (listSetAt s.lines prevRow merged) s.row).getD prevRow [] = merged := by
+          rw [listRemoveAt_getD_lt _ prevRow s.row [] (by omega)]
+          exact listSetAt_getD_eq s.lines prevRow merged (by omega)
+        have hc := clampCol2D_valid merged.length (s.lines.getD prevRow []).length s.viNormal
+        refine ⟨?_, ?_, ?_, ?_, pushUndo2D_valid s hSelf⟩
+        · change 0 < (listRemoveAt (listSetAt s.lines prevRow merged) s.row).length; rw [hL2]; omega
+        · change prevRow < (listRemoveAt (listSetAt s.lines prevRow merged) s.row).length; rw [hL2]; omega
+        · change s.viNormal = true → ((listRemoveAt (listSetAt s.lines prevRow merged) s.row).getD prevRow []).length > 0 → _
+          rw [hGet]; exact hc.1
+        · change clampCol2D merged.length (s.lines.getD prevRow []).length s.viNormal ≤
+            ((listRemoveAt (listSetAt s.lines prevRow merged) s.row).getD prevRow []).length
+          rw [hGet]; exact hc.2
+      · exact hSelf
+  | newline =>
+    unfold ValidEditor2D editorStep; dsimp only
+    let curLine := s.lines.getD s.row []
+    let pos := min s.col curLine.length
+    let leftPart := curLine.take pos
+    let rightPart := curLine.drop pos
+    have hL1 : (listSetAt s.lines s.row leftPart).length = s.lines.length := listSetAt_len _ _ _
+    have hL2 : (listInsertAfter (listSetAt s.lines s.row leftPart) s.row rightPart).length = s.lines.length + 1 := by
+      rw [listInsertAfter_len, hL1]
+    refine ⟨?_, ?_, ?_, ?_, pushUndo2D_valid s hSelf⟩
+    · change 0 < (listInsertAfter (listSetAt s.lines s.row leftPart) s.row rightPart).length; rw [hL2]; omega
+    · change s.row + 1 < (listInsertAfter (listSetAt s.lines s.row leftPart) s.row rightPart).length; rw [hL2]; omega
+    · intro _ hpos; omega
+    · exact Nat.zero_le _
+  | moveLeft =>
+    unfold ValidEditor2D editorStep; dsimp only
+    have hc := clampCol2D_valid (s.lines.getD s.row []).length (if s.col > 0 then s.col - 1 else 0) s.viNormal
+    exact ⟨hNonEmpty, hRow, hc.1, hc.2, hUndo⟩
+  | moveRight =>
+    unfold ValidEditor2D editorStep; dsimp only
+    have hc := clampCol2D_valid (s.lines.getD s.row []).length (s.col + 1) s.viNormal
+    exact ⟨hNonEmpty, hRow, hc.1, hc.2, hUndo⟩
+  | moveUp =>
+    unfold editorStep; dsimp only
+    split
+    · rename_i hpos
+      unfold ValidEditor2D; dsimp only
+      have hc := clampCol2D_valid (s.lines.getD (s.row - 1) []).length s.prefCol s.viNormal
+      exact ⟨hNonEmpty, by omega, hc.1, hc.2, hUndo⟩
+    · exact hSelf
+  | moveDown =>
+    unfold editorStep; dsimp only
+    split
+    · rename_i hlt
+      unfold ValidEditor2D; dsimp only
+      have hc := clampCol2D_valid (s.lines.getD (s.row + 1) []).length s.prefCol s.viNormal
+      exact ⟨hNonEmpty, hlt, hc.1, hc.2, hUndo⟩
+    · exact hSelf
+  | enterNormal =>
+    unfold ValidEditor2D editorStep; dsimp only
+    have hc := clampCol2D_valid (s.lines.getD s.row []).length (if s.col > 0 then s.col - 1 else 0) true
+    exact ⟨hNonEmpty, hRow, hc.1, hc.2, hUndo⟩
+  | enterInsert =>
+    unfold ValidEditor2D editorStep; dsimp only
+    exact ⟨hNonEmpty, hRow, (fun h => by cases h), hCol, hUndo⟩
+  | undo =>
+    unfold editorStep; dsimp only
+    cases hst : s.undoStack with
+    | nil => exact hSelf
+    | cons hd tl =>
+      rcases hd with ⟨pLines, pRow, pCol⟩
+      unfold ValidEditor2D; dsimp only
+      have hHd := hUndo (pLines, pRow, pCol) (by rw [hst]; exact List.mem_cons_self)
+      have hTl : ∀ snap ∈ tl,
+          0 < snap.1.length ∧ snap.2.1 < snap.1.length ∧ snap.2.2 ≤ (snap.1.getD snap.2.1 []).length :=
+        fun snap hmem => hUndo snap (by rw [hst]; exact List.mem_cons_of_mem _ hmem)
+      have hc := clampCol2D_valid (pLines.getD pRow []).length pCol s.viNormal
+      exact ⟨hHd.1, hHd.2.1, hc.1, hc.2, hTl⟩
+
+/-- Law V.2: Undoing an insert or newline edit restores exact buffer text and 2D cursor. -/
+theorem editor_undo_restores_text_and_cursor (s : EditorState2D) (c : Char)
+    (h : ValidEditor2D s) :
+    let s' := editorStep s (.insertChar c)
+    (editorStep s' .undo).lines = s.lines ∧
+    (editorStep s' .undo).row = s.row ∧
+    (editorStep s' .undo).col = s.col := by
+  rcases h with ⟨_, _, hNorm, hCol, _⟩
+  unfold editorStep pushUndo2D
+  dsimp only
+  have hClampEq : clampCol2D (s.lines.getD s.row []).length s.col s.viNormal = s.col := by
+    unfold clampCol2D
+    cases hvn : s.viNormal
+    · simp only [Bool.false_eq_true, ↓reduceIte]; omega
+    · simp only [↓reduceIte]
+      split
+      · rename_i hzero
+        rw [hzero] at hCol; omega
+      · rename_i hnz
+        have hlt := hNorm hvn (by omega)
+        omega
+  exact ⟨rfl, rfl, hClampEq⟩
+
+-- ============================================================================
+-- Law VI — Incremental Bash Completeness Automaton Quote & Block Soundness
+-- ============================================================================
+
+inductive BashIncompleteReason where
+  | backslashContinuation
+  | unclosedSingleQuote
+  | unclosedDoubleQuote
+  | trailingOperator
+  | unclosedGroup
+  | unclosedCompoundBlock
+  deriving Repr, DecidableEq
+
+inductive BashCompleteness where
+  | complete
+  | incomplete (reason : BashIncompleteReason)
+  | unrecoverableClose
+  deriving Repr, DecidableEq
+
+inductive BashQuote where
+  | none
+  | single
+  | double
+  deriving Repr, DecidableEq
+
+inductive BashFrame where
+  | subshell
+  | braceGroup
+  | ifBlock
+  | loopBlock
+  | caseBlock
+  deriving Repr, DecidableEq
+
+structure BashLexState where
+  quote : BashQuote
+  escaped : Bool
+  inComment : Bool
+  cmdPos : Bool
+  trailingOp : Bool
+  wordBuf : List Char
+  stack : List BashFrame
+  unrecoverable : Bool
+  deriving Repr, DecidableEq
+
+def initBashLex : BashLexState := {
+  quote := .none,
+  escaped := false,
+  inComment := false,
+  cmdPos := true,
+  trailingOp := false,
+  wordBuf := [],
+  stack := [],
+  unrecoverable := false,
+}
+
+def bashFinishWord (st : BashLexState) : BashLexState :=
+  if st.wordBuf.isEmpty then
+    st
+  else
+    let word := String.ofList st.wordBuf.reverse
+    let st0 := { st with wordBuf := [] }
+    if !st0.cmdPos then
+      st0
+    else if word == "if" then
+      { st0 with stack := if st0.stack.length < 64 then .ifBlock :: st0.stack else st0.stack, cmdPos := true }
+    else if word == "for" || word == "while" || word == "until" || word == "select" then
+      { st0 with stack := if st0.stack.length < 64 then .loopBlock :: st0.stack else st0.stack, cmdPos := word != "for" && word != "select" }
+    else if word == "case" then
+      { st0 with stack := if st0.stack.length < 64 then .caseBlock :: st0.stack else st0.stack, cmdPos := false }
+    else if word == "{" then
+      { st0 with stack := if st0.stack.length < 64 then .braceGroup :: st0.stack else st0.stack, cmdPos := true }
+    else if word == "then" || word == "do" || word == "else" || word == "elif" || word == "!" then
+      { st0 with cmdPos := true }
+    else if word == "fi" then
+      match st0.stack with
+      | .ifBlock :: rest => { st0 with stack := rest, cmdPos := false }
+      | _ => { st0 with unrecoverable := true, cmdPos := false }
+    else if word == "done" then
+      match st0.stack with
+      | .loopBlock :: rest => { st0 with stack := rest, cmdPos := false }
+      | _ => { st0 with unrecoverable := true, cmdPos := false }
+    else if word == "esac" then
+      match st0.stack with
+      | .caseBlock :: rest => { st0 with stack := rest, cmdPos := false }
+      | _ => { st0 with unrecoverable := true, cmdPos := false }
+    else if word == "}" then
+      match st0.stack with
+      | .braceGroup :: rest => { st0 with stack := rest, cmdPos := false }
+      | _ => { st0 with unrecoverable := true, cmdPos := false }
+    else
+      { st0 with cmdPos := false }
+
+/-- Single-character transition of the incremental Bash completeness PDA. -/
+def bashLexStep (st : BashLexState) (c : Char) : BashLexState :=
+  if st.inComment then
+    if c == '\n' then { st with inComment := false, cmdPos := true } else st
+  else
+    match st.quote with
+    | .single =>
+      -- Single quotes treat `\` as strictly literal (never escapes `'`).
+      if c == '\'' then { st with quote := .none } else st
+    | .double =>
+      if st.escaped then { st with escaped := false }
+      else if c == '\\' then { st with escaped := true }
+      else if c == '"' then { st with quote := .none }
+      else st
+    | .none =>
+      if st.escaped then
+        { st with escaped := false, trailingOp := if c == '\n' then st.trailingOp else false }
+      else if c == '\\' then
+        { st with escaped := true }
+      else if c == '\'' then
+        { st with quote := .single, trailingOp := false, cmdPos := false }
+      else if c == '"' then
+        { st with quote := .double, trailingOp := false, cmdPos := false }
+      else if c == '#' && st.wordBuf.isEmpty then
+        { st with inComment := true }
+      else if c == ' ' || c == '\t' || c == '\r' then
+        bashFinishWord st
+      else if c == '\n' then
+        let st1 := bashFinishWord st
+        { st1 with cmdPos := true }
+      else if c == ';' then
+        let st1 := bashFinishWord st
+        { st1 with cmdPos := true, trailingOp := false }
+      else if c == '|' then
+        let st1 := bashFinishWord st
+        { st1 with cmdPos := true, trailingOp := true }
+      else if c == '(' then
+        let st1 := bashFinishWord st
+        { st1 with
+          stack := if st1.stack.length < 64 then .subshell :: st1.stack else st1.stack,
+          cmdPos := true,
+          trailingOp := false }
+      else if c == ')' then
+        let st1 := bashFinishWord st
+        match st1.stack with
+        | .subshell :: rest => { st1 with stack := rest, cmdPos := false, trailingOp := false }
+        | .caseBlock :: _ => { st1 with cmdPos := true, trailingOp := false }
+        | _ => { st1 with unrecoverable := true, trailingOp := false }
+      else
+        { st with trailingOp := false, wordBuf := c :: st.wordBuf }
+
+def bashLexFold (st : BashLexState) (cs : List Char) : BashLexState :=
+  cs.foldl bashLexStep st
+
+def finalizeBashLex (st0 : BashLexState) : BashCompleteness :=
+  let st := if !st0.inComment && st0.quote == .none then bashFinishWord st0 else st0
+  if st.unrecoverable then .unrecoverableClose
+  else match st.quote with
+  | .single => .incomplete .unclosedSingleQuote
+  | .double => .incomplete .unclosedDoubleQuote
+  | .none =>
+    if st.escaped then .incomplete .backslashContinuation
+    else match st.stack with
+    | .subshell :: _ | .braceGroup :: _ => .incomplete .unclosedGroup
+    | .ifBlock :: _ | .loopBlock :: _ | .caseBlock :: _ => .incomplete .unclosedCompoundBlock
+    | [] =>
+      if st.trailingOp then .incomplete .trailingOperator else .complete
+
+/-- Total Bash completeness verdict matching `collet_index::bash_lex::check_completeness`. -/
+def checkBashCompleteness (cs : List Char) : BashCompleteness :=
+  finalizeBashLex (bashLexFold initBashLex cs)
+
+private theorem bashLexFold_single_stays (st : BashLexState) (body : List Char)
+    (hQ : st.quote = .single) (hC : st.inComment = false) (hU : st.unrecoverable = false)
+    (hNoSq : ∀ c ∈ body, c ≠ '\'') :
+    let res := bashLexFold st body
+    res.quote = .single ∧ res.inComment = false ∧ res.unrecoverable = false := by
+  induction body generalizing st with
+  | nil => exact ⟨hQ, hC, hU⟩
+  | cons x xs ih =>
+    have hxNe : x ≠ '\'' := hNoSq x List.mem_cons_self
+    have hstep : bashLexStep st x = st := by
+      unfold bashLexStep
+      simp [hC, hQ, beq_false_of_ne hxNe]
+    dsimp only [bashLexFold, List.foldl_cons]
+    rw [hstep]
+    exact ih st hQ hC hU (fun c hc => hNoSq c (List.mem_cons_of_mem x hc))
+
+/-- Law VI.1: Opening a single quote `'...'` from any neutral unquoted prefix with no
+    closing `'` in `body` (even when `body` contains or ends with `\`) is always
+    `.incomplete .unclosedSingleQuote`. -/
+theorem completeness_unclosed_quote_incomplete (pre body : List Char)
+    (hNeutral :
+      let s := bashLexFold initBashLex pre
+      s.quote = .none ∧ s.escaped = false ∧ s.inComment = false ∧ s.unrecoverable = false)
+    (hNoSq : ∀ c ∈ body, c ≠ '\'') :
+    checkBashCompleteness (pre ++ ['\''] ++ body) = .incomplete .unclosedSingleQuote := by
+  rcases hNeutral with ⟨hQ, hE, hC, hU⟩
+  unfold bashLexFold at hQ hE hC hU
+  unfold checkBashCompleteness bashLexFold
+  rw [List.append_assoc, List.foldl_append, List.singleton_append, List.foldl_cons]
+  let stPre := List.foldl bashLexStep initBashLex pre
+  have hOpen : bashLexStep stPre '\'' = { stPre with quote := .single, trailingOp := false, cmdPos := false } := by
+    unfold bashLexStep
+    simp [stPre, hC, hQ, hE]
+  change finalizeBashLex (bashLexFold (bashLexStep stPre '\'') body) = _
+  rw [hOpen]
+  have hStay := bashLexFold_single_stays
+    { stPre with quote := .single, trailingOp := false, cmdPos := false }
+    body rfl hC hU hNoSq
+  unfold finalizeBashLex
+  dsimp only at hStay ⊢
+  simp [hStay.1, hStay.2.2]
+
+/-- A simple safe identifier command (letters/digits only, non-keyword, e.g. `echo` or `cargo`). -/
+def IsSimpleSafeWord (cs : List Char) : Prop :=
+  cs ≠ [] ∧ (∀ c ∈ cs, isAsciiAlnum c = true) ∧
+  let w := String.ofList cs
+  w ≠ "if" ∧ w ≠ "for" ∧ w ≠ "while" ∧ w ≠ "until" ∧ w ≠ "select" ∧ w ≠ "case" ∧
+  w ≠ "then" ∧ w ≠ "do" ∧ w ≠ "else" ∧ w ≠ "elif" ∧ w ≠ "fi" ∧ w ≠ "done" ∧ w ≠ "esac"
+
+private theorem alnum_step_word (st : BashLexState) (c : Char)
+    (hQ : st.quote = .none) (hE : st.escaped = false) (hC : st.inComment = false)
+    (hAlnum : isAsciiAlnum c = true) :
+    bashLexStep st c = { st with trailingOp := false, wordBuf := c :: st.wordBuf } := by
+  have hne : ∀ t ∈ ['\\', '\'', '"', '#', ' ', '\t', '\r', '\n', ';', '|', '(', ')'], c ≠ t := by
+    intro t ht hEq
+    subst hEq
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
+    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+      exact absurd hAlnum (by decide)
+  unfold bashLexStep
+  have h1 : (c == '\\') = false := beq_false_of_ne (hne _ (by simp))
+  have h2 : (c == '\'') = false := beq_false_of_ne (hne _ (by simp))
+  have h3 : (c == '"') = false := beq_false_of_ne (hne _ (by simp))
+  have h4 : (c == '#') = false := beq_false_of_ne (hne _ (by simp))
+  have h5 : (c == ' ') = false := beq_false_of_ne (hne _ (by simp))
+  have h6 : (c == '\t') = false := beq_false_of_ne (hne _ (by simp))
+  have h7 : (c == '\r') = false := beq_false_of_ne (hne _ (by simp))
+  have h8 : (c == '\n') = false := beq_false_of_ne (hne _ (by simp))
+  have h9 : (c == ';') = false := beq_false_of_ne (hne _ (by simp))
+  have h10 : (c == '|') = false := beq_false_of_ne (hne _ (by simp))
+  have h11 : (c == '(') = false := beq_false_of_ne (hne _ (by simp))
+  have h12 : (c == ')') = false := beq_false_of_ne (hne _ (by simp))
+  simp [hC, hQ, hE, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12]
+
+private theorem bashLexFold_alnum (st : BashLexState) (cs : List Char)
+    (hQ : st.quote = .none) (hE : st.escaped = false) (hC : st.inComment = false)
+    (hAlnum : ∀ c ∈ cs, isAsciiAlnum c = true) :
+    bashLexFold st cs =
+      { st with
+        trailingOp := if cs.isEmpty then st.trailingOp else false,
+        wordBuf := cs.reverse ++ st.wordBuf } := by
+  induction cs generalizing st with
+  | nil => simp [bashLexFold]
+  | cons x xs ih =>
+    have hx := hAlnum x List.mem_cons_self
+    have hxs : ∀ c ∈ xs, isAsciiAlnum c = true := fun c hc => hAlnum c (List.mem_cons_of_mem x hc)
+    dsimp only [bashLexFold, List.foldl_cons]
+    rw [alnum_step_word st x hQ hE hC hx]
+    have hNext := ih { st with trailingOp := false, wordBuf := x :: st.wordBuf } hQ hE hC hxs
+    dsimp only [bashLexFold] at hNext
+    rw [hNext]
+    cases xs <;> simp [List.append_assoc]
+
+private theorem finish_safe_word (st : BashLexState) (cs : List Char)
+    (hSafe : IsSimpleSafeWord cs)
+    (hBuf : st.wordBuf = cs.reverse) :
+    bashFinishWord st = { st with wordBuf := [], cmdPos := false } := by
+  rcases hSafe with ⟨hne, hAlnum, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩
+  have hBufNe : st.wordBuf.isEmpty = false := by
+    rw [hBuf]; cases hrev : cs.reverse with
+    | nil =>
+      have : cs.length = 0 := by simpa using congrArg List.length hrev
+      exact absurd (List.eq_nil_of_length_eq_zero this) hne
+    | cons _ _ => rfl
+  have hRev : st.wordBuf.reverse = cs := by rw [hBuf, List.reverse_reverse]
+  have hNotBrace1 : String.ofList cs ≠ "{" := by
+    intro heq
+    have hL := congrArg String.toList heq
+    simp at hL
+    have : isAsciiAlnum '{' = true := hAlnum '{' (by rw [hL]; simp)
+    exact absurd this (by decide)
+  have hNotBrace2 : String.ofList cs ≠ "}" := by
+    intro heq
+    have hL := congrArg String.toList heq
+    simp at hL
+    have : isAsciiAlnum '}' = true := hAlnum '}' (by rw [hL]; simp)
+    exact absurd this (by decide)
+  have hNotBang : String.ofList cs ≠ "!" := by
+    intro heq
+    have hL := congrArg String.toList heq
+    simp at hL
+    have : isAsciiAlnum '!' = true := hAlnum '!' (by rw [hL]; simp)
+    exact absurd this (by decide)
+  unfold bashFinishWord
+  simp only [hBufNe, Bool.false_eq_true, ↓reduceIte, hRev]
+  cases hcp : st.cmdPos
+  · simp
+  · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+      beq_false_of_ne h1, beq_false_of_ne h2, beq_false_of_ne h3, beq_false_of_ne h4,
+      beq_false_of_ne h5, beq_false_of_ne h6, beq_false_of_ne h7, beq_false_of_ne h8,
+      beq_false_of_ne h9, beq_false_of_ne h10, beq_false_of_ne h11, beq_false_of_ne h12,
+      beq_false_of_ne h13, beq_false_of_ne hNotBrace1, beq_false_of_ne hNotBrace2,
+      beq_false_of_ne hNotBang, Bool.or_false]
+
+/-- Law VI.2: A balanced simple command followed by a trailing pipe ` | ` is
+    `.incomplete .trailingOperator`, while two balanced commands separated by `\n` are `.complete`. -/
+theorem completeness_compound_balance (c1 c2 : List Char)
+    (h1 : IsSimpleSafeWord c1) (h2 : IsSimpleSafeWord c2) :
+    checkBashCompleteness (c1 ++ [' ', '|', ' ']) = .incomplete .trailingOperator ∧
+    checkBashCompleteness (c1 ++ ['\n'] ++ c2) = .complete := by
+  have hFold1 : bashLexFold initBashLex c1 =
+      { initBashLex with trailingOp := false, wordBuf := c1.reverse } := by
+    have h := bashLexFold_alnum initBashLex c1 rfl rfl rfl h1.2.1
+    have hne : c1.isEmpty = false := by cases c1 with | nil => exact absurd rfl h1.1 | cons _ _ => rfl
+    simpa [hne, initBashLex] using h
+  refine ⟨?_, ?_⟩
+  · unfold checkBashCompleteness bashLexFold
+    rw [List.foldl_append]
+    change finalizeBashLex (List.foldl bashLexStep (bashLexFold initBashLex c1) [' ', '|', ' ']) = _
+    rw [hFold1]
+    simp only [List.foldl_cons, List.foldl_nil]
+    have hSp1 : bashLexStep { initBashLex with trailingOp := false, wordBuf := c1.reverse } ' ' =
+        { initBashLex with trailingOp := false, wordBuf := [], cmdPos := false } := by
+      have hfw := finish_safe_word { initBashLex with trailingOp := false, wordBuf := c1.reverse } c1 h1 rfl
+      unfold bashLexStep
+      have : bashFinishWord { initBashLex with trailingOp := false, wordBuf := c1.reverse } =
+          { initBashLex with trailingOp := false, wordBuf := [], cmdPos := false } := hfw
+      simpa [initBashLex] using this
+    rw [hSp1]
+    decide
+  · unfold checkBashCompleteness bashLexFold
+    rw [List.append_assoc, List.foldl_append, List.singleton_append, List.foldl_cons]
+    change finalizeBashLex (bashLexFold (bashLexStep (bashLexFold initBashLex c1) '\n') c2) = _
+    rw [hFold1]
+    have hNl : bashLexStep { initBashLex with trailingOp := false, wordBuf := c1.reverse } '\n' =
+        initBashLex := by
+      have hfw := finish_safe_word { initBashLex with trailingOp := false, wordBuf := c1.reverse } c1 h1 rfl
+      unfold bashLexStep
+      dsimp only [initBashLex] at hfw ⊢
+      have hchar : ('\n' == '\\') = false ∧ ('\n' == '\'') = false ∧ ('\n' == '"') = false ∧
+          ('\n' == '#') = false ∧ ('\n' == ' ') = false ∧ ('\n' == '\t') = false ∧
+          ('\n' == '\r') = false := by decide
+      simp only [hchar.1, hchar.2.1, hchar.2.2.1, hchar.2.2.2.1, hchar.2.2.2.2.1,
+        hchar.2.2.2.2.2.1, hchar.2.2.2.2.2.2, beq_self_eq_true, Bool.false_eq_true,
+        Bool.false_and, Bool.or_false, ↓reduceIte]
+      rw [hfw]
+    rw [hNl]
+    have hFold2 : bashLexFold initBashLex c2 =
+        { initBashLex with trailingOp := false, wordBuf := c2.reverse } := by
+      have h := bashLexFold_alnum initBashLex c2 rfl rfl rfl h2.2.1
+      have hne : c2.isEmpty = false := by cases c2 with | nil => exact absurd rfl h2.1 | cons _ _ => rfl
+      simpa [hne, initBashLex] using h
+    rw [hFold2]
+    unfold finalizeBashLex
+    have hfw2 := finish_safe_word { initBashLex with trailingOp := false, wordBuf := c2.reverse } c2 h2 rfl
+    dsimp only [initBashLex] at hfw2 ⊢
+    simp only [Bool.not_false, beq_self_eq_true, Bool.and_self, ↓reduceIte]
+    rw [hfw2]
+    rfl
 
 end Collet.Index

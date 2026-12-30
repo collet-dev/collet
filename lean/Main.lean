@@ -191,6 +191,39 @@ def parseBlockInfo (s : String) : Option Collet.Diff.BlockInfo :=
     }
   | _ => none
 
+def formatBashCompleteness : Collet.Index.BashCompleteness → String
+  | .complete => "complete"
+  | .unrecoverableClose => "unrecoverable"
+  | .incomplete .backslashContinuation => "inc:backslash"
+  | .incomplete .unclosedSingleQuote => "inc:squote"
+  | .incomplete .unclosedDoubleQuote => "inc:dquote"
+  | .incomplete .trailingOperator => "inc:trailing_op"
+  | .incomplete .unclosedGroup => "inc:group"
+  | .incomplete .unclosedCompoundBlock => "inc:compound"
+
+def parseEditorAction (s : String) : Option Collet.Index.EditorAction :=
+  if s.startsWith "I:" then
+    let cp := parseNat (s.drop 2).toString
+    some (.insertChar (Char.ofNat cp))
+  else
+    match s with
+    | "BS" => some .backspace
+    | "NL" => some .newline
+    | "L" => some .moveLeft
+    | "R" => some .moveRight
+    | "U" => some .moveUp
+    | "D" => some .moveDown
+    | "ESC" => some .enterNormal
+    | "INS" => some .enterInsert
+    | "UNDO" => some .undo
+    | _ => none
+
+def joinEditorLines (lines : List (List Char)) : List Char :=
+  match lines with
+  | [] => []
+  | [l] => l
+  | l :: ls => l ++ ('\n' :: joinEditorLines ls)
+
 def main (args : List String) : IO UInt32 := do
   match args with
   | ["ping"] =>
@@ -357,6 +390,26 @@ def main (args : List String) : IO UInt32 := do
     let (raw, width) := Collet.Index.fitPromptLine1 oracleCharWidth (parseNat budgetS) spec
     let framedOk := if (Collet.Term.stripIgnored raw).isSome then "1" else "0"
     IO.println s!"{framedOk}|{width}|{Collet.Index.clampPromptBudgetCols (parseNat budgetS)}"
+    return 0
+  | ["index", "bash-complete", cmdCsv] =>
+    let cs := parseCodepoints cmdCsv
+    IO.println (formatBashCompleteness (Collet.Index.checkBashCompleteness cs))
+    return 0
+  | "index" :: "editor-trace" :: actArgs =>
+    let init : Collet.Index.EditorState2D := {
+      lines := [[]],
+      row := 0,
+      col := 0,
+      prefCol := 0,
+      viNormal := false,
+      undoStack := [],
+      undoCap := 128,
+    }
+    let acts := actArgs.filterMap parseEditorAction
+    let final := acts.foldl Collet.Index.editorStep init
+    let bufCsv := formatCodepoints (joinEditorLines final.lines)
+    let mode := if final.viNormal then "N" else "I"
+    IO.println s!"{bufCsv}|{final.row}|{final.col}|{mode}"
     return 0
   | _ =>
     IO.eprintln "usage: collet-calc <ping|term|tui|proc|diff|index> ..."
