@@ -187,7 +187,7 @@ fn redact_token(tok: &str, prev: PrevTokenCtx, out: &mut String, count: &mut u32
 }
 
 fn classify_next_ctx(tok: &str) -> PrevTokenCtx {
-    let inner = strip_outer_quotes(tok);
+    let inner = tok.trim_matches(['"', '\'']);
     if inner.eq_ignore_ascii_case("authorization:") {
         return PrevTokenCtx::AuthHeader;
     }
@@ -201,7 +201,7 @@ fn classify_next_ctx(tok: &str) -> PrevTokenCtx {
 }
 
 fn is_auth_scheme_word(tok: &str) -> bool {
-    let inner = strip_outer_quotes(tok);
+    let inner = tok.trim_matches(['"', '\'']);
     inner.eq_ignore_ascii_case("bearer")
         || inner.eq_ignore_ascii_case("basic")
         || inner.eq_ignore_ascii_case("token")
@@ -230,22 +230,23 @@ fn strip_outer_quotes(tok: &str) -> &str {
 
 fn emit_redacted_preserving_quotes(tok: &str, out: &mut String) {
     let bytes = tok.as_bytes();
-    let first = bytes.first().copied();
-    let last = bytes.last().copied();
-    if bytes.len() >= 2
-        && first == last
-        && let Some(q @ (b'"' | b'\'')) = first
-    {
+    let lead = bytes.first().copied().filter(|&b| b == b'"' || b == b'\'');
+    let trail = if bytes.len() >= 2 {
+        bytes.last().copied().filter(|&b| b == b'"' || b == b'\'')
+    } else {
+        None
+    };
+    if let Some(q) = lead {
         out.push(char::from(q));
-        out.push_str(REDACTED_MARKER);
-        out.push(char::from(q));
-        return;
     }
     out.push_str(REDACTED_MARKER);
+    if let Some(q) = trail {
+        out.push(char::from(q));
+    }
 }
 
 fn is_redactable_value(raw: &str) -> bool {
-    let inner = strip_outer_quotes(raw);
+    let inner = raw.trim_matches(['"', '\'']);
     if inner.is_empty() || inner == REDACTED_MARKER || inner.starts_with('$') {
         return false;
     }

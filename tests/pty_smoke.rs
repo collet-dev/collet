@@ -789,3 +789,609 @@ printf 'diff --git a/two.rs b/two.rs\n--- a/two.rs\n+++ b/two.rs\n@@ -1,2 +1,3 @
         "unexpected picked hunk content: {picked:?}"
     );
 }
+
+fn stride_bin_path() -> std::path::PathBuf {
+    static PATH: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| {
+        let mut exe = std::env::current_exe().expect("current_exe");
+        exe.pop();
+        if exe.file_name().is_some_and(|n| n == "deps") {
+            exe.pop();
+        }
+        let bin = exe.join("stride");
+        if !bin.exists() {
+            let status = std::process::Command::new(env!("CARGO"))
+                .args(["build", "--locked", "-p", "stride", "--bin", "stride"])
+                .status()
+                .expect("invoke cargo build -p stride");
+            assert!(status.success(), "cargo build -p stride failed");
+        }
+        bin
+    })
+    .clone()
+}
+
+fn libstride_so_path() -> std::path::PathBuf {
+    static PATH: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| {
+        let mut exe = std::env::current_exe().expect("current_exe");
+        exe.pop();
+        if exe.file_name().is_some_and(|n| n == "deps") {
+            exe.pop();
+        }
+        let so = exe.join("libstride_builtin.so");
+        if !so.exists() {
+            let status = std::process::Command::new(env!("CARGO"))
+                .args(["build", "--locked", "-p", "stride-builtin"])
+                .status()
+                .expect("invoke cargo build -p stride-builtin");
+            assert!(status.success(), "cargo build -p stride-builtin failed");
+        }
+        so
+    })
+    .clone()
+}
+
+fn assert_readline_escapes_framed(s: &str) {
+    let bytes = s.as_bytes();
+    let mut in_rl = false;
+    for &b in bytes {
+        match b {
+            0x01 => {
+                assert!(!in_rl, "nested \\x01 in prompt: {s:?}");
+                in_rl = true;
+            }
+            0x02 => {
+                assert!(in_rl, "unmatched \\x02 in prompt: {s:?}");
+                in_rl = false;
+            }
+            0x1b => {
+                assert!(in_rl, "unframed ESC outside \\x01..\\x02 in prompt: {s:?}");
+            }
+            _ => {}
+        }
+    }
+    assert!(!in_rl, "unclosed \\x01 in prompt: {s:?}");
+}
+
+#[test]
+fn stride_prompt_json_framing_and_narrow_utf8_budgets() {
+    let bin = stride_bin_path();
+    let td = TempDir::new().expect("tempdir");
+    let cjk_dir = td
+        .path()
+        .join("日本語_プロジェクト")
+        .join("deep_worktree_dir");
+    std::fs::create_dir_all(&cjk_dir).expect("mkdir cjk");
+
+    for cols in ["24", "48", "80", "120"] {
+        let out = std::process::Command::new(&bin)
+            .args([
+                "prompt",
+                "--cwd",
+                cjk_dir.to_str().expect("utf8"),
+                "--cols",
+                cols,
+                "--status",
+                "127",
+                "--duration-ms",
+                "3500",
+            ])
+            .env("HOME", td.path())
+            .env("TERM", "xterm-256color")
+            .env("COLORTERM", "truecolor")
+            .env_remove("NO_COLOR")
+            .output()
+            .expect("run stride prompt");
+        assert!(out.status.success());
+        let prompt = String::from_utf8(out.stdout).expect("utf8");
+        assert_readline_escapes_framed(&prompt);
+        assert!(
+            prompt.contains("127"),
+            "exit status 127 lost at cols={cols}: {prompt:?}"
+        );
+    }
+
+    let nocolor = std::process::Command::new(&bin)
+        .args([
+            "prompt",
+            "--cwd",
+            cjk_dir.to_str().expect("utf8"),
+            "--cols",
+            "60",
+        ])
+        .env("HOME", td.path())
+        .env("NO_COLOR", "1")
+        .output()
+        .expect("run stride prompt NO_COLOR");
+    assert!(nocolor.status.success());
+    let nc_txt = String::from_utf8(nocolor.stdout).expect("utf8");
+    assert_readline_escapes_framed(&nc_txt);
+    assert!(
+        !nc_txt.contains("\x1b[3") && !nc_txt.contains("\x1b[4") && !nc_txt.contains("\x1b[9"),
+        "NO_COLOR emitted color SGR codes: {nc_txt:?}"
+    );
+
+    let json_out = std::process::Command::new(&bin)
+        .args(["prompt", "--json", "--cwd", cjk_dir.to_str().expect("utf8")])
+        .env("HOME", td.path())
+        .output()
+        .expect("run stride prompt --json");
+    assert!(json_out.status.success());
+    let val: serde_json::Value = serde_json::from_slice(&json_out.stdout).expect("parse json");
+    assert_eq!(val["kind"], "stride.prompt.v1");
+    assert_eq!(val["tool"], "stride");
+    assert_no_json_floats(&val);
+}
+
+#[test]
+fn stride_secret_redaction_disk_audit_and_0600_perms() {
+    let bin = stride_bin_path();
+    let td = TempDir::new().expect("tempdir");
+    let db = td.path().join("stride-v1.sqlite");
+    let idx = td.path().join("stride-index.bin");
+
+    let cases = [
+        "GITHUB_TOKEN=ghp_1234567890abcdef1234567890abcdef1234 cargo publish",
+        "OPENAI_API_KEY=sk-proj-supersecretvalue1234567890abcdef echo hi",
+        "curl -H 'Authorization: Bearer supersecret_jwt_payload_999' https://example.com",
+        " echo ignorespace_secret_never_persisted",
+        "cargo test --workspace --locked",
+    ];
+    for cmd_text in cases {
+        let st = std::process::Command::new(&bin)
+            .args([
+                "record",
+                "--status",
+                "0",
+                "--duration-ms",
+                "50",
+                "--session",
+                "77",
+                "--cmd",
+                cmd_text,
+            ])
+            .env("HOME", td.path())
+            .env("STRIDE_DB", &db)
+            .env("STRIDE_INDEX", &idx)
+            .status()
+            .expect("run stride record");
+        assert!(st.success());
+    }
+
+    // Verify 0600 file permissions on DB and binary index.
+    let db_st =
+        rustix::fs::statat(rustix::fs::CWD, &db, rustix::fs::AtFlags::empty()).expect("stat db");
+    assert_eq!(db_st.st_mode & 0o777, 0o600, "DB must be 0600");
+    let idx_st =
+        rustix::fs::statat(rustix::fs::CWD, &idx, rustix::fs::AtFlags::empty()).expect("stat idx");
+    assert_eq!(idx_st.st_mode & 0o777, 0o600, "index must be 0600");
+
+    // Raw-byte disk audit: zero plaintext secrets in sqlite, -wal, or stride-index.bin!
+    let forbidden: &[&[u8]] = &[
+        b"ghp_1234567890abcdef",
+        b"sk-proj-supersecretvalue",
+        b"supersecret_jwt_payload_999",
+        b"ignorespace_secret_never_persisted",
+    ];
+    for path in [
+        db.clone(),
+        std::path::PathBuf::from(format!("{}-wal", db.display())),
+        idx.clone(),
+    ] {
+        if let Ok(raw) = std::fs::read(&path) {
+            for secret in forbidden {
+                assert!(
+                    !raw.windows(secret.len()).any(|w| w == *secret),
+                    "secret {:?} leaked into raw disk bytes of {}",
+                    String::from_utf8_lossy(secret),
+                    path.display()
+                );
+            }
+        }
+    }
+
+    // Verify deterministic integer-only --json and --jsonl outputs.
+    let j1 = std::process::Command::new(&bin)
+        .args(["history", "--json"])
+        .env("HOME", td.path())
+        .env("STRIDE_DB", &db)
+        .output()
+        .expect("history --json");
+    assert!(j1.status.success());
+    let val: serde_json::Value = serde_json::from_slice(&j1.stdout).expect("parse history json");
+    assert_eq!(val["kind"], "stride.history.v1");
+    assert_no_json_floats(&val);
+    let items = val["data"]["items"].as_array().expect("items");
+    assert_eq!(items.len(), 4, "ignorespace dropped, 4 commands persisted");
+
+    let jsonl = std::process::Command::new(&bin)
+        .args(["history", "--jsonl"])
+        .env("HOME", td.path())
+        .env("STRIDE_DB", &db)
+        .output()
+        .expect("history --jsonl");
+    assert!(jsonl.status.success());
+    let lines: Vec<&str> = std::str::from_utf8(&jsonl.stdout)
+        .expect("utf8")
+        .lines()
+        .collect();
+    assert_eq!(lines.len(), 4);
+    for line in lines {
+        let v: serde_json::Value = serde_json::from_str(line).expect("jsonl line");
+        assert_eq!(v["kind"], "stride.history_item.v1");
+        assert_no_json_floats(&v);
+    }
+
+    // Verify stride-index.bin excludes redacted entries and suggests clean command.
+    let snap = std::fs::read(&idx).expect("read idx");
+    let view = collet_index::IndexSnapshotView::parse(&snap).expect("parse idx");
+    let ctx = collet_index::LocalityCtx::default();
+    assert_eq!(view.suggest("GITHUB_TOKEN", &ctx), None);
+    assert_eq!(
+        view.suggest("cargo", &ctx),
+        Some(" test --workspace --locked")
+    );
+}
+
+#[test]
+fn stride_jump_and_complete_cli_conformance() {
+    let bin = stride_bin_path();
+    let td = TempDir::new().expect("tempdir");
+    let db = td.path().join("stride-v1.sqlite");
+    let keep_dir = td.path().join("alpha/collet_ws");
+    let stale_dir = td.path().join("beta/deleted_ws");
+    std::fs::create_dir_all(&keep_dir).expect("mkdir keep");
+    std::fs::create_dir_all(&stale_dir).expect("mkdir stale");
+
+    for d in [&keep_dir, &stale_dir] {
+        let st = std::process::Command::new(&bin)
+            .args(["jump", "add", d.to_str().expect("utf8")])
+            .env("HOME", td.path())
+            .env("STRIDE_DB", &db)
+            .status()
+            .expect("jump add");
+        assert!(st.success());
+    }
+    std::fs::remove_dir_all(&stale_dir).expect("rm stale");
+
+    let q = std::process::Command::new(&bin)
+        .args(["jump", "query", "collet_ws", "--json"])
+        .env("HOME", td.path())
+        .env("STRIDE_DB", &db)
+        .output()
+        .expect("jump query");
+    assert!(q.status.success());
+    let val: serde_json::Value = serde_json::from_slice(&q.stdout).expect("jump json");
+    assert_eq!(val["kind"], "stride.jump.v1");
+    assert_no_json_floats(&val);
+    assert_eq!(
+        val["data"]["items"][0]["dir_path"].as_str(),
+        Some(keep_dir.to_str().expect("utf8"))
+    );
+
+    let comp = std::process::Command::new(&bin)
+        .args(["complete", "--line", "cargo ch"])
+        .env("HOME", td.path())
+        .output()
+        .expect("stride complete");
+    assert!(comp.status.success());
+    let comp_txt = String::from_utf8(comp.stdout).expect("utf8");
+    assert_eq!(comp_txt.lines().next(), Some("check"));
+}
+
+#[test]
+fn stride_pick_inline_drawer_pty_preserves_scrollback_and_clean_stdout() {
+    let bin = stride_bin_path();
+    let td = TempDir::new().expect("tempdir");
+    let out_file = td.path().join("pick_out.json");
+
+    let pty_system = native_pty_system();
+    let pair = pty_system
+        .openpty(PtySize {
+            rows: 24,
+            cols: 80,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .expect("openpty");
+
+    let mut cmd = CommandBuilder::new("sh");
+    cmd.args([
+        "-c",
+        r#"echo "SCROLLBACK_MARKER_ABOVE_PICK"; pre=$(stty -g); printf 'alpha-one\nbeta-two\ngamma-three\n' | "$1" pick --multi --json > "$2"; rc=$?; post=$(stty -g); if [ "$pre" != "$post" ]; then echo "TERMIOS_MISMATCH"; exit 99; fi; echo "TERMIOS_OK"; exit $rc"#,
+        "sh",
+        bin.to_str().expect("utf8 bin"),
+        out_file.to_str().expect("utf8 out"),
+    ]);
+    cmd.env("HOME", td.path());
+    cmd.env("TERM", "xterm-256color");
+
+    let mut reader = pair.master.try_clone_reader().expect("clone reader");
+    let mut writer = pair.master.take_writer().expect("take writer");
+    let mut child = pair.slave.spawn_command(cmd).expect("spawn pick");
+    drop(pair.slave);
+
+    let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(32);
+    let reader_thread = std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        while let Ok(n @ 1..) = reader.read(&mut buf) {
+            if tx.send(buf[..n].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut pty_bytes = Vec::new();
+    while !pty_bytes
+        .windows(b"stride pick".len())
+        .any(|w| w == b"stride pick")
+    {
+        let left = deadline
+            .checked_duration_since(Instant::now())
+            .expect("deadline");
+        let chunk = rx.recv_timeout(left).expect("recv pick frame");
+        pty_bytes.extend_from_slice(&chunk);
+    }
+
+    // Mark first item (Tab advances cursor), move down, mark third item, confirm with Enter.
+    writer.write_all(b"\t\x1b[B\t\r").expect("send keys");
+    writer.flush().expect("flush");
+
+    let status = wait_for_exit(&mut *child, &rx, &mut pty_bytes, deadline).expect("wait exit");
+    drop(rx);
+    let _ = reader_thread.join();
+
+    let pty_str = String::from_utf8_lossy(&pty_bytes);
+    assert!(status.success(), "stride pick PTY failed: {pty_str:?}");
+    assert!(pty_str.contains("SCROLLBACK_MARKER_ABOVE_PICK"));
+    assert!(
+        !pty_str.contains("\x1b[?1049h"),
+        "pick must NOT use AltScreen"
+    );
+    assert!(pty_str.contains("\x1b[?2026h"), "missing DECSET 2026");
+    assert!(pty_str.contains("TERMIOS_OK"), "termios not restored");
+
+    let out_raw = std::fs::read_to_string(&out_file).expect("read pick json");
+    assert!(!out_raw.contains('\x1b'), "ANSI leaked to pick stdout");
+    let val: serde_json::Value = serde_json::from_str(&out_raw).expect("parse pick json");
+    assert_eq!(val["kind"], "stride.pick.v1");
+    assert_eq!(val["data"]["multi"], true);
+    assert_eq!(val["data"]["cancelled"], false);
+    assert_no_json_floats(&val);
+    let sel = val["data"]["selected"].as_array().expect("selected");
+    assert_eq!(sel.len(), 2);
+    assert_eq!(sel[0]["line"], "alpha-one");
+    assert_eq!(sel[1]["line"], "gamma-three");
+}
+
+#[test]
+fn stride_ctrl_r_inline_drawer_pty_preserves_scrollback() {
+    let bin = stride_bin_path();
+    let td = TempDir::new().expect("tempdir");
+    let db = td.path().join("stride-v1.sqlite");
+    let idx = td.path().join("stride-index.bin");
+    let out_file = td.path().join("hist_selected.txt");
+
+    for (cmd_text, exit_code) in [
+        ("git status --short", "0"),
+        ("cargo test --workspace --locked", "0"),
+        ("cargo build --broken", "1"),
+    ] {
+        let st = std::process::Command::new(&bin)
+            .args([
+                "record",
+                "--status",
+                exit_code,
+                "--duration-ms",
+                "40",
+                "--session",
+                "99",
+                "--cmd",
+                cmd_text,
+            ])
+            .env("HOME", td.path())
+            .env("STRIDE_DB", &db)
+            .env("STRIDE_INDEX", &idx)
+            .status()
+            .expect("seed history");
+        assert!(st.success());
+    }
+
+    let pty_system = native_pty_system();
+    let pair = pty_system
+        .openpty(PtySize {
+            rows: 24,
+            cols: 80,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .expect("openpty");
+
+    let mut cmd = CommandBuilder::new("sh");
+    cmd.args([
+        "-c",
+        r#"echo "SCROLLBACK_ABOVE_CTRL_R"; pre=$(stty -g); "$1" search --inline > "$2"; rc=$?; post=$(stty -g); if [ "$pre" != "$post" ]; then echo "TERMIOS_MISMATCH"; exit 99; fi; echo "TERMIOS_OK"; exit $rc"#,
+        "sh",
+        bin.to_str().expect("utf8 bin"),
+        out_file.to_str().expect("utf8 out"),
+    ]);
+    cmd.env("HOME", td.path());
+    cmd.env("STRIDE_DB", &db);
+    cmd.env("TERM", "xterm-256color");
+
+    let mut reader = pair.master.try_clone_reader().expect("clone reader");
+    let mut writer = pair.master.take_writer().expect("take writer");
+    let mut child = pair.slave.spawn_command(cmd).expect("spawn search");
+    drop(pair.slave);
+
+    let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(32);
+    let reader_thread = std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        while let Ok(n @ 1..) = reader.read(&mut buf) {
+            if tx.send(buf[..n].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut pty_bytes = Vec::new();
+    while !pty_bytes
+        .windows(b"stride hist".len())
+        .any(|w| w == b"stride hist")
+    {
+        let left = deadline
+            .checked_duration_since(Instant::now())
+            .expect("deadline");
+        let chunk = rx.recv_timeout(left).expect("recv hist frame");
+        pty_bytes.extend_from_slice(&chunk);
+    }
+
+    // Toggle Ctrl-O (exit-0 only), filter "cargo", press Enter.
+    writer.write_all(b"\x0fcargo\r").expect("send filter");
+    writer.flush().expect("flush");
+
+    let status = wait_for_exit(&mut *child, &rx, &mut pty_bytes, deadline).expect("wait exit");
+    drop(rx);
+    let _ = reader_thread.join();
+
+    let pty_str = String::from_utf8_lossy(&pty_bytes);
+    assert!(status.success(), "search PTY failed: {pty_str:?}");
+    assert!(pty_str.contains("SCROLLBACK_ABOVE_CTRL_R"));
+    assert!(
+        !pty_str.contains("\x1b[?1049h"),
+        "Ctrl-R must NOT use AltScreen"
+    );
+    assert!(pty_str.contains("TERMIOS_OK"));
+
+    let selected = std::fs::read_to_string(&out_file).expect("read selected");
+    assert_eq!(selected.trim(), "cargo test --workspace --locked");
+}
+
+#[test]
+fn stride_bash_stage_a_and_stage_b_interactive_pty() {
+    let bin = stride_bin_path();
+    let so = libstride_so_path();
+    let td = TempDir::new().expect("tempdir");
+    let db = td.path().join("stride-v1.sqlite");
+    let idx = td.path().join("stride-index.bin");
+
+    let pty_system = native_pty_system();
+    let pair = pty_system
+        .openpty(PtySize {
+            rows: 24,
+            cols: 80,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .expect("openpty");
+
+    let mut cmd = CommandBuilder::new("/bin/bash");
+    cmd.args(["--noprofile", "--norc", "-i"]);
+    cmd.env("HOME", td.path());
+    cmd.env("STRIDE_DB", &db);
+    cmd.env("STRIDE_INDEX", &idx);
+    cmd.env("STRIDE_LIB", &so);
+    cmd.env("STRIDE_BIN_TEST", &bin);
+    cmd.env("TERM", "xterm-256color");
+
+    let mut reader = pair.master.try_clone_reader().expect("clone reader");
+    let mut writer = pair.master.take_writer().expect("take writer");
+    let mut child = pair.slave.spawn_command(cmd).expect("spawn bash");
+    drop(pair.slave);
+
+    let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(64);
+    let reader_thread = std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        while let Ok(n @ 1..) = reader.read(&mut buf) {
+            if tx.send(buf[..n].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(12);
+    let mut pty_bytes = Vec::new();
+    let wait_marker = |marker: &[u8], buf: &mut Vec<u8>| {
+        while !buf.windows(marker.len()).any(|w| w == marker) {
+            let left = deadline
+                .checked_duration_since(Instant::now())
+                .expect("deadline before marker");
+            let chunk = rx.recv_timeout(left).unwrap_or_else(|e| {
+                panic!(
+                    "{e} waiting for {:?}; pty={:?}",
+                    String::from_utf8_lossy(marker),
+                    String::from_utf8_lossy(buf)
+                )
+            });
+            buf.extend_from_slice(&chunk);
+        }
+    };
+
+    // 1. Load Stage B integration via `stride init bash --with-z`.
+    writer
+        .write_all(b"eval \"$(\"$STRIDE_BIN_TEST\" init bash --with-z)\"\r")
+        .expect("init bash");
+    writer.write_all(b"stride status\r").expect("stride status");
+    writer.flush().expect("flush");
+    wait_marker(b"stride: attached (bash 5.", &mut pty_bytes);
+
+    // 2. Resize PTY across 80 -> 48 -> 24 -> 120 cols (Readline framing check).
+    for cols in [48u16, 24u16, 120u16] {
+        pair.master
+            .resize(PtySize {
+                rows: 24,
+                cols,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .expect("resize");
+        std::thread::sleep(Duration::from_millis(25));
+    }
+
+    // 3. Test zero-PS2 multiline editing via libstride.so: incomplete `for` stays in buffer!
+    writer
+        .write_all(b"for n in 1 2; do\recho \"ML_$n\"\rdone\r")
+        .expect("multiline loop");
+    writer.flush().expect("flush multiline");
+    wait_marker(b"ML_2", &mut pty_bytes);
+
+    // 4. Clean detach + Stage A verification + exit.
+    writer
+        .write_all(b"stride detach && echo STAGE_DETACHED && exit 0\r")
+        .expect("detach and exit");
+    writer.flush().expect("flush exit");
+
+    let status = wait_for_exit(&mut *child, &rx, &mut pty_bytes, deadline).expect("wait bash exit");
+    drop(rx);
+    let _ = reader_thread.join();
+
+    let pty_str = String::from_utf8_lossy(&pty_bytes);
+    assert!(status.success(), "bash PTY exited non-zero: {pty_str:?}");
+    assert!(pty_str.contains("ML_1") && pty_str.contains("ML_2"));
+    assert!(pty_str.contains("STAGE_DETACHED"));
+
+    // 5. Verify Stage A fallback when STRIDE_DISABLE_BUILTIN=1.
+    let stage_a = std::process::Command::new("/bin/bash")
+        .args([
+            "--noprofile",
+            "--norc",
+            "-c",
+            r#"eval "$("$1" init bash --with-z)"; echo "STAGE=$__stride_stage""#,
+            "bash",
+            bin.to_str().expect("utf8 bin"),
+        ])
+        .env("HOME", td.path())
+        .env("STRIDE_DB", &db)
+        .env("STRIDE_DISABLE_BUILTIN", "1")
+        .output()
+        .expect("run stage A");
+    assert!(stage_a.status.success());
+    let sa_txt = String::from_utf8(stage_a.stdout).expect("utf8");
+    assert!(
+        sa_txt.contains("STAGE=A"),
+        "unexpected Stage A output: {sa_txt:?}"
+    );
+}
