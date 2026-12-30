@@ -26,17 +26,22 @@ OPTIONS:
       --no-color              Disable ANSI color output
       --json[=compact|full]   Emit deterministic seam.diff.v1 JSON envelope and exit
       --jsonl                 Stream deterministic seam.file_diff.v1 JSONL and exit
+      --inline                Render directly to stdout without AltScreen / /dev/tty
+      --paging=<never|auto|always> Control pager mode (--paging=never == --inline)
+      --hex                   Force O(1) 16-byte Hex inspector view
       --exit-code             Exit 1 when differences exist, 0 when clean
-      --pick-hunk             Write selected hunk (Y) as clean unified patch to stdout
+      --pick-hunk             Mark hunks (Space) and emit clean unified patch (Y/Enter) to stdout
+      --locate                Print path:line:col to stdout on Enter for zero-fork $EDITOR handoff
   -h, --help                  Show this help text
   -V, --version               Show version
 ";
 
-/// Machine output format selection.
+/// Machine or inline output format selection.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum OutputMode {
     #[default]
     Interactive,
+    Inline,
     JsonCompact,
     JsonFull,
     Jsonl,
@@ -59,13 +64,15 @@ pub struct CliConfig {
     pub pathspecs: Vec<String>,
 }
 
-/// Auxiliary boolean CLI switches.
+/// Auxiliary boolean CLI switches (`6` fields <= 12).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CliFlags {
     pub no_sidebar: bool,
     pub no_color: bool,
     pub exit_code: bool,
     pub pick_hunk: bool,
+    pub hex: bool,
+    pub locate: bool,
 }
 
 impl Default for CliConfig {
@@ -131,6 +138,10 @@ fn parse_option(args: &[String], i: usize, cfg: &mut CliConfig) -> Result<usize,
         };
         return Ok(i.saturating_add(1));
     }
+    if let Some(val) = arg.strip_prefix("--paging=") {
+        parse_paging_val(val, cfg)?;
+        return Ok(i.saturating_add(1));
+    }
     if let Some(val) = arg.strip_prefix("--theme=") {
         cfg.theme = Some(val.to_string());
         return Ok(i.saturating_add(1));
@@ -162,6 +173,9 @@ fn parse_flag_only(arg: &str, i: usize, cfg: &mut CliConfig) -> Option<usize> {
         "--no-color" => cfg.flags.no_color = true,
         "--json" => cfg.output_mode = OutputMode::JsonCompact,
         "--jsonl" => cfg.output_mode = OutputMode::Jsonl,
+        "--inline" => cfg.output_mode = OutputMode::Inline,
+        "--hex" => cfg.flags.hex = true,
+        "--locate" => cfg.flags.locate = true,
         "--exit-code" => cfg.flags.exit_code = true,
         "--pick-hunk" => cfg.flags.pick_hunk = true,
         _ => return None,
@@ -190,8 +204,29 @@ fn parse_value_option(
             cfg.theme = Some(val.clone());
             Ok(i.saturating_add(2))
         }
+        "--paging" => {
+            let val = args
+                .get(i.saturating_add(1))
+                .ok_or_else(|| "missing value for --paging".to_string())?;
+            parse_paging_val(val, cfg)?;
+            Ok(i.saturating_add(2))
+        }
         other => Err(format!("unrecognized option '{other}' (try --help)")),
     }
+}
+
+fn parse_paging_val(val: &str, cfg: &mut CliConfig) -> Result<(), String> {
+    match val {
+        "never" => cfg.output_mode = OutputMode::Inline,
+        "auto" => cfg.quit_if_one_screen = true,
+        "always" => cfg.output_mode = OutputMode::Interactive,
+        other => {
+            return Err(format!(
+                "invalid --paging mode '{other}' (expected never|auto|always)"
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn parse_context_val(val: &str) -> Result<ContextRadius, String> {

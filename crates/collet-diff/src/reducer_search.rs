@@ -126,6 +126,8 @@ pub fn search_virtual_rows(
         DocumentKind::Diff(d) => {
             search_diff_blocks(&d.files, vidx, mode, &needle, case_sensitive, &mut hits);
         }
+        DocumentKind::Hex(h) => return h.search(query),
+        DocumentKind::JsonStream(j) => return j.search(query),
     }
     hits
 }

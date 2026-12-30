@@ -6,7 +6,10 @@ use collet_tui::{InputEvent, KeyCode, Modifiers, MouseKind};
 
 use crate::reducer::{FocusPane, SeamAction, SeamState, SearchState};
 use crate::reducer_search::{format_hunk_as_patch, osc52_sequence, search_virtual_rows};
-use crate::virtual_index::{ViewMode, clamp_viewport_scroll, next_hunk_index, prev_hunk_index};
+use crate::virtual_index::{
+    DocumentKind, ViewMode, VirtualDocIndex, clamp_viewport_scroll, next_hunk_index,
+    prev_hunk_index,
+};
 
 pub(crate) fn handle_input(state: &mut SeamState, ev: InputEvent, actions: &mut Vec<SeamAction>) {
     match ev {
@@ -170,7 +173,15 @@ fn handle_normal_key(
         KeyCode::Char('q') => actions.push(SeamAction::Quit),
         KeyCode::Char('j') | KeyCode::Down => state.scroll_by(1),
         KeyCode::Char('k') | KeyCode::Up => state.scroll_by(-1),
-        KeyCode::Char(' ') | KeyCode::PageDown => {
+        KeyCode::Char(' ') => {
+            if state.ui.pick_hunk && matches!(state.doc, DocumentKind::Diff(_)) {
+                toggle_mark_active_hunk(state);
+            } else {
+                let step = i32::try_from(state.body_rows()).unwrap_or(20);
+                state.scroll_by(step);
+            }
+        }
+        KeyCode::PageDown => {
             let step = i32::try_from(state.body_rows()).unwrap_or(20);
             state.scroll_by(step);
         }
@@ -250,7 +261,9 @@ fn handle_view_and_action_key(state: &mut SeamState, code: KeyCode, actions: &mu
         }
         KeyCode::Char('0') => state.nav.h_scroll = 0,
         KeyCode::Char('w') => state.ui.wrap_lines = !state.ui.wrap_lines,
-        KeyCode::Char('z') | KeyCode::Enter => state.toggle_gap_near_cursor(),
+        KeyCode::Char('t') => toggle_json_table_view(state),
+        KeyCode::Char('z') => handle_fold_key(state),
+        KeyCode::Enter => handle_enter_key(state, actions),
         KeyCode::Char('/') => {
             state.search.editing = true;
             state.search.backward = false;
@@ -263,6 +276,78 @@ fn handle_view_and_action_key(state: &mut SeamState, code: KeyCode, actions: &mu
         KeyCode::Char('y') => yank_active_hunk(state, actions, false),
         KeyCode::Char('Y') => yank_active_hunk(state, actions, true),
         _ => {}
+    }
+}
+
+fn toggle_mark_active_hunk(state: &mut SeamState) {
+    if state.vidx.hunk_table.is_empty() {
+        return;
+    }
+    let idx = state.nav.active_hunk;
+    if !state.marked_hunks.remove(&idx) {
+        state.marked_hunks.insert(idx);
+    }
+    state.toast = Some(format!(
+        "{} hunk(s) marked (Y or Enter to emit)",
+        state.marked_hunks.len()
+    ));
+}
+
+fn toggle_json_table_view(state: &mut SeamState) {
+    if let DocumentKind::JsonStream(ref mut j) = state.doc
+        && j.toggle_view_mode()
+    {
+        state.vidx = VirtualDocIndex::build(&state.doc);
+        state.clamp_scroll();
+    }
+}
+
+fn handle_fold_key(state: &mut SeamState) {
+    match &mut state.doc {
+        DocumentKind::JsonStream(j) => {
+            if j.toggle_fold_at_row(state.nav.scroll_top as usize) {
+                state.vidx = VirtualDocIndex::build(&state.doc);
+                state.clamp_scroll();
+            }
+        }
+        _ => state.toggle_gap_near_cursor(),
+    }
+}
+
+fn handle_enter_key(state: &mut SeamState, actions: &mut Vec<SeamAction>) {
+    if state.ui.locate {
+        if let Some(loc) = format_locate_target(state) {
+            actions.push(SeamAction::LocateStdout(loc));
+            actions.push(SeamAction::Quit);
+        }
+        return;
+    }
+    if state.ui.pick_hunk && matches!(state.doc, DocumentKind::Diff(_)) {
+        yank_active_hunk(state, actions, true);
+        return;
+    }
+    handle_fold_key(state);
+}
+
+fn format_locate_target(state: &SeamState) -> Option<String> {
+    match &state.doc {
+        DocumentKind::Diff(_) => {
+            let (file, hunk_opt) = state.active_file_and_hunk()?;
+            let line = hunk_opt.map_or(1, |h| h.new_start.max(1));
+            Some(format!("{}:{line}:1\n", file.effective_path()))
+        }
+        DocumentKind::PlainText(p) => {
+            let line = state.nav.scroll_top.saturating_add(1);
+            Some(format!("{}:{line}:1\n", p.title))
+        }
+        DocumentKind::Hex(h) => {
+            let offset = crate::hex::hex_row_offset(state.nav.scroll_top as usize);
+            Some(format!("{}:{offset}:1\n", h.title))
+        }
+        DocumentKind::JsonStream(j) => {
+            let line = state.nav.scroll_top.saturating_add(1);
+            Some(format!("{}:{line}:1\n", j.title))
+        }
     }
 }
 
@@ -279,6 +364,37 @@ fn step_hunk(state: &mut SeamState, forward: bool) {
 }
 
 fn yank_active_hunk(state: &mut SeamState, actions: &mut Vec<SeamAction>, to_stdout: bool) {
+    match &state.doc {
+        DocumentKind::Hex(h) => {
+            let row_txt = h.format_row_plain(state.nav.scroll_top as usize);
+            actions.push(SeamAction::YankOsc52(osc52_sequence(&row_txt)));
+            state.toast = Some("yanked hex row via OSC 52".to_string());
+            return;
+        }
+        DocumentKind::JsonStream(j) => {
+            let row_txt = j.format_visible_row_plain(state.nav.scroll_top as usize);
+            actions.push(SeamAction::YankOsc52(osc52_sequence(&row_txt)));
+            state.toast = Some("yanked JSON row via OSC 52".to_string());
+            return;
+        }
+        DocumentKind::PlainText(p) => {
+            if let Some(raw) = p.lines.get(state.nav.scroll_top as usize) {
+                let s = String::from_utf8_lossy(raw);
+                actions.push(SeamAction::YankOsc52(osc52_sequence(&s)));
+                state.toast = Some("yanked line via OSC 52".to_string());
+            }
+            return;
+        }
+        DocumentKind::Diff(_) => {}
+    }
+
+    if (to_stdout || state.ui.pick_hunk) && !state.marked_hunks.is_empty() {
+        let patch = format_marked_hunks(state);
+        actions.push(SeamAction::PickHunkStdout(patch));
+        actions.push(SeamAction::Quit);
+        return;
+    }
+
     let Some((file, Some(hunk))) = state.active_file_and_hunk() else {
         state.toast = Some("no hunk selected".to_string());
         return;
@@ -296,6 +412,22 @@ fn yank_active_hunk(state: &mut SeamState, actions: &mut Vec<SeamAction>, to_std
             hunk.lines_deleted
         ));
     }
+}
+
+fn format_marked_hunks(state: &SeamState) -> String {
+    let DocumentKind::Diff(ref d) = state.doc else {
+        return String::new();
+    };
+    let mut out = String::new();
+    for &h_pos in &state.marked_hunks {
+        if let Some(entry) = state.vidx.hunk_table.get(h_pos)
+            && let Some(file) = d.files.get(entry.file_idx as usize)
+            && let Some(hunk) = file.hunks().get(entry.hunk_idx as usize)
+        {
+            out.push_str(&format_hunk_as_patch(file, hunk));
+        }
+    }
+    out
 }
 
 fn yank_file_location(state: &mut SeamState, actions: &mut Vec<SeamAction>) {

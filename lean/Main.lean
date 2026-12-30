@@ -376,6 +376,24 @@ def main (args : List String) : IO UInt32 := do
     let cl := Collet.Diff.clampScroll tot (parseNat hS) (parseNat focusS) (parseNat scrollS)
     IO.println s!"{tot}|{lookStr}|{nxtStr}:{prvStr}|{cl}"
     return 0
+  | ["diff", "hex", offS] =>
+    let off := parseNat offS
+    let (r, c) := Collet.Diff.hexOffsetToRowCol off
+    let back := Collet.Diff.hexRowColToOffset r c
+    IO.println s!"{r}:{c}:{back}"
+    return 0
+  | ["diff", "json-fold", c0S, c1S] =>
+    let tree : Collet.Diff.JsonTree :=
+      .node 0 (parseBool01 c0S)
+        (.node 1 (parseBool01 c1S)
+          (.node 2 false .nil (.node 3 false .nil .nil))
+          (.node 4 false .nil .nil))
+        .nil
+    let all := Collet.Diff.preorderAll tree
+    let vis := Collet.Diff.visiblePreorder tree
+    let sub := if Collet.Diff.isSubseq vis all then "1" else "0"
+    IO.println s!"{sub}|{formatNatCsv vis}|{formatNatCsv all}"
+    return 0
   | ["index", "redact", envSkipS, cmdCsv] =>
     let rawCmd := String.ofList (parseCodepoints cmdCsv)
     match Collet.Index.decidePersist rawCmd (parseBool01 envSkipS) with

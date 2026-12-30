@@ -82,6 +82,8 @@ private def auditedTheorems : List Name := [
   `Collet.Diff.hunkNav_empty_safe,
   `Collet.Diff.nextHunk_prevHunk_inverse,
   `Collet.Diff.clampScroll_bounds,
+  `Collet.Diff.hex_row_offset_bijection,
+  `Collet.Diff.json_fold_preserves_preorder,
   -- Collet.Index (Clamps + Laws I–VI: all 16 domain theorems + 5 clamps)
   `Collet.Index.clampPromptBudgetCols_bounds,
   `Collet.Index.clampNestingDepth_le_64,
@@ -261,6 +263,12 @@ private def colletSpecs : List ClaimSpec := [
   { fn := `Collet.Diff.clampScroll,
     theorems := [`Collet.Diff.clampScroll_bounds],
     mutants := ["diff-clampScroll"] },
+  { fn := `Collet.Diff.hexRowColToOffset,
+    theorems := [`Collet.Diff.hex_row_offset_bijection],
+    mutants := ["diff-hex-bijection"] },
+  { fn := `Collet.Diff.visiblePreorder,
+    theorems := [`Collet.Diff.json_fold_preserves_preorder],
+    mutants := ["diff-json-fold-preorder"] },
   -- Collet.Index (Laws I–IV calibration: M_IDX_01..M_IDX_04 + fuzzy)
   { fn := `Collet.Index.fitPromptLine1,
     theorems := [

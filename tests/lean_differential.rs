@@ -6,10 +6,11 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use collet_diff::{
-    BlockKind, BlockSummary, ContextRadius, DiffLine, EditOp, LineId, LineInterner, LineOrigin,
-    ViewMode, VirtualDocIndex, WhitespaceMode, apply_edit_script, clamp_viewport_scroll,
-    coalesce_hunks, compute_split_geom, diff_ids, next_hunk_index, prev_hunk_index,
-    slide_ambiguous_clusters, split_lines, split_pair_hunk, trim_prefix_suffix_bytes,
+    BlockKind, BlockSummary, ContextRadius, DiffLine, EditOp, JsonStreamDoc, LineId, LineInterner,
+    LineOrigin, ViewMode, VirtualDocIndex, WhitespaceMode, apply_edit_script,
+    clamp_viewport_scroll, coalesce_hunks, compute_split_geom, diff_ids, hex_offset_to_row_col,
+    hex_row_col_to_offset, next_hunk_index, prev_hunk_index, slide_ambiguous_clusters, split_lines,
+    split_pair_hunk, trim_prefix_suffix_bytes,
 };
 use collet_index::{
     Completeness, F_MAX_Q16, GIT_STATUS_MODIFIED, GitPromptWire, HALF_LIFE_MS, IncompleteReason,
@@ -1529,5 +1530,33 @@ proptest! {
         );
         let lean_out = run_oracle(&oracle_args);
         prop_assert_eq!(rust_fmt, lean_out);
+    }
+}
+
+#[test]
+fn diff_hex_bijection_and_json_fold_match_lean() {
+    for off in [0usize, 1, 15, 16, 17, 31, 32, 255, 256, 4097, 65535] {
+        let (r, c) = hex_offset_to_row_col(off);
+        let back = hex_row_col_to_offset(r, c);
+        let lean = run_oracle(&["diff".into(), "hex".into(), off.to_string()]);
+        assert_eq!(format!("{r}:{c}:{back}"), lean);
+    }
+
+    // Verify JSON fold preorder matches Lean across all 4 fold combinations on a 5-node tree.
+    let raw = br#"{"a":{"x":1,"y":2},"b":3}"#;
+    for (c0, c1) in [(false, false), (false, true), (true, false), (true, true)] {
+        let mut doc = JsonStreamDoc::parse("test.json", raw).expect("parse json");
+        doc.nodes[0].collapsed = c0;
+        doc.nodes[1].collapsed = c1;
+        doc.rebuild_visible_tree();
+        let vis_csv = encode_nats(&doc.visible_tree_nodes);
+        let all_csv = encode_nats(&(0..doc.nodes.len()).collect::<Vec<_>>());
+        let lean = run_oracle(&[
+            "diff".into(),
+            "json-fold".into(),
+            if c0 { "1" } else { "0" }.into(),
+            if c1 { "1" } else { "0" }.into(),
+        ]);
+        assert_eq!(format!("1|{vis_csv}|{all_csv}"), lean);
     }
 }

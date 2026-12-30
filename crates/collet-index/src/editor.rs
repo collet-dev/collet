@@ -251,6 +251,7 @@ impl LineEditor {
         self.buf = prev.buf;
         self.cursor = prev.cursor;
         self.clamp_cursor_valid();
+        self.cursor.preferred_col = self.cursor.visual_col;
         true
     }
 

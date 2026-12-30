@@ -1575,4 +1575,137 @@ theorem clampScroll_bounds (total height focus scroll : Nat) :
       · omega
       · split <;> omega
 
+/-! ### Law VII — Hex Row/Offset Bijection & JSON Fold Preorder Preservation (RFC-0005, Issue #27) -/
+
+/-- Convert a linear byte offset into `(row, col)` in a 16-byte hex grid. -/
+def hexOffsetToRowCol (off : Nat) : Nat × Nat :=
+  (off / 16, off % 16)
+
+/-- Reconstruct a linear byte offset from `(row, col)` in a 16-byte hex grid. -/
+def hexRowColToOffset (row col : Nat) : Nat :=
+  row * 16 + col
+
+/-- Exact bijection between byte offsets and `(row, col)` coordinates with `col < 16`. -/
+theorem hex_row_offset_bijection (off row col : Nat) :
+    let rc := hexOffsetToRowCol off
+    hexRowColToOffset rc.1 rc.2 = off ∧ rc.2 < 16 ∧
+      (col < 16 → hexOffsetToRowCol (hexRowColToOffset row col) = (row, col)) := by
+  unfold hexOffsetToRowCol hexRowColToOffset
+  dsimp only
+  refine ⟨?_, ?_, ?_⟩
+  · have h := Nat.div_add_mod off 16
+    omega
+  · exact Nat.mod_lt off (by decide)
+  · intro hcol
+    have h1 : (row * 16 + col) / 16 = row := by omega
+    have h2 : (row * 16 + col) % 16 = col := by omega
+    exact Prod.ext h1 h2
+
+/-- First-child / next-sibling encoding of an arbitrary rose JSON tree. -/
+inductive JsonTree where
+  | nil
+  | node (id : Nat) (collapsed : Bool) (child : JsonTree) (sibling : JsonTree)
+  deriving Repr, DecidableEq
+
+/-- Full preorder traversal of all node IDs in a `JsonTree`. -/
+def preorderAll : JsonTree → List Nat
+  | .nil => []
+  | .node id _ child sib => id :: (preorderAll child ++ preorderAll sib)
+
+/-- Visible preorder traversal respecting `collapsed` fold flags. -/
+def visiblePreorder : JsonTree → List Nat
+  | .nil => []
+  | .node id collapsed child sib =>
+    id :: ((if collapsed then [] else visiblePreorder child) ++ visiblePreorder sib)
+
+/-- Order-preserving subsequence predicate over `List Nat`. -/
+def isSubseq : List Nat → List Nat → Bool
+  | [], _ => true
+  | _ :: _, [] => false
+  | a :: as, b :: bs =>
+    if a == b then isSubseq as bs else isSubseq (a :: as) bs
+
+private theorem isSubseq_cons_self (x : Nat) (xs ys : List Nat)
+    (h : isSubseq xs ys = true) : isSubseq (x :: xs) (x :: ys) = true := by
+  simp [isSubseq, h]
+
+private theorem isSubseq_drop_and_pad (bs : List Nat) :
+    (∀ a as, isSubseq (a :: as) bs = true → isSubseq as bs = true) ∧
+    (∀ xs b, isSubseq xs bs = true → isSubseq xs (b :: bs) = true) := by
+  induction bs with
+  | nil =>
+    refine ⟨fun a as h => by simp [isSubseq] at h, fun xs b h => ?_⟩
+    cases xs with
+    | nil => rfl
+    | cons _ _ => simp [isSubseq] at h
+  | cons c cs ih =>
+    have hdrop : ∀ a as, isSubseq (a :: as) (c :: cs) = true → isSubseq as (c :: cs) = true := by
+      intro a as h
+      unfold isSubseq at h
+      split at h
+      · exact ih.2 as c h
+      · exact ih.2 as c (ih.1 a as h)
+    have hpad : ∀ xs b, isSubseq xs (c :: cs) = true → isSubseq xs (b :: c :: cs) = true := by
+      intro xs b h
+      cases xs with
+      | nil => rfl
+      | cons a as =>
+        unfold isSubseq
+        split
+        · exact hdrop a as h
+        · exact h
+    exact ⟨hdrop, hpad⟩
+
+private theorem isSubseq_cons_right (xs : List Nat) (b : Nat) (bs : List Nat)
+    (h : isSubseq xs bs = true) : isSubseq xs (b :: bs) = true :=
+  (isSubseq_drop_and_pad bs).2 xs b h
+
+private theorem isSubseq_append_left (xs ys zs : List Nat)
+    (h : isSubseq xs zs = true) : isSubseq xs (ys ++ zs) = true := by
+  induction ys with
+  | nil => simpa using h
+  | cons y yt ih =>
+    simpa [List.cons_append] using isSubseq_cons_right xs y (yt ++ zs) ih
+
+private theorem isSubseq_append (x1 x2 y1 y2 : List Nat)
+    (h1 : isSubseq x1 y1 = true) (h2 : isSubseq x2 y2 = true) :
+    isSubseq (x1 ++ x2) (y1 ++ y2) = true := by
+  induction y1 generalizing x1 with
+  | nil =>
+    cases x1 with
+    | nil => simpa using h2
+    | cons _ _ => simp [isSubseq] at h1
+  | cons b bs ih =>
+    cases x1 with
+    | nil =>
+      simpa using isSubseq_append_left x2 (b :: bs) y2 h2
+    | cons a as =>
+      unfold isSubseq at h1
+      split at h1
+      · rename_i heq
+        have hab : a = b := eq_of_beq heq
+        subst hab
+        simpa [List.cons_append] using isSubseq_cons_self a (as ++ x2) (bs ++ y2) (ih as h1)
+      · simpa [List.cons_append] using isSubseq_cons_right ((a :: as) ++ x2) b (bs ++ y2) (ih (a :: as) h1)
+
+/-- Folding any subset of JSON subtrees preserves strict preorder subsequence order
+and always retains the root node at the head of every non-empty tree. -/
+theorem json_fold_preserves_preorder (t : JsonTree) :
+    isSubseq (visiblePreorder t) (preorderAll t) = true ∧
+      (∀ id col ch sib, t = .node id col ch sib → (visiblePreorder t).head? = some id) := by
+  refine ⟨?_, ?_⟩
+  · induction t with
+    | nil => rfl
+    | node id collapsed child sib ihc ihs =>
+      unfold visiblePreorder preorderAll
+      apply isSubseq_cons_self
+      apply isSubseq_append
+      · cases collapsed
+        · simpa using ihc
+        · simp [isSubseq]
+      · exact ihs
+  · intro id col ch sib heq
+    subst heq
+    rfl
+
 end Collet.Diff

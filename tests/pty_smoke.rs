@@ -1486,3 +1486,156 @@ fn stride_bash_stage_a_and_stage_b_interactive_pty() {
         "unexpected Stage A output: {sa_txt:?}"
     );
 }
+
+#[test]
+fn seam_universal_presenter_hex_inline_json_fifo_multi_hunk_and_locate() {
+    let seam = seam_bin_path();
+    let gauge = gauge_bin_path();
+    let td = TempDir::new().expect("tempdir");
+
+    // 1. seam --hex --inline on binary file (zero /dev/tty open!)
+    let bin_path = td.path().join("sample.bin");
+    std::fs::write(
+        &bin_path,
+        b"\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00hello",
+    )
+    .expect("write bin");
+    let hex_out = std::process::Command::new(&seam)
+        .args(["--hex", "--inline", "--no-color"])
+        .arg(&bin_path)
+        .output()
+        .expect("run seam --hex --inline");
+    assert!(hex_out.status.success());
+    let hex_txt = String::from_utf8(hex_out.stdout).expect("utf8");
+    assert!(hex_txt.contains("00000000 │ 7f 45 4c 46"));
+    assert!(hex_txt.contains("│ .ELF"));
+    assert!(hex_txt.contains("hello"));
+
+    // 2. Auto-hex on binary file without --hex flag (--paging=never)
+    let auto_hex = std::process::Command::new(&seam)
+        .args(["--paging=never", "--no-color"])
+        .arg(&bin_path)
+        .output()
+        .expect("run auto hex");
+    assert!(auto_hex.status.success());
+    assert!(
+        String::from_utf8(auto_hex.stdout)
+            .expect("utf8")
+            .contains("7f 45 4c 46")
+    );
+
+    // 3. gauge --jsonl -n 1 | seam --inline (auto-detected JsonStream table!)
+    let pipe_out = std::process::Command::new("/bin/bash")
+        .args([
+            "-c",
+            r#""$1" --jsonl -i 10 -n 1 | "$2" --inline --no-color"#,
+            "bash",
+            gauge.to_str().expect("gauge"),
+            seam.to_str().expect("seam"),
+        ])
+        .output()
+        .expect("run gauge --jsonl | seam --inline");
+    assert!(pipe_out.status.success());
+    let pipe_txt = String::from_utf8(pipe_out.stdout).expect("utf8");
+    assert!(
+        pipe_txt.contains("gauge.snapshot.v1"),
+        "expected gauge.snapshot.v1 in inline JsonStream output: {pipe_txt:?}"
+    );
+
+    // 4. hyperfine --export-json auto-table formatting
+    let hf_path = td.path().join("bench.json");
+    std::fs::write(
+        &hf_path,
+        r#"{"results":[{"command":"seam","mean":0.004,"stddev":0.0005,"min":0.003,"max":0.005},{"command":"delta","mean":0.012,"stddev":0.001,"min":0.010,"max":0.014}]}"#,
+    )
+    .expect("write hyperfine json");
+    let hf_out = std::process::Command::new(&seam)
+        .args(["--inline", "--no-color"])
+        .arg(&hf_path)
+        .output()
+        .expect("run seam --inline bench.json");
+    assert!(hf_out.status.success());
+    let hf_txt = String::from_utf8(hf_out.stdout).expect("utf8");
+    assert!(hf_txt.contains("MEAN ± σ"));
+    assert!(hf_txt.contains("3.00x"));
+
+    // 5. Bash FIFO process substitution: seam --inline <(cmd1) <(cmd2)
+    let fifo_out = std::process::Command::new("/bin/bash")
+        .args([
+            "-c",
+            r#""$1" --inline --no-color <(printf 'alpha\nbeta\n') <(printf 'alpha\ngamma\n')"#,
+            "bash",
+            seam.to_str().expect("seam"),
+        ])
+        .output()
+        .expect("run seam FIFO diff");
+    assert!(fifo_out.status.success());
+    let fifo_txt = String::from_utf8(fifo_out.stdout).expect("utf8");
+    assert!(fifo_txt.contains("-beta"), "missing -beta in {fifo_txt:?}");
+    assert!(
+        fifo_txt.contains("+gamma"),
+        "missing +gamma in {fifo_txt:?}"
+    );
+
+    // 6. --locate emits path:line:col on Enter in a real PTY
+    let src_file = td.path().join("hello.rs");
+    let mut big_src = String::new();
+    for i in 1..=30 {
+        big_src.push_str(&format!("fn f_{i}() {{}}\n"));
+    }
+    std::fs::write(&src_file, &big_src).expect("write hello.rs");
+    let loc_out_file = td.path().join("locate.out");
+    let pty_system = native_pty_system();
+    let pair = pty_system
+        .openpty(PtySize {
+            rows: 20,
+            cols: 80,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .expect("openpty");
+    let mut cmd = CommandBuilder::new("sh");
+    cmd.args([
+        "-c",
+        r#""$1" --locate "$2" > "$3""#,
+        "sh",
+        seam.to_str().expect("seam"),
+        src_file.to_str().expect("src"),
+        loc_out_file.to_str().expect("out"),
+    ]);
+    cmd.env("TERM", "xterm-256color");
+    let mut reader = pair.master.try_clone_reader().expect("reader");
+    let mut writer = pair.master.take_writer().expect("writer");
+    let mut child = pair.slave.spawn_command(cmd).expect("spawn seam --locate");
+    drop(pair.slave);
+    let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(32);
+    let t = std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        while let Ok(n @ 1..) = reader.read(&mut buf) {
+            if tx.send(buf[..n].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut pty_bytes = Vec::new();
+    while !pty_bytes.windows(4).any(|w| w == b"seam") {
+        let chunk = rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("wait seam --locate render");
+        pty_bytes.extend_from_slice(&chunk);
+    }
+    writer
+        .write_all(b"j\r")
+        .expect("scroll down 1 line and Enter");
+    writer.flush().expect("flush");
+    let st = wait_for_exit(&mut *child, &rx, &mut pty_bytes, deadline).expect("wait locate");
+    drop(rx);
+    let _ = t.join();
+    assert!(st.success());
+    let loc_txt = std::fs::read_to_string(&loc_out_file).expect("read locate out");
+    assert!(
+        loc_txt.trim().ends_with("hello.rs:2:1"),
+        "expected hello.rs:2:1, got {loc_txt:?}"
+    );
+}

@@ -4,10 +4,13 @@
 
 #![forbid(unsafe_code)]
 
+pub mod hex;
 pub mod histogram;
 pub mod hunks;
 pub mod intern;
 pub mod intraline;
+pub mod json_doc;
+mod json_table;
 pub mod model;
 mod myers;
 pub mod patch;
@@ -16,13 +19,19 @@ mod reducer_keys;
 pub mod reducer_search;
 pub mod render;
 mod render_chrome;
+pub mod render_inline;
 mod render_panes;
 pub mod schema;
 pub mod syntax;
 pub mod syntax_contrast;
 pub mod syntax_tables;
 pub mod virtual_index;
+mod virtual_nav;
 
+pub use hex::{
+    HEX_BYTES_PER_ROW, HexDocument, ascii_preview_char, hex_byte_style, hex_offset_to_row_col,
+    hex_row_col_to_offset, hex_row_count, hex_row_offset,
+};
 pub use histogram::{
     DiffScript, MAX_CHAIN_LEN, MAX_HIST_DEPTH, MYERS_D_CAP, apply_edit_script, diff_buffers,
     diff_ids,
@@ -38,6 +47,10 @@ pub use intraline::{
     compute_intraline_pair, pair_modified_region, similarity_bps, tokenize_lexical,
     trim_prefix_suffix, trim_prefix_suffix_bytes,
 };
+pub use json_doc::{
+    JsonNodeKind, JsonStreamDoc, JsonTable, JsonTreeNode, JsonViewMode, apportion_json_table,
+    sniff_json_stream,
+};
 pub use model::{
     ByteSpan, ContextRadius, DiffAlgorithm, DiffLine, EditOp, FileDiff, FileMeta, FilePayload,
     FileStatus, Hunk, LineId, LineOrigin, PaneCols, Region, SimilarityBps, TextDiffPayload,
@@ -52,6 +65,7 @@ pub use reducer_search::{
     encode_base64, format_hunk_as_patch, osc52_sequence, search_virtual_rows,
 };
 pub use render::paint_seam_frame;
+pub use render_inline::render_inline;
 pub use schema::{
     ByteSpanV1, DiffAlgorithmV1, DiffLineV1, DiffSourceV1, FileMetaV1, FileStatusV1, HunkV1,
     KIND_DIFF_V1, KIND_FILE_DIFF_V1, KIND_TOTALS_V1, LineOriginV1, SeamDiffV1, SeamFileDiffV1,

@@ -13,14 +13,19 @@ use crate::model::{
 pub enum StreamKind {
     Unknown,
     UnifiedDiff,
+    JsonStream,
+    BinaryHex,
     PlainText,
 }
 
-/// Sniff whether the opening chunk of a stream is a unified diff / `git diff` patch.
+/// Sniff whether the opening chunk of a stream is a unified diff, binary payload, JSON/JSONL, or plain text.
 #[must_use]
 pub fn sniff_stream_kind(chunk: &[u8]) -> StreamKind {
     if chunk.is_empty() {
         return StreamKind::Unknown;
+    }
+    if crate::intern::is_binary_blob(chunk) {
+        return StreamKind::BinaryHex;
     }
     let mut saw_minus = false;
     for raw_line in chunk.split(|&b| b == b'\n').take(64) {
@@ -37,6 +42,9 @@ pub fn sniff_stream_kind(chunk: &[u8]) -> StreamKind {
         } else if saw_minus && line.starts_with(b"+++ ") {
             return StreamKind::UnifiedDiff;
         }
+    }
+    if crate::json_doc::sniff_json_stream(chunk) {
+        return StreamKind::JsonStream;
     }
     StreamKind::PlainText
 }

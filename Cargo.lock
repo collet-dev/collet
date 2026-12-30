@@ -149,6 +149,7 @@ dependencies = [
  "collet-tui",
  "memchr",
  "serde",
+ "serde_json",
  "tauten",
  "unicode-segmentation",
 ]

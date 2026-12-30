@@ -2,13 +2,51 @@
 //! for `seam` (RFC-0003 §3).
 
 use std::io::{self, Write};
+use std::os::fd::BorrowedFd;
 
 use collet_diff::{
     DiffSourceV1, DocumentKind, FileDiff, build_diff_envelope, build_file_envelope,
-    build_totals_envelope, compute_totals, format_hunk_as_patch,
+    build_totals_envelope, compute_totals, format_hunk_as_patch, render_inline,
 };
 use collet_schema::{to_canonical_json, to_jsonl_line};
+use collet_term::{ColorTier, SemanticTokens};
+use rustix::fs::{Mode, OFlags, openat};
+use rustix::io::read;
 use rustix::time::{ClockId, clock_gettime};
+
+/// Read a user-supplied file, symlink, or FIFO (`/dev/fd/N` from `<(...)`) safely up to `max_bytes`.
+pub fn read_target_at(
+    dir: BorrowedFd<'_>,
+    rel_path: &str,
+    max_bytes: usize,
+) -> io::Result<Vec<u8>> {
+    let fd = openat(
+        dir,
+        rel_path,
+        OFlags::RDONLY | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map_err(io::Error::from)?;
+    let mut out = Vec::new();
+    let mut chunk = [0u8; 32 * 1024];
+    loop {
+        match read(&fd, &mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                let take = n.min(max_bytes.saturating_sub(out.len()));
+                if let Some(slice) = chunk.get(..take) {
+                    out.extend_from_slice(slice);
+                }
+                if out.len() >= max_bytes {
+                    break;
+                }
+            }
+            Err(rustix::io::Errno::INTR) => continue,
+            Err(e) => return Err(io::Error::from(e)),
+        }
+    }
+    Ok(out)
+}
 
 /// Explicit wall + monotonic clock capability minted at `#[tauten::startup]`.
 #[derive(Clone, Copy, Debug)]
@@ -90,6 +128,18 @@ pub fn emit_diff_jsonl(
     Ok(())
 }
 
+/// Render any [`DocumentKind`] inline directly to `stdout` (`--paging=never` / `--inline`).
+pub fn emit_inline(
+    doc: &DocumentKind,
+    cols: u16,
+    tokens: &SemanticTokens,
+    tier: ColorTier,
+) -> io::Result<()> {
+    let rendered = render_inline(doc, cols, tokens, tier);
+    let _ = write_stdout_epipe_safe(rendered.as_bytes())?;
+    Ok(())
+}
+
 /// Print a small document directly to `stdout` for `-F` / `--quit-if-one-screen`.
 pub fn print_one_screen_plain(doc: &DocumentKind) -> io::Result<()> {
     let mut out = String::new();
@@ -106,6 +156,10 @@ pub fn print_one_screen_plain(doc: &DocumentKind) -> io::Result<()> {
                     out.push_str(&format_hunk_as_patch(f, h));
                 }
             }
+        }
+        DocumentKind::Hex(_) | DocumentKind::JsonStream(_) => {
+            let tokens = SemanticTokens::for_palette(collet_term::PaletteId::AnsiInherited);
+            out = render_inline(doc, 100, &tokens, ColorTier::NoColor);
         }
     }
     let _ = write_stdout_epipe_safe(out.as_bytes())?;

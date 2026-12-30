@@ -6,6 +6,8 @@
 use collet_term::{ColorTier, SemanticTokens, SgrStyle};
 use collet_tui::{CellGrid, CursorPlacement, ViewportGeom};
 
+use crate::hex::paint_hex_row;
+use crate::json_doc::paint_json_row;
 use crate::model::{FileDiff, FilePayload, Hunk};
 use crate::reducer::{FocusPane, SeamState};
 use crate::render_chrome::{
@@ -180,6 +182,12 @@ fn paint_virtual_block_row(
                 .unwrap_or(LangId::PLAIN);
             paint_diff_block_row(state, file, lang, target, ctx, grid);
         }
+        DocumentKind::Hex(h) => {
+            paint_hex_row(grid, target.row, h, target.inner, ctx);
+        }
+        DocumentKind::JsonStream(j) => {
+            paint_json_row(grid, target.row, j, target.inner, ctx);
+        }
     }
 }
 
@@ -196,12 +204,14 @@ fn paint_diff_block_row(
         BlockKind::FileNotice => paint_file_notice(grid, t.row, file, ctx),
         BlockKind::HunkHeader { hunk_idx } => {
             if let Some(hunk) = file.hunks().get(hunk_idx as usize) {
-                let is_active = state
+                let hunk_pos = state
                     .vidx
                     .hunk_table
-                    .get(state.nav.active_hunk)
-                    .is_some_and(|e| e.file_idx == t.blk.file_idx && e.hunk_idx == hunk_idx);
-                paint_hunk_header(grid, t.row, hunk, is_active, ctx);
+                    .iter()
+                    .position(|e| e.file_idx == t.blk.file_idx && e.hunk_idx == hunk_idx);
+                let is_active = hunk_pos == Some(state.nav.active_hunk);
+                let is_marked = hunk_pos.is_some_and(|p| state.marked_hunks.contains(&p));
+                paint_hunk_header(grid, t.row, hunk, is_active, is_marked, ctx);
             }
         }
         BlockKind::HunkContextRun {
@@ -243,7 +253,7 @@ fn paint_diff_block_row(
             expanded,
             ..
         } => paint_gap_row(grid, file, lang, (old_start, line_count, expanded), t, ctx),
-        BlockKind::PlainLines { .. } => {}
+        BlockKind::PlainLines { .. } | BlockKind::HexRows { .. } | BlockKind::JsonRows { .. } => {}
     }
 }
 
@@ -373,6 +383,7 @@ mod tests {
                 initial_mode: ViewMode::Split,
                 hide_sidebar: true,
                 pick_hunk: false,
+                locate: false,
             },
             false,
         );

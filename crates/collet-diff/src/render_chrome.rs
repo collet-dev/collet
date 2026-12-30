@@ -20,10 +20,17 @@ pub(crate) fn paint_top_bar(
     let title = match &state.doc {
         DocumentKind::Diff(d) => format!(" seam — {}", sanitize(&d.source_label)),
         DocumentKind::PlainText(p) => format!(" seam — {}", sanitize(&p.title)),
+        DocumentKind::Hex(h) => format!(" seam — {} ({} B)", sanitize(&h.title), h.bytes.len()),
+        DocumentKind::JsonStream(j) => format!(" seam — {}", sanitize(&j.title)),
     };
     let eff = state.effective_mode();
     let mode_badge = match (&state.doc, state.ui.view_mode, eff) {
         (DocumentKind::PlainText(_), _, _) => "[Pager]",
+        (DocumentKind::Hex(_), _, _) => "[Hex]",
+        (DocumentKind::JsonStream(j), _, _) => match j.view_mode {
+            crate::json_doc::JsonViewMode::Tree => "[JSON Tree]",
+            crate::json_doc::JsonViewMode::Table => "[JSON Table]",
+        },
         (_, ViewMode::Split, ViewMode::Split) => "[Split]",
         (_, ViewMode::Split, ViewMode::Unified) => "[Auto-Unified <80c]",
         (_, ViewMode::Unified, _) => "[Unified]",
@@ -118,6 +125,7 @@ pub(crate) fn paint_hunk_header(
     row: u16,
     hunk: &Hunk,
     is_active: bool,
+    is_marked: bool,
     ctx: PaintCtx<'_>,
 ) {
     let bg = ctx.tokens.planes.hunk_bg;
@@ -144,8 +152,9 @@ pub(crate) fn paint_hunk_header(
         .header_context
         .as_deref()
         .map_or(String::new(), |c| format!(" {}", sanitize(c)));
+    let mark = if is_marked { "[*] " } else { "" };
     let hdr = format!(
-        "@@ -{},{} +{},{} @@{ctx_tail}",
+        "{mark}@@ -{},{} +{},{} @@{ctx_tail}",
         hunk.old_start, hunk.old_count, hunk.new_start, hunk.new_count
     );
     let hdr_fg = if is_active {
@@ -198,6 +207,17 @@ pub(crate) fn paint_status_bar(
                 "line {}/{} ",
                 state.nav.scroll_top.saturating_add(1),
                 p.lines.len()
+            )
+        }
+        DocumentKind::Hex(h) => {
+            let off = crate::hex::hex_row_offset(state.nav.scroll_top as usize);
+            format!("0x{off:08x} / {} B ", h.bytes.len())
+        }
+        DocumentKind::JsonStream(j) => {
+            format!(
+                "row {}/{} ",
+                state.nav.scroll_top.saturating_add(1),
+                j.visible_row_count()
             )
         }
     };

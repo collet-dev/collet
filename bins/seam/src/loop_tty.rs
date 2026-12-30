@@ -7,9 +7,9 @@ use std::io;
 use std::os::fd::BorrowedFd;
 
 use collet_diff::{
-    DiffDocument, DocumentKind, FileDiff, PatchParser, PlainDocument, SeamAction, SeamEvent,
-    SeamReducer, SeamState, SeamUiConfig, StreamKind, ViewMode, apply_intraline_to_hunk,
-    paint_seam_frame, sniff_stream_kind,
+    DiffDocument, DocumentKind, FileDiff, HexDocument, JsonStreamDoc, PatchParser, PlainDocument,
+    SeamAction, SeamEvent, SeamReducer, SeamState, SeamUiConfig, StreamKind, ViewMode,
+    apply_intraline_to_hunk, paint_seam_frame, sniff_stream_kind,
 };
 use collet_term::{ColorTier, SemanticTokens};
 use collet_tty::TtyGuard;
@@ -162,7 +162,7 @@ impl StdinStreamer {
                     dirty = true;
                 }
             }
-            StreamKind::PlainText => {
+            StreamKind::PlainText | StreamKind::JsonStream | StreamKind::BinaryHex => {
                 let lines = split_stream_plain_lines(&mut self.plain_buf, bytes, self.eof);
                 if !lines.is_empty() {
                     let (s, _) = SeamReducer::reduce(state, SeamEvent::AppendPlainLines(lines));
@@ -215,11 +215,26 @@ fn split_stream_plain_lines(buf: &mut Vec<u8>, chunk: &[u8], eof: bool) -> Vec<V
 }
 
 /// Set `stdin_fd` to `O_NONBLOCK`, read initial chunk (up to 64 KiB or 8 ms deadline),
-/// sniff UnifiedDiff vs PlainText, and return initial [`DocumentKind`] + [`StdinStreamer`].
+/// sniff UnifiedDiff vs BinaryHex vs JsonStream vs PlainText, and return initial [`DocumentKind`] + [`StdinStreamer`].
 pub fn init_stdin_stream(
     stdin_fd: BorrowedFd<'_>,
     clock: SeamClock,
+    force_hex: bool,
 ) -> io::Result<(DocumentKind, StdinStreamer)> {
+    if force_hex {
+        let all = read_all_stdin(stdin_fd)?;
+        let len = all.len();
+        let doc = DocumentKind::Hex(HexDocument::new("stdin (hex)", all));
+        return Ok((doc, StdinStreamer::new_plain(Vec::new(), len, true)));
+    }
+    let (initial, eof) = read_initial_nonblock(stdin_fd, clock)?;
+    Ok(classify_initial_stdin(stdin_fd, initial, eof))
+}
+
+fn read_initial_nonblock(
+    stdin_fd: BorrowedFd<'_>,
+    clock: SeamClock,
+) -> io::Result<(Vec<u8>, bool)> {
     let flags = fcntl_getfl(stdin_fd).map_err(io::Error::from)?;
     fcntl_setfl(stdin_fd, flags | OFlags::NONBLOCK).map_err(io::Error::from)?;
 
@@ -250,7 +265,14 @@ pub fn init_stdin_stream(
             Err(e) => return Err(io::Error::from(e)),
         }
     }
+    Ok((initial, eof))
+}
 
+fn classify_initial_stdin(
+    stdin_fd: BorrowedFd<'_>,
+    mut initial: Vec<u8>,
+    eof: bool,
+) -> (DocumentKind, StdinStreamer) {
     match sniff_stream_kind(&initial) {
         StreamKind::UnifiedDiff | StreamKind::Unknown => {
             let mut parser = PatchParser::new();
@@ -263,16 +285,69 @@ pub fn init_stdin_stream(
             enrich_intraline(&mut files);
             let doc = DocumentKind::Diff(DiffDocument::new("stdin (patch)", files));
             let streamer = StdinStreamer::new_diff(parser, initial.len(), eof);
-            Ok((doc, streamer))
+            (doc, streamer)
+        }
+        StreamKind::BinaryHex => {
+            if !eof {
+                let rest = read_rest_nonblock(stdin_fd, initial.len());
+                initial.extend_from_slice(&rest);
+            }
+            let len = initial.len();
+            let doc = DocumentKind::Hex(HexDocument::new("stdin (hex)", initial));
+            (doc, StdinStreamer::new_plain(Vec::new(), len, true))
+        }
+        StreamKind::JsonStream => {
+            if !eof {
+                let rest = read_rest_nonblock(stdin_fd, initial.len());
+                initial.extend_from_slice(&rest);
+            }
+            let len = initial.len();
+            if let Some(jdoc) = JsonStreamDoc::parse("stdin (json)", &initial) {
+                return (
+                    DocumentKind::JsonStream(jdoc),
+                    StdinStreamer::new_plain(Vec::new(), len, true),
+                );
+            }
+            let mut tail = Vec::new();
+            let lines = split_stream_plain_lines(&mut tail, &initial, true);
+            let doc = DocumentKind::PlainText(PlainDocument::new("stdin", lines, true));
+            (doc, StdinStreamer::new_plain(tail, len, true))
         }
         StreamKind::PlainText => {
             let mut tail = Vec::new();
             let lines = split_stream_plain_lines(&mut tail, &initial, eof);
             let doc = DocumentKind::PlainText(PlainDocument::new("stdin", lines, true));
             let streamer = StdinStreamer::new_plain(tail, initial.len(), eof);
-            Ok((doc, streamer))
+            (doc, streamer)
         }
     }
+}
+
+fn read_rest_nonblock(stdin_fd: BorrowedFd<'_>, already: usize) -> Vec<u8> {
+    if let Ok(flags) = fcntl_getfl(stdin_fd) {
+        let _ = fcntl_setfl(stdin_fd, flags.difference(OFlags::NONBLOCK));
+    }
+    let mut out = Vec::new();
+    let mut buf = [0u8; 32 * 1024];
+    let mut total = already;
+    loop {
+        match read(stdin_fd, &mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                let take = n.min(MAX_STREAM_BYTES.saturating_sub(total));
+                if let Some(sl) = buf.get(..take) {
+                    out.extend_from_slice(sl);
+                }
+                total = total.saturating_add(take);
+                if total >= MAX_STREAM_BYTES {
+                    break;
+                }
+            }
+            Err(Errno::INTR) => continue,
+            Err(_) => break,
+        }
+    }
+    out
 }
 
 /// Read all of `stdin_fd` synchronously (used for `git diff | seam --json` / `--jsonl`).
@@ -372,6 +447,7 @@ fn run_tty_loop(
             initial_mode: ViewMode::Unified,
             hide_sidebar: true,
             pick_hunk: false,
+            locate: false,
         },
         false,
     );
@@ -456,6 +532,9 @@ fn pump_events(
                 }
                 SeamAction::PickHunkStdout(patch) => {
                     *picked_stdout = Some(patch);
+                }
+                SeamAction::LocateStdout(loc) => {
+                    *picked_stdout = Some(loc);
                 }
             }
         }

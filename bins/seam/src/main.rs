@@ -19,19 +19,23 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use collet_diff::{
-    DiffDocument, DiffSourceV1, DocumentKind, FileDiff, PlainDocument, SeamUiConfig,
-    apply_intraline_to_hunk, parse_unified_patch, split_lines,
+    DiffDocument, DiffSourceV1, DocumentKind, FileDiff, HexDocument, JsonStreamDoc, PlainDocument,
+    SeamUiConfig, StreamKind, apply_intraline_to_hunk, is_binary_blob, parse_unified_patch,
+    sniff_json_stream, sniff_stream_kind, split_lines,
 };
 use collet_schema::{EXIT_ERROR, EXIT_OK, EXIT_USAGE};
 use collet_term::{ColorTier, SemanticTokens, TermCaps, TermEnv};
 use rustix::fs::{AtFlags, Mode, OFlags, fstat, open, statat};
 
 use crate::cli::{CliConfig, HELP_TEXT, OutputMode, parse_args};
-use crate::git_loader::{load_git_diff, looks_like_git_revspec, read_file_at};
+use crate::git_loader::{load_git_diff, looks_like_git_revspec};
 use crate::git_rename::build_file_diff_from_bytes;
 use crate::git_tree::DiffOpts;
 use crate::loop_tty::{init_stdin_stream, read_all_stdin, run_interactive};
-use crate::output::{SeamClock, emit_diff_json, emit_diff_jsonl, write_stdout_epipe_safe};
+use crate::output::{
+    SeamClock, emit_diff_json, emit_diff_jsonl, emit_inline, read_target_at,
+    write_stdout_epipe_safe,
+};
 
 const MAX_PAGER_FILE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -43,6 +47,7 @@ struct StartupEnv {
     cwd: PathBuf,
     stdin_is_piped: bool,
     stdout_is_tty: bool,
+    cols: u16,
 }
 
 fn stdin_has_piped_input() -> bool {
@@ -61,8 +66,33 @@ fn exit_from_code(code: i32) -> ExitCode {
     ExitCode::from(u8::try_from(code).unwrap_or(1))
 }
 
-fn is_regular_file_at(cwd_fd: std::os::fd::BorrowedFd<'_>, path: &str) -> bool {
-    statat(cwd_fd, path, AtFlags::empty()).is_ok_and(|st| (st.st_mode & 0o170_000) == 0o100_000)
+fn is_readable_target_at(cwd_fd: std::os::fd::BorrowedFd<'_>, path: &str) -> bool {
+    statat(cwd_fd, path, AtFlags::empty()).is_ok_and(|st| {
+        let ftype = st.st_mode & 0o170_000;
+        ftype == 0o100_000 || ftype == 0o010_000 || ftype == 0o020_000
+    })
+}
+
+fn build_doc_from_bytes(cfg: &CliConfig, title: &str, bytes: Vec<u8>) -> DocumentKind {
+    if cfg.flags.hex || is_binary_blob(&bytes) {
+        return DocumentKind::Hex(HexDocument::new(title, bytes));
+    }
+    if sniff_json_stream(&bytes)
+        && let Some(jdoc) = JsonStreamDoc::parse(title, &bytes)
+    {
+        return DocumentKind::JsonStream(jdoc);
+    }
+    let fl = split_lines(&bytes);
+    let owned: Vec<Vec<u8>> = fl.lines.into_iter().map(<[u8]>::to_vec).collect();
+    DocumentKind::PlainText(PlainDocument::new(title, owned, fl.eof_newline))
+}
+
+#[derive(Clone, Copy)]
+struct RenderEnv {
+    clock: SeamClock,
+    tokens: SemanticTokens,
+    tier: ColorTier,
+    cols: u16,
 }
 
 fn emit_or_run_diff(
@@ -70,67 +100,92 @@ fn emit_or_run_diff(
     label: String,
     source: DiffSourceV1,
     files: Vec<FileDiff>,
-    clock: SeamClock,
-    tokens: SemanticTokens,
-    tier: ColorTier,
+    renv: RenderEnv,
 ) -> io::Result<bool> {
     let has_changes = !files.is_empty();
     match cfg.output_mode {
-        OutputMode::JsonCompact => emit_diff_json(source, &files, false, clock)?,
-        OutputMode::JsonFull => emit_diff_json(source, &files, true, clock)?,
-        OutputMode::Jsonl => emit_diff_jsonl(&files, false, clock)?,
+        OutputMode::JsonCompact => emit_diff_json(source, &files, false, renv.clock)?,
+        OutputMode::JsonFull => emit_diff_json(source, &files, true, renv.clock)?,
+        OutputMode::Jsonl => emit_diff_jsonl(&files, false, renv.clock)?,
+        OutputMode::Inline => {
+            let doc = DocumentKind::Diff(DiffDocument::new(label, files));
+            emit_inline(&doc, renv.cols, &renv.tokens, renv.tier)?;
+        }
         OutputMode::Interactive => {
             let doc = DocumentKind::Diff(DiffDocument::new(label, files));
             let ui_cfg = SeamUiConfig {
                 initial_mode: cfg.initial_mode,
                 hide_sidebar: cfg.flags.no_sidebar,
                 pick_hunk: cfg.flags.pick_hunk,
+                locate: cfg.flags.locate,
             };
-            run_interactive(doc, ui_cfg, tokens, tier, cfg.quit_if_one_screen, None)?;
+            run_interactive(
+                doc,
+                ui_cfg,
+                renv.tokens,
+                renv.tier,
+                cfg.quit_if_one_screen,
+                None,
+            )?;
         }
     }
     Ok(has_changes)
 }
 
-fn dispatch_stdin_mode(
-    cfg: &CliConfig,
-    clock: SeamClock,
-    tokens: SemanticTokens,
-    tier: ColorTier,
-) -> io::Result<bool> {
-    let stdin_fd = rustix::stdio::stdin();
-    if cfg.output_mode != OutputMode::Interactive {
-        let raw = read_all_stdin(stdin_fd)?;
-        let mut files = parse_unified_patch(&raw);
-        for f in &mut files {
-            if let collet_diff::FilePayload::Text(ref mut txt) = f.payload {
-                for h in &mut txt.hunks {
-                    apply_intraline_to_hunk(h);
-                }
+fn parse_stdin_patch_with_intraline(raw: &[u8]) -> Vec<FileDiff> {
+    let mut files = parse_unified_patch(raw);
+    for f in &mut files {
+        if let collet_diff::FilePayload::Text(ref mut txt) = f.payload {
+            for h in &mut txt.hunks {
+                apply_intraline_to_hunk(h);
             }
         }
+    }
+    files
+}
+
+fn dispatch_stdin_inline(cfg: &CliConfig, raw: Vec<u8>, renv: RenderEnv) -> io::Result<bool> {
+    let doc = if cfg.flags.hex {
+        DocumentKind::Hex(HexDocument::new("stdin (hex)", raw))
+    } else if sniff_stream_kind(&raw) == StreamKind::UnifiedDiff {
+        let files = parse_stdin_patch_with_intraline(&raw);
+        DocumentKind::Diff(DiffDocument::new("stdin (patch)", files))
+    } else {
+        build_doc_from_bytes(cfg, "stdin", raw)
+    };
+    emit_inline(&doc, renv.cols, &renv.tokens, renv.tier)?;
+    Ok(false)
+}
+
+fn dispatch_stdin_mode(cfg: &CliConfig, renv: RenderEnv) -> io::Result<bool> {
+    let stdin_fd = rustix::stdio::stdin();
+    if cfg.output_mode == OutputMode::Inline {
+        let raw = read_all_stdin(stdin_fd)?;
+        return dispatch_stdin_inline(cfg, raw, renv);
+    }
+    if cfg.output_mode != OutputMode::Interactive {
+        let raw = read_all_stdin(stdin_fd)?;
+        let files = parse_stdin_patch_with_intraline(&raw);
         return emit_or_run_diff(
             cfg,
             "stdin (patch)".to_string(),
             DiffSourceV1::StdinPatch,
             files,
-            clock,
-            tokens,
-            tier,
+            renv,
         );
     }
-
-    let (doc, streamer) = init_stdin_stream(stdin_fd, clock)?;
+    let (doc, streamer) = init_stdin_stream(stdin_fd, renv.clock, cfg.flags.hex)?;
     let ui_cfg = SeamUiConfig {
         initial_mode: cfg.initial_mode,
         hide_sidebar: cfg.flags.no_sidebar,
         pick_hunk: cfg.flags.pick_hunk,
+        locate: cfg.flags.locate,
     };
     run_interactive(
         doc,
         ui_cfg,
-        tokens,
-        tier,
+        renv.tokens,
+        renv.tier,
         cfg.quit_if_one_screen,
         Some((stdin_fd, streamer)),
     )?;
@@ -142,12 +197,10 @@ fn dispatch_two_files(
     cwd_fd: std::os::fd::BorrowedFd<'_>,
     old_p: &str,
     new_p: &str,
-    clock: SeamClock,
-    tokens: SemanticTokens,
-    tier: ColorTier,
+    renv: RenderEnv,
 ) -> io::Result<bool> {
-    let old_b = read_file_at(cwd_fd, old_p, MAX_PAGER_FILE_BYTES)?;
-    let new_b = read_file_at(cwd_fd, new_p, MAX_PAGER_FILE_BYTES)?;
+    let old_b = read_target_at(cwd_fd, old_p, MAX_PAGER_FILE_BYTES)?;
+    let new_b = read_target_at(cwd_fd, new_p, MAX_PAGER_FILE_BYTES)?;
     let opts = DiffOpts {
         whitespace: cfg.whitespace,
         context: cfg.context_radius,
@@ -172,9 +225,7 @@ fn dispatch_two_files(
             new_path: new_p.to_string(),
         },
         files,
-        clock,
-        tokens,
-        tier,
+        renv,
     )
 }
 
@@ -182,19 +233,28 @@ fn dispatch_single_file(
     cfg: &CliConfig,
     cwd_fd: std::os::fd::BorrowedFd<'_>,
     path: &str,
-    tokens: SemanticTokens,
-    tier: ColorTier,
+    renv: RenderEnv,
 ) -> io::Result<bool> {
-    let bytes = read_file_at(cwd_fd, path, MAX_PAGER_FILE_BYTES)?;
-    let fl = split_lines(&bytes);
-    let owned: Vec<Vec<u8>> = fl.lines.into_iter().map(<[u8]>::to_vec).collect();
-    let doc = DocumentKind::PlainText(PlainDocument::new(path, owned, fl.eof_newline));
+    let bytes = read_target_at(cwd_fd, path, MAX_PAGER_FILE_BYTES)?;
+    let doc = build_doc_from_bytes(cfg, path, bytes);
+    if cfg.output_mode == OutputMode::Inline {
+        emit_inline(&doc, renv.cols, &renv.tokens, renv.tier)?;
+        return Ok(false);
+    }
     let ui_cfg = SeamUiConfig {
         initial_mode: cfg.initial_mode,
         hide_sidebar: true,
         pick_hunk: false,
+        locate: cfg.flags.locate,
     };
-    run_interactive(doc, ui_cfg, tokens, tier, cfg.quit_if_one_screen, None)?;
+    run_interactive(
+        doc,
+        ui_cfg,
+        renv.tokens,
+        renv.tier,
+        cfg.quit_if_one_screen,
+        None,
+    )?;
     Ok(false)
 }
 
@@ -202,30 +262,28 @@ fn run_with_caps(
     cfg: &CliConfig,
     env: &StartupEnv,
     cwd_fd: std::os::fd::BorrowedFd<'_>,
-    clock: SeamClock,
-    tokens: SemanticTokens,
-    tier: ColorTier,
+    renv: RenderEnv,
 ) -> io::Result<bool> {
     let explicit_stdin = cfg.targets.first().is_some_and(|t| t == "-");
     if explicit_stdin || (env.stdin_is_piped && cfg.targets.is_empty() && !cfg.staged) {
-        return dispatch_stdin_mode(cfg, clock, tokens, tier);
+        return dispatch_stdin_mode(cfg, renv);
     }
 
     if let (Some(a), Some(b)) = (cfg.targets.first(), cfg.targets.get(1))
         && !cfg.staged
-        && is_regular_file_at(cwd_fd, a)
-        && is_regular_file_at(cwd_fd, b)
+        && is_readable_target_at(cwd_fd, a)
+        && is_readable_target_at(cwd_fd, b)
     {
-        return dispatch_two_files(cfg, cwd_fd, a, b, clock, tokens, tier);
+        return dispatch_two_files(cfg, cwd_fd, a, b, renv);
     }
 
     if let Some(first) = cfg.targets.first()
         && cfg.targets.len() == 1
         && !cfg.staged
-        && is_regular_file_at(cwd_fd, first)
+        && is_readable_target_at(cwd_fd, first)
         && !looks_like_git_revspec(Path::new(&env.cwd), first)
     {
-        return dispatch_single_file(cfg, cwd_fd, first, tokens, tier);
+        return dispatch_single_file(cfg, cwd_fd, first, renv);
     }
 
     let revspec = cfg.targets.first().map(String::as_str);
@@ -234,15 +292,7 @@ fn run_with_caps(
         context: cfg.context_radius,
     };
     let loaded = load_git_diff(&env.cwd, cfg.staged, revspec, &cfg.pathspecs, opts)?;
-    emit_or_run_diff(
-        cfg,
-        loaded.source_label,
-        loaded.source,
-        loaded.files,
-        clock,
-        tokens,
-        tier,
-    )
+    emit_or_run_diff(cfg, loaded.source_label, loaded.source, loaded.files, renv)
 }
 
 #[tauten::startup]
@@ -258,6 +308,10 @@ fn main() -> ExitCode {
         cwd: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
         stdin_is_piped: stdin_has_piped_input(),
         stdout_is_tty: rustix::termios::isatty(rustix::stdio::stdout()),
+        cols: std::env::var("COLUMNS")
+            .ok()
+            .and_then(|s| s.parse::<u16>().ok())
+            .unwrap_or(100),
     };
 
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -303,7 +357,13 @@ fn main() -> ExitCode {
         }
     };
 
-    match run_with_caps(&cfg, &env, cwd_fd.as_fd(), clock, tokens, caps.color_tier) {
+    let renv = RenderEnv {
+        clock,
+        tokens,
+        tier: caps.color_tier,
+        cols: env.cols,
+    };
+    match run_with_caps(&cfg, &env, cwd_fd.as_fd(), renv) {
         Ok(has_changes) => {
             if cfg.flags.exit_code && has_changes {
                 exit_from_code(1)

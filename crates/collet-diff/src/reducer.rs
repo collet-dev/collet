@@ -3,6 +3,8 @@
 //!
 //! Pure (`effects = []`), `#![forbid(unsafe_code)]`, zero panics, zero unchecked indexing.
 
+use std::collections::BTreeSet;
+
 use collet_tui::{InputEvent, Reducer};
 
 use crate::model::FileDiff;
@@ -25,6 +27,7 @@ pub struct SeamUiConfig {
     pub initial_mode: ViewMode,
     pub hide_sidebar: bool,
     pub pick_hunk: bool,
+    pub locate: bool,
 }
 
 /// Navigation coordinates & viewport geometry (`7` fields <= 12).
@@ -53,7 +56,7 @@ impl Default for NavState {
     }
 }
 
-/// Interactive view toggles (`7` fields <= 12).
+/// Interactive view toggles (`8` fields <= 12).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct UiFlags {
     pub view_mode: ViewMode,
@@ -63,6 +66,7 @@ pub struct UiFlags {
     pub wrap_lines: bool,
     pub show_help: bool,
     pub pick_hunk: bool,
+    pub locate: bool,
 }
 
 /// Incremental search state (`6` fields <= 12).
@@ -83,7 +87,7 @@ pub struct StreamStatus {
     pub truncated: bool,
 }
 
-/// Complete pure interactive state for `seam` (`7` fields <= 12).
+/// Complete pure interactive state for `seam` (`8` fields <= 12).
 #[derive(Debug, Clone)]
 pub struct SeamState {
     pub doc: DocumentKind,
@@ -93,6 +97,7 @@ pub struct SeamState {
     pub search: SearchState,
     pub stream: StreamStatus,
     pub toast: Option<String>,
+    pub marked_hunks: BTreeSet<usize>,
 }
 
 impl SeamState {
@@ -113,6 +118,7 @@ impl SeamState {
                 wrap_lines: false,
                 show_help: false,
                 pick_hunk: cfg.pick_hunk,
+                locate: cfg.locate,
             },
             search: SearchState::default(),
             stream: StreamStatus {
@@ -120,6 +126,7 @@ impl SeamState {
                 truncated: false,
             },
             toast: None,
+            marked_hunks: BTreeSet::new(),
         }
     }
 
@@ -166,7 +173,7 @@ impl SeamState {
     /// Effective projection mode accounting for `< 80`-column auto-responsive Unified fallback.
     #[must_use]
     pub const fn effective_mode(&self) -> ViewMode {
-        if matches!(self.doc, DocumentKind::PlainText(_)) {
+        if !matches!(self.doc, DocumentKind::Diff(_)) {
             return ViewMode::Unified;
         }
         match self.ui.view_mode {
@@ -303,6 +310,7 @@ pub enum SeamAction {
     Quit,
     YankOsc52(String),
     PickHunkStdout(String),
+    LocateStdout(String),
 }
 
 /// Zero-I/O pure reducer for `seam`.
@@ -341,5 +349,66 @@ impl Reducer for SeamReducer {
             SeamEvent::Input(ev) => handle_input(&mut state, ev, &mut actions),
         }
         (state, actions)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use collet_tui::{KeyCode, Modifiers};
+
+    use super::*;
+    use crate::patch::parse_unified_patch;
+    use crate::virtual_index::{DiffDocument, ViewMode};
+
+    #[test]
+    fn multi_hunk_space_marking_emits_selected_hunks_as_clean_patch() {
+        let patch = concat!(
+            "diff --git a/a.rs b/a.rs\n",
+            "--- a/a.rs\n",
+            "+++ b/a.rs\n",
+            "@@ -1,2 +1,2 @@\n",
+            "-let a = 1;\n",
+            "+let a = 2;\n",
+            " fn keep1() {}\n",
+            "@@ -20,2 +20,2 @@\n",
+            "-let b = 1;\n",
+            "+let b = 2;\n",
+            " fn keep2() {}\n",
+        );
+        let files = parse_unified_patch(patch.as_bytes());
+        let doc = DocumentKind::Diff(DiffDocument::new("test", files));
+        let state = SeamState::new(
+            doc,
+            SeamUiConfig {
+                initial_mode: ViewMode::Unified,
+                hide_sidebar: true,
+                pick_hunk: true,
+                locate: false,
+            },
+            false,
+        );
+        assert_eq!(state.vidx.hunk_table.len(), 2);
+
+        let key = |c| {
+            SeamEvent::Input(InputEvent::Key {
+                code: KeyCode::Char(c),
+                mods: Modifiers::NONE,
+            })
+        };
+        let (state, _) = SeamReducer::reduce(state, key(' '));
+        assert!(state.marked_hunks.contains(&0));
+        let (state, _) = SeamReducer::reduce(state, key('n'));
+        assert_eq!(state.nav.active_hunk, 1);
+        let (state, _) = SeamReducer::reduce(state, key(' '));
+        assert_eq!(state.marked_hunks.len(), 2);
+
+        let (_, actions) = SeamReducer::reduce(state, key('Y'));
+        let emitted = actions.iter().find_map(|a| match a {
+            SeamAction::PickHunkStdout(p) => Some(p.as_str()),
+            _ => None,
+        });
+        let patch_out = emitted.expect("expected PickHunkStdout");
+        assert!(patch_out.contains("@@ -1,2 +1,2 @@"));
+        assert!(patch_out.contains("@@ -20,2 +20,2 @@"));
     }
 }
