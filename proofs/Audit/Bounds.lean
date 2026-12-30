@@ -28,9 +28,9 @@ theorem schemaVersion_accepted (raw : Nat) :
   simp [h]
 
 theorem viewportHeight_accepted (raw : Nat) :
-    ViewportHeight_check (Tui.clampViewportHeight raw) = true := by
+    surface_ViewportHeight_check (Tui.clampViewportHeight raw) = true := by
   have h := Tui.clampViewportHeight_pos raw
-  unfold ViewportHeight_check
+  unfold surface_ViewportHeight_check
   simp [h]
 
 -- Non-vacuity check: concrete out-of-range values must be rejected (`false`).
@@ -39,6 +39,6 @@ theorem first_invalid_rejected :
     width_TabWidth_check 17 = false ∧
     units_BasisPoints_check 10001 = false ∧
     units_SchemaVersion_check 0 = false ∧
-    ViewportHeight_check 0 = false := by decide
+    surface_ViewportHeight_check 0 = false := by decide
 
 end ColletAudit

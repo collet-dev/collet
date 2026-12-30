@@ -30,6 +30,16 @@ private def auditedTheorems : List Name := [
   `Collet.Term.renderPrompt_balanced_and_width,
   -- Collet.Tui
   `Collet.Tui.clampViewportHeight_pos,
+  `Collet.Tui.cutWidths_sum_le_maxCols,
+  `Collet.Tui.cutWidths_identity_of_fits,
+  `Collet.Tui.apportionTable_length,
+  `Collet.Tui.apportionTable_sum_le_avail,
+  `Collet.Tui.apportionTable_preserves_mins,
+  `Collet.Tui.clampScroll_cursor_lt,
+  `Collet.Tui.clampScroll_in_window,
+  `Collet.Tui.clampScroll_idempotent,
+  `Collet.Tui.writeCell_length,
+  `Collet.Tui.writeCell_preserves_wellFormed,
   -- Collet.Proc
   `Collet.Proc.clampBasisPoints_le_10000,
 ]
@@ -53,6 +63,7 @@ run_cmd do
   IO.println s!"AXIOM AUDIT PASSED: {auditedTheorems.length} domain + {refinementTheorems.length} refinement theorems (standard axioms only, zero sorry)."
 
 private def colletSpecs : List ClaimSpec := [
+  -- Collet.Term
   { fn := `Collet.Term.clampTabWidth,
     theorems := [`Collet.Term.clampTabWidth_bounds],
     mutants := ["term-clampTabWidth"] },
@@ -73,9 +84,37 @@ private def colletSpecs : List ClaimSpec := [
   { fn := `Collet.Term.renderPrompt,
     theorems := [`Collet.Term.renderPrompt_balanced_and_width],
     mutants := ["term-renderPrompt"] },
+  -- Collet.Tui
   { fn := `Collet.Tui.clampViewportHeight,
     theorems := [`Collet.Tui.clampViewportHeight_pos],
     mutants := ["tui-clampViewportHeight"] },
+  { fn := `Collet.Tui.cutWidths,
+    theorems := [
+      `Collet.Tui.cutWidths_sum_le_maxCols,
+      `Collet.Tui.cutWidths_identity_of_fits,
+    ],
+    mutants := ["tui-cutWidths"] },
+  { fn := `Collet.Tui.apportionTable,
+    theorems := [
+      `Collet.Tui.apportionTable_length,
+      `Collet.Tui.apportionTable_sum_le_avail,
+      `Collet.Tui.apportionTable_preserves_mins,
+    ],
+    mutants := ["tui-apportionTable"] },
+  { fn := `Collet.Tui.clampScroll,
+    theorems := [
+      `Collet.Tui.clampScroll_cursor_lt,
+      `Collet.Tui.clampScroll_in_window,
+      `Collet.Tui.clampScroll_idempotent,
+    ],
+    mutants := ["tui-clampScroll"] },
+  { fn := `Collet.Tui.writeCell,
+    theorems := [
+      `Collet.Tui.writeCell_length,
+      `Collet.Tui.writeCell_preserves_wellFormed,
+    ],
+    mutants := ["tui-writeCell"] },
+  -- Collet.Proc
   { fn := `Collet.Proc.clampBasisPoints,
     theorems := [`Collet.Proc.clampBasisPoints_le_10000],
     mutants := ["proc-clampBasisPoints"] },

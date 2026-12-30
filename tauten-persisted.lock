@@ -361,10 +361,10 @@
         }
       }
     },
-    "collet_tui::ViewportHeight": {
-      "sha256": "b2c13d50bef12a87faa7096b597e5d6b8c5c274ad00e91fcbac5c5589cf43181",
+    "collet_tui::surface::ViewportHeight": {
+      "sha256": "b7bf2ea0f90b938446961a3c370c388accf5d7f9160cf0dbac7874c1217ac15f",
       "covered_adts": {
-        "collet_tui::ViewportHeight": {
+        "collet_tui::surface::ViewportHeight": {
           "kind": "struct",
           "variants": [
             {
