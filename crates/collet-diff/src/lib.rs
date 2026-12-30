@@ -11,6 +11,9 @@ pub mod intraline;
 pub mod model;
 mod myers;
 pub mod patch;
+pub mod syntax;
+pub mod syntax_contrast;
+pub mod syntax_tables;
 
 pub use histogram::{
     DiffScript, MAX_CHAIN_LEN, MAX_HIST_DEPTH, MYERS_D_CAP, apply_edit_script, diff_buffers,
@@ -33,6 +36,14 @@ pub use model::{
     git_hunk_start,
 };
 pub use patch::{PatchParser, StreamKind, parse_unified_patch, sniff_stream_kind};
+pub use syntax::{
+    CHECKPOINT_STRIDE, LexCheckpoints, LineLexState, SyntaxRole, SyntaxSpan, advance_line_state,
+    highlight_line, initial_hunk_state,
+};
+pub use syntax_contrast::{
+    MIN_WCAG_CONTRAST_X100, relative_luminance_millionths, role_style, wcag_contrast_x100,
+};
+pub use syntax_tables::{LANG_SPECS, LangId, LangSpec, detect_language};
 
 /// Crate version marker for workspace harness verification.
 #[must_use]
