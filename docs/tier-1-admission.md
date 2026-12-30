@@ -10,7 +10,15 @@ A candidate tool must satisfy **at least two** of the following:
 2. **High-leverage stack coherence.** Native integration with our workstation stack (`gripsack` environments, Alder Linux `groves`, cgroups v2, shared terminal tokens) makes a bespoke instrument meaningfully better than any generic upstream tool.
 3. **Bounded, formally verifiable core.** The tool's core state machine, parser, layout math, or indexing algorithm is small enough to verify thoroughly with Tauten and Lean 4 without turning into an unbounded compatibility clone (e.g., POSIX coreutils).
 
-## 2. Explicit Exclusions ("Borrowed Giants")
+## 2. Dual-Home Guarantee (Standalone Linux/WSL2 + Alder Linux)
+
+Collet tools ship by default in Alder Linux **and** serve as standalone daily drivers on plain Linux distributions (Ubuntu, Fedora, Arch, SSH hosts) and WSL2. Both worlds are first-class:
+
+- **Zero Alder runtime or build coupling.** No GTK, KWin, D-Bus, or Alder-specific filesystem assumptions. Every binary must build cleanly as a standalone Linux x86\_64 executable (static `musl` for CLI/TUI binaries; ABI-pinned `.so` for the bash builtin) and feel complete on a vanilla Linux or WSL2 machine.
+- **Graceful, zero-noise enrichment.** Ecosystem-aware features (Alder `groves`, `gripsack` environments, Alder semantic palette overrides) activate strictly via lightweight standard probes (cgroup v2 paths, env vars, optional config) and stay invisible—with zero latency cost or empty chrome—when absent.
+- **Terminal universality.** Every TUI must render crisply across standard terminals (Alacritty, Ghostty, Windows Terminal/WSL2, Alder Terminal, tmux, SSH), respecting `NO_COLOR`, terminal width changes, and 256-color/truecolor capability detection.
+
+## 3. Explicit Exclusions ("Borrowed Giants")
 
 Tools that are already world-class in native code and offer no coherence advantage from rewriting are permanently excluded:
 
@@ -18,7 +26,7 @@ Tools that are already world-class in native code and offer no coherence advanta
 - `eza`, `jq`, `tmux`, `fastfetch`
 - POSIX coreutils (`cp`, `mv`, `rm`, `sed`, `awk`, `tar`, `find`, ...)
 
-## 3. Required Sections in Every Tool Admission RFC
+## 4. Required Sections in Every Tool Admission RFC
 
 Each Tier 1 candidate (`gauge`, `seam`, `stride`, and any future proposal) must produce an RFC in `docs/rfcs/` covering:
 
