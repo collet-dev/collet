@@ -1,27 +1,148 @@
-//! Top-level $O(H_{\text{viewport}})$ `CellGrid` frame projector for `seam`
-//! (RFC-0003 §2.4, §7.1, §7.2).
+//! Top-level $O(H_{\text{viewport}})$ `CellGrid` frame projector for `seam` v0.2
+//! (Studies `S1`, `S2`, `S3a`, `S3b`, RFC-0003 §2.4, RFC-0006 §3.2, Issue #34).
 //!
 //! Pure (`effects = []`), `#![forbid(unsafe_code)]`, zero panics, zero unchecked indexing.
 
-use collet_term::{ColorTier, SemanticTokens, SgrStyle};
-use collet_tui::{CellGrid, CursorPlacement, ViewportGeom};
+use core::ops::Range;
 
-use crate::hex::paint_hex_row;
-use crate::json_doc::paint_json_row;
+use collet_term::{
+    ColorTier, MIN_MUTED_CONTRAST_X100, SemanticTokens, SgrStyle, display_width_sanitized,
+};
+use collet_tui::{CellGrid, ColSpan, ColumnAlign, CursorPlacement, DockLayout, ViewportGeom, cut};
+
+use crate::hex_render::paint_hex_view;
+use crate::json_doc::{JsonViewMode, build_json_aligned_columns};
+use crate::json_render::paint_json_row;
 use crate::model::{FileDiff, FilePayload, Hunk};
-use crate::reducer::{FocusPane, SeamState};
-use crate::render_chrome::{
-    paint_file_header, paint_file_notice, paint_help_card, paint_hunk_header, paint_status_bar,
-    paint_top_bar,
+use crate::reducer::SeamState;
+use crate::render_banners::{
+    HunkHeaderState, paint_file_header, paint_file_notice, paint_hunk_header,
 };
+use crate::render_chrome::paint_top_bar;
+use crate::render_footer::{paint_help_card, paint_status_bar};
 use crate::render_panes::{
-    PaintCtx, fill_span, paint_plain_line, paint_sidebar, paint_split_diff_row,
-    paint_unified_diff_line,
+    PaintCtx, fill_span, paint_plain_line, paint_split_diff_row, paint_unified_diff_line,
 };
+use crate::render_sidebar::paint_sidebar_dock;
+use crate::syntax_contrast::clamp_fg_for_bg;
 use crate::syntax_tables::LangId;
 use crate::virtual_index::{
     BlockKind, BlockSummary, DocumentKind, SplitGeom, ViewMode, compute_split_geom,
 };
+
+/// Declared solid focus hanko span painted in a `seam` frame (audited by `FrameAuditor` `INV-ACCENT`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SeamHankoSpan {
+    pub row: u16,
+    pub start_col: u16,
+    pub len: u16,
+}
+
+/// Declared aligned table region painted in a `seam` frame (audited by `FrameAuditor` `INV-ALIGN`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SeamTableRegion {
+    pub header_row: u16,
+    pub data_rows: Range<u16>,
+    pub spans: Vec<ColSpan>,
+    pub aligns: Vec<ColumnAlign>,
+    pub gutter: u16,
+}
+
+/// Structural layout metadata returned alongside a painted `seam` frame (`5` fields <= 12).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SeamFrameMeta {
+    pub cursor: CursorPlacement,
+    pub hanko_spans: Vec<SeamHankoSpan>,
+    pub keycap_rows: Vec<u16>,
+    pub table_regions: Vec<SeamTableRegion>,
+    pub docked_sidebar: bool,
+}
+
+/// Paint one complete interactive `seam` frame into `grid`, returning structural [`SeamFrameMeta`]
+/// for mechanical verification by `FrameAuditor`.
+#[must_use]
+pub fn paint_seam_frame_with_meta(
+    state: &SeamState,
+    geom: ViewportGeom,
+    tokens: &SemanticTokens,
+    tier: ColorTier,
+    grid: &mut CellGrid,
+) -> SeamFrameMeta {
+    let cols = geom.cols.max(1);
+    let rows = geom.rows.max(1);
+    let ground_st = SgrStyle::fg(tokens.inks.ink).with_bg(tokens.planes.ground);
+    if grid.cols() != cols || grid.rows() != rows {
+        grid.resize(cols, rows, ground_st);
+    } else {
+        grid.clear(ground_st);
+    }
+
+    let mut meta = SeamFrameMeta::default();
+    paint_top_bar(state, cols, tokens, &mut meta, grid);
+
+    let body_rows = rows.saturating_sub(2);
+    let dock_layout = state.sidebar_dock_for(cols);
+    let primary = match dock_layout {
+        DockLayout::Split {
+            primary,
+            divider_col,
+            dock,
+        } if body_rows > 0 => {
+            if let DocumentKind::Diff(ref d) = state.doc {
+                paint_sidebar_dock(grid, state, &d.files, dock, divider_col, body_rows, tokens);
+                meta.docked_sidebar = true;
+            }
+            primary
+        }
+        DockLayout::Split { primary, .. } | DockLayout::Collapsed { primary } => primary,
+    };
+
+    let active_hit_row = if state.search.active || state.search.editing {
+        state.search.hits.get(state.search.hit_cursor).copied()
+    } else {
+        None
+    };
+    let search_query = if state.search.active || state.search.editing {
+        state.search.query.as_str()
+    } else {
+        ""
+    };
+    let ctx = PaintCtx {
+        tokens,
+        tier,
+        h_scroll: state.nav.h_scroll,
+        max_lineno: state.vidx.max_lineno,
+        base_col: primary.start,
+        pane_cols: primary.len,
+        search_query,
+        active_hit_row,
+        v_row: 0,
+    };
+
+    match &state.doc {
+        DocumentKind::Hex(h) => paint_hex_view(state, h, cols, rows, ctx, grid),
+        DocumentKind::JsonStream(j) => {
+            paint_json_body(state, j, cols, body_rows, ctx, &mut meta, grid);
+        }
+        _ => paint_document_body(state, cols, body_rows, ctx, grid),
+    }
+
+    if rows >= 2 {
+        paint_status_bar(state, cols, rows.saturating_sub(1), tokens, &mut meta, grid);
+    }
+    if state.ui.show_help && cols >= 30 && rows >= 10 {
+        paint_help_card(cols, rows, tokens, grid);
+    }
+
+    meta.cursor = if state.search.editing && rows >= 2 {
+        let q_w = u16::try_from(display_width_sanitized(&state.search.query)).unwrap_or(0);
+        let cur_col = 10u16.saturating_add(q_w).min(cols.saturating_sub(1));
+        CursorPlacement::visible_at(cur_col, rows.saturating_sub(1))
+    } else {
+        CursorPlacement::HIDDEN
+    };
+    meta
+}
 
 /// Paint one complete interactive `seam` frame into `grid` in $O(\log B + H_{\text{viewport}})$ time.
 #[must_use]
@@ -32,72 +153,80 @@ pub fn paint_seam_frame(
     tier: ColorTier,
     grid: &mut CellGrid,
 ) -> CursorPlacement {
-    let cols = geom.cols.max(1);
-    let rows = geom.rows.max(1);
-    if grid.cols() != cols || grid.rows() != rows {
-        grid.resize(cols, rows, SgrStyle::PLAIN.with_bg(tokens.planes.ground));
+    paint_seam_frame_with_meta(state, geom, tokens, tier, grid).cursor
+}
+
+fn paint_json_body(
+    state: &SeamState,
+    doc: &crate::json_doc::JsonStreamDoc,
+    cols: u16,
+    body_rows: u16,
+    ctx: PaintCtx<'_>,
+    meta: &mut SeamFrameMeta,
+    grid: &mut CellGrid,
+) {
+    if body_rows == 0 {
+        return;
+    }
+    let rule_st = SgrStyle::fg(ctx.tokens.inks.border).with_bg(ctx.tokens.planes.ground);
+    for c in 0..cols {
+        grid.set(c, 1, "─", rule_st);
+    }
+    let data_rows = body_rows.saturating_sub(1);
+    let total = u32::try_from(doc.visible_row_count()).unwrap_or(0);
+    if total == 0 || data_rows == 0 {
+        return;
+    }
+    let cursor = state.nav.scroll_top.min(total.saturating_sub(1));
+    let scroll_top = if doc.view_mode == JsonViewMode::Table {
+        0u32
     } else {
-        grid.clear(SgrStyle::PLAIN.with_bg(tokens.planes.ground));
+        cursor
+            .saturating_sub(u32::from(data_rows) / 2)
+            .min(total.saturating_sub(u32::from(data_rows)))
+    };
+
+    for off in 0..data_rows {
+        let vis_row = scroll_top.saturating_add(u32::from(off));
+        if vis_row >= total {
+            break;
+        }
+        let screen_y = 2u16.saturating_add(off);
+        let is_selected = vis_row == cursor;
+        let row_ctx = PaintCtx {
+            v_row: vis_row,
+            ..ctx
+        };
+        paint_json_row(grid, screen_y, doc, vis_row, is_selected, row_ctx);
     }
 
-    paint_top_bar(state, cols, tokens, grid);
-
-    let body_rows = rows.saturating_sub(2);
-    let sb_cols = if state.sidebar_visible() && body_rows > 0 {
-        state.sidebar_cols().min(cols.saturating_sub(10))
-    } else {
-        0
-    };
-    if sb_cols > 0
-        && let DocumentKind::Diff(ref d) = state.doc
+    if doc.view_mode == JsonViewMode::Table
+        && let Some(ref tbl) = doc.table
+        && data_rows >= 3
     {
-        paint_sidebar(
-            grid,
-            &d.files,
-            state.nav.sidebar_cursor,
-            state.ui.focus_pane == FocusPane::Sidebar,
-            sb_cols,
-            body_rows,
-            tokens,
-        );
-    }
-
-    let base_col = if sb_cols > 0 {
-        sb_cols.saturating_add(1)
-    } else {
-        0
-    };
-    let pane_cols = cols.saturating_sub(base_col);
-    let ctx = PaintCtx {
-        tokens,
-        tier,
-        h_scroll: state.nav.h_scroll,
-        max_lineno: state.vidx.max_lineno,
-        base_col,
-        pane_cols,
-    };
-    paint_document_body(state, body_rows, ctx, grid);
-
-    if rows >= 2 {
-        paint_status_bar(state, cols, rows.saturating_sub(1), tokens, grid);
-    }
-    if state.ui.show_help && cols >= 30 && rows >= 10 {
-        paint_help_card(cols, rows, tokens, grid);
-    }
-
-    if state.search.editing && rows >= 2 {
-        let prompt_len = u16::try_from(state.search.query.len().saturating_add(1)).unwrap_or(1);
-        CursorPlacement::visible_at(
-            prompt_len.min(cols.saturating_sub(1)),
-            rows.saturating_sub(1),
-        )
-    } else {
-        CursorPlacement::HIDDEN
+        let left_pad = ctx.base_col.saturating_add(2);
+        let (aligned, _) =
+            build_json_aligned_columns(tbl, ctx.base_col.saturating_add(ctx.pane_cols), left_pad);
+        let drawn_data = tbl.rows.len().min(usize::from(data_rows.saturating_sub(2)));
+        let data_end = 4u16.saturating_add(u16::try_from(drawn_data).unwrap_or(0));
+        meta.table_regions.push(SeamTableRegion {
+            header_row: 2,
+            data_rows: 4..data_end,
+            spans: aligned.spans().to_vec(),
+            aligns: aligned.aligns().to_vec(),
+            gutter: aligned.gutter(),
+        });
     }
 }
 
-fn paint_document_body(state: &SeamState, body_rows: u16, ctx: PaintCtx<'_>, grid: &mut CellGrid) {
-    let mode = state.effective_mode();
+fn paint_document_body(
+    state: &SeamState,
+    cols: u16,
+    body_rows: u16,
+    ctx: PaintCtx<'_>,
+    grid: &mut CellGrid,
+) {
+    let mode = state.effective_mode_for(cols);
     let split_geom = if mode == ViewMode::Split {
         compute_split_geom(ctx.pane_cols, state.vidx.max_lineno)
     } else {
@@ -105,18 +234,27 @@ fn paint_document_body(state: &SeamState, body_rows: u16, ctx: PaintCtx<'_>, gri
     };
     let total = state.vidx.total_rows(mode);
     if total == 0 {
+        let fg = clamp_fg_for_bg(
+            ctx.tokens.inks.muted,
+            ctx.tokens.planes.ground,
+            ctx.tokens,
+            MIN_MUTED_CONTRAST_X100,
+        );
         grid.put_str(
             ctx.base_col.saturating_add(1),
             1,
             ctx.pane_cols.saturating_sub(2),
             "No differences.",
-            SgrStyle::fg(ctx.tokens.inks.muted).with_bg(ctx.tokens.planes.ground),
+            SgrStyle::fg(fg).with_bg(ctx.tokens.planes.ground),
         );
         return;
     }
 
+    let max_scroll = total.saturating_sub(u32::from(body_rows).max(1));
+    let scroll_top = state.nav.scroll_top.min(max_scroll);
+
     for screen_off in 0..body_rows {
-        let v_row = state.nav.scroll_top.saturating_add(u32::from(screen_off));
+        let v_row = scroll_top.saturating_add(u32::from(screen_off));
         let Some((b_idx, inner)) = state.vidx.lookup_row(mode, v_row) else {
             break;
         };
@@ -124,6 +262,7 @@ fn paint_document_body(state: &SeamState, body_rows: u16, ctx: PaintCtx<'_>, gri
             break;
         };
         let screen_row = screen_off.saturating_add(1);
+        let row_ctx = PaintCtx { v_row, ..ctx };
         paint_virtual_block_row(
             state,
             RowTarget {
@@ -132,7 +271,7 @@ fn paint_document_body(state: &SeamState, body_rows: u16, ctx: PaintCtx<'_>, gri
                 row: screen_row,
                 split_geom,
             },
-            ctx,
+            row_ctx,
             grid,
         );
     }
@@ -182,12 +321,7 @@ fn paint_virtual_block_row(
                 .unwrap_or(LangId::PLAIN);
             paint_diff_block_row(state, file, lang, target, ctx, grid);
         }
-        DocumentKind::Hex(h) => {
-            paint_hex_row(grid, target.row, h, target.inner, ctx);
-        }
-        DocumentKind::JsonStream(j) => {
-            paint_json_row(grid, target.row, j, target.inner, ctx);
-        }
+        DocumentKind::Hex(_) | DocumentKind::JsonStream(_) => {}
     }
 }
 
@@ -209,9 +343,14 @@ fn paint_diff_block_row(
                     .hunk_table
                     .iter()
                     .position(|e| e.file_idx == t.blk.file_idx && e.hunk_idx == hunk_idx);
-                let is_active = hunk_pos == Some(state.nav.active_hunk);
-                let is_marked = hunk_pos.is_some_and(|p| state.marked_hunks.contains(&p));
-                paint_hunk_header(grid, t.row, hunk, is_active, is_marked, ctx);
+                let hstate = HunkHeaderState {
+                    is_active: hunk_pos == Some(state.nav.active_hunk),
+                    is_marked: hunk_pos.is_some_and(|p| state.marked_hunks.contains(&p)),
+                    pick_hunk: state.ui.pick_hunk,
+                    hunk_ord: hunk_pos.map_or(1, |p| p.saturating_add(1)),
+                    hunk_total: state.vidx.hunk_table.len(),
+                };
+                paint_hunk_header(grid, t.row, hunk, hstate, ctx);
             }
         }
         BlockKind::HunkContextRun {
@@ -324,14 +463,19 @@ fn paint_gap_row(
         ctx.pane_cols,
         SgrStyle::PLAIN.with_bg(bg),
     );
-    let banner = format!(" ⋯ {line_count} unchanged lines (z / Enter expand) ");
-    grid.put_str(
-        ctx.base_col,
-        t.row,
-        ctx.pane_cols,
-        &banner,
-        SgrStyle::fg(ctx.tokens.inks.muted).with_bg(bg),
+    let banner = format!("···  {line_count} unchanged lines  ·  z to expand  ···");
+    let fitted = cut::fit_back(usize::from(ctx.pane_cols.saturating_sub(2)), &banner);
+    let w = u16::try_from(display_width_sanitized(&fitted)).unwrap_or(0);
+    let start_x = ctx
+        .base_col
+        .saturating_add(ctx.pane_cols.saturating_sub(w) / 2);
+    let fg = clamp_fg_for_bg(
+        ctx.tokens.inks.muted,
+        bg,
+        ctx.tokens,
+        MIN_MUTED_CONTRAST_X100,
     );
+    grid.put_str(start_x, t.row, w, &fitted, SgrStyle::fg(fg).with_bg(bg));
 }
 
 #[cfg(test)]
@@ -393,7 +537,7 @@ mod tests {
         let tokens = SemanticTokens::for_palette(PaletteId::ColletDark);
         let mut grid = CellGrid::new(200, 60);
         let t0 = std::time::Instant::now();
-        let _ = paint_seam_frame(
+        let meta = paint_seam_frame_with_meta(
             &state,
             ViewportGeom::new(200, 60),
             &tokens,
@@ -402,7 +546,8 @@ mod tests {
         );
         let dt = t0.elapsed();
         assert!(grid.is_well_formed());
-        // Verify exact center divider alignment in Split mode.
+        assert!(!meta.hanko_spans.is_empty());
+        assert!(!meta.keycap_rows.is_empty());
         let sg = compute_split_geom(200, state.vidx.max_lineno).expect("split geom");
         let div_col = sg.left_gutter + 1 + sg.left_code;
         assert_eq!(
@@ -411,7 +556,6 @@ mod tests {
         );
         assert!(dt.as_millis() < 50, "viewport paint too slow: {dt:?}");
 
-        // Verify NO_COLOR fallback produces a well-formed grid as well.
         let _ = paint_seam_frame(
             &state,
             ViewportGeom::new(200, 60),

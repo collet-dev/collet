@@ -1,4 +1,5 @@
-//! Direct non-AltScreen inline renderer (`seam --paging=never` / `--inline`, RFC-0005 §4, Issue #27).
+//! Direct non-AltScreen inline renderer (`seam --paging=never` / `--inline`, RFC-0005 §4,
+//! RFC-0006 §3.2, Issue #27, Issue #34).
 //!
 //! Renders any [`DocumentKind`] directly to a `String` for `stdout` with `SGR 39/49` ground
 //! inheritance and zero `/dev/tty` open (`effects = []`, `#![forbid(unsafe_code)]`).
@@ -6,33 +7,23 @@
 use core::fmt::Write as _;
 
 use collet_term::{ColorTier, SemanticTokens, SgrStyle, TermColor, sanitize};
-use collet_tui::cut;
+use collet_tui::{CellGrid, ViewportGeom};
 
 use crate::hex::{
-    HEX_BYTES_PER_ROW, HexDocument, ascii_preview_char, hex_byte_style, hex_row_offset,
+    HEX_BYTES_PER_ROW, HexDisplayRow, HexDocument, ascii_preview_char, hex_byte_style,
+    hex_row_offset,
 };
-use crate::json_doc::{JsonStreamDoc, JsonTable, apportion_json_table};
+use crate::hex_render::format_usize_commas;
+use crate::json_doc::JsonStreamDoc;
 use crate::model::{DiffLine, FileDiff, FilePayload, LineOrigin};
+use crate::render::SeamFrameMeta;
+use crate::render_inline_table::{
+    paint_inline_table_section, push_styled, render_json_table_inline,
+};
 use crate::syntax::{LineLexState, highlight_line};
 use crate::syntax_contrast::role_style;
 use crate::syntax_tables::LangId;
 use crate::virtual_index::{DocumentKind, PlainDocument};
-
-fn push_styled(out: &mut String, text: &str, style: SgrStyle, tier: ColorTier) {
-    if tier == ColorTier::NoColor {
-        out.push_str(text);
-        return;
-    }
-    let mut seq = String::new();
-    style.write_sgr(tier, &mut seq);
-    if seq.is_empty() {
-        out.push_str(text);
-    } else {
-        out.push_str(&seq);
-        out.push_str(text);
-        out.push_str("\x1b[0m");
-    }
-}
 
 /// Render any [`DocumentKind`] inline for `stdout` with `SGR 39/49` terminal ground inheritance.
 #[must_use]
@@ -49,6 +40,27 @@ pub fn render_inline(
         DocumentKind::Hex(h) => render_hex_inline(h, tokens, tier),
         DocumentKind::JsonStream(j) => render_json_inline(j, width, tokens, tier),
     }
+}
+
+/// Render an inline [`JsonStreamDoc`] table into a `CellGrid` with [`SeamFrameMeta`]
+/// (for `.plate` golden snapshots & `FrameAuditor` verification).
+#[must_use]
+pub fn render_inline_grid(
+    doc: &DocumentKind,
+    geom: ViewportGeom,
+    tokens: &SemanticTokens,
+) -> (CellGrid, SeamFrameMeta) {
+    let cols = geom.cols.max(1);
+    let rows = geom.rows.max(1);
+    let mut grid = CellGrid::new(cols, rows);
+    grid.clear(SgrStyle::fg(tokens.inks.ink).with_bg(tokens.planes.ground));
+    let mut meta = SeamFrameMeta::default();
+    if let DocumentKind::JsonStream(j) = doc
+        && let Some(ref tbl) = j.table
+    {
+        let _ = paint_inline_table_section(&mut grid, 0, tbl, tokens, &mut meta);
+    }
+    (grid, meta)
 }
 
 fn render_diff_inline(
@@ -69,7 +81,7 @@ fn render_diff_inline(
         push_styled(&mut out, &rule, border_st, tier);
         out.push('\n');
         let hdr = format!(
-            "{}  (+{} -{})",
+            "{}  (+{} −{})",
             sanitize(file.effective_path()),
             file.lines_added,
             file.lines_deleted
@@ -135,7 +147,7 @@ fn render_diff_line_inline(
     push_styled(
         out,
         &format!("{old_n} {new_n} "),
-        SgrStyle::fg(tokens.inks.faint),
+        SgrStyle::fg(tokens.inks.muted),
         tier,
     );
     push_styled(out, &sigil.to_string(), sigil_st, tier);
@@ -155,7 +167,7 @@ fn render_diff_line_inline(
 
 fn render_plain_inline(p: &PlainDocument, tokens: &SemanticTokens, tier: ColorTier) -> String {
     let mut out = String::new();
-    let num_st = SgrStyle::fg(tokens.inks.faint);
+    let num_st = SgrStyle::fg(tokens.inks.muted);
     let div_st = SgrStyle::fg(tokens.inks.border);
     let mut lex_st = LineLexState::NORMAL;
     for (idx, line) in p.lines.iter().enumerate() {
@@ -179,32 +191,65 @@ fn render_plain_inline(p: &PlainDocument, tokens: &SemanticTokens, tier: ColorTi
 
 fn render_hex_inline(h: &HexDocument, tokens: &SemanticTokens, tier: ColorTier) -> String {
     let mut out = String::new();
+    let hdr_st = SgrStyle::fg(tokens.inks.muted).with_bold();
     let off_st = SgrStyle::fg(tokens.inks.muted);
     let div_st = SgrStyle::fg(tokens.inks.border);
-    for row in 0..h.row_count() {
-        let slice = h.row_slice(row);
-        let offset = hex_row_offset(row);
-        push_styled(&mut out, &format!("{offset:08x} "), off_st, tier);
-        push_styled(&mut out, "│ ", div_st, tier);
-        for i in 0..HEX_BYTES_PER_ROW {
-            if i == 8 {
-                out.push(' ');
+
+    push_styled(&mut out, "OFFSET   ", hdr_st, tier);
+    push_styled(&mut out, "│ ", div_st, tier);
+    push_styled(
+        &mut out,
+        "00 01 02 03 04 05 06 07  08 09 0a 0b 0c 0d 0e 0f ",
+        hdr_st,
+        tier,
+    );
+    push_styled(&mut out, "│ ", div_st, tier);
+    push_styled(&mut out, "0123456789abcdef\n", hdr_st, tier);
+    push_styled(&mut out, &"─".repeat(78), div_st, tier);
+    out.push('\n');
+
+    for vis in 0..h.visible_row_count() {
+        let Some(entry) = h.display_row(vis) else {
+            break;
+        };
+        match entry {
+            HexDisplayRow::ZeroRun {
+                start_offset,
+                end_offset,
+                byte_len,
+            } => {
+                let band = format!(
+                    "         │ ··· {} zero bytes collapsed (0x{start_offset:08x}..0x{end_offset:08x}) ···\n",
+                    format_usize_commas(byte_len)
+                );
+                push_styled(&mut out, &band, off_st, tier);
             }
-            if let Some(&b) = slice.get(i) {
-                let st = hex_byte_style(b, tokens, TermColor::Default);
-                push_styled(&mut out, &format!("{b:02x} "), st, tier);
-            } else {
-                out.push_str("   ");
+            HexDisplayRow::Data { raw_row } => {
+                let slice = h.row_slice(raw_row);
+                let offset = hex_row_offset(raw_row);
+                push_styled(&mut out, &format!("{offset:08x} "), off_st, tier);
+                push_styled(&mut out, "│ ", div_st, tier);
+                for i in 0..HEX_BYTES_PER_ROW {
+                    if i == 8 {
+                        out.push(' ');
+                    }
+                    if let Some(&b) = slice.get(i) {
+                        let st = hex_byte_style(b, tokens, TermColor::Default);
+                        push_styled(&mut out, &format!("{b:02x} "), st, tier);
+                    } else {
+                        out.push_str("   ");
+                    }
+                }
+                push_styled(&mut out, "│ ", div_st, tier);
+                for &b in slice {
+                    let st = hex_byte_style(b, tokens, TermColor::Default);
+                    let ch = ascii_preview_char(b);
+                    let mut buf = [0u8; 4];
+                    push_styled(&mut out, ch.encode_utf8(&mut buf), st, tier);
+                }
+                out.push('\n');
             }
         }
-        push_styled(&mut out, "│ ", div_st, tier);
-        for &b in slice {
-            let st = hex_byte_style(b, tokens, TermColor::Default);
-            let ch = ascii_preview_char(b);
-            let mut buf = [0u8; 4];
-            push_styled(&mut out, ch.encode_utf8(&mut buf), st, tier);
-        }
-        out.push('\n');
     }
     out
 }
@@ -224,54 +269,4 @@ fn render_json_inline(
         let _ = writeln!(out, "{line}");
     }
     out
-}
-
-fn render_json_table_inline(
-    tbl: &JsonTable,
-    width: u16,
-    tokens: &SemanticTokens,
-    tier: ColorTier,
-) -> String {
-    let widths = apportion_json_table(tbl, width.saturating_sub(2));
-    let mut out = String::new();
-    let hdr_st = SgrStyle::fg(tokens.accents.focus).with_bold();
-    let sep_st = SgrStyle::fg(tokens.inks.border);
-    let cell_st = SgrStyle::fg(tokens.inks.ink);
-
-    for (col_i, (&w, h)) in widths.iter().zip(tbl.headers.iter()).enumerate() {
-        if col_i > 0 {
-            push_styled(&mut out, " │ ", sep_st, tier);
-        }
-        let fit = pad_right(&cut::fit_back(usize::from(w), h), usize::from(w));
-        push_styled(&mut out, &fit, hdr_st, tier);
-    }
-    out.push('\n');
-    let rule_w: usize = widths
-        .iter()
-        .map(|&w| usize::from(w))
-        .sum::<usize>()
-        .saturating_add(widths.len().saturating_sub(1).saturating_mul(3));
-    push_styled(&mut out, &"─".repeat(rule_w), sep_st, tier);
-    out.push('\n');
-
-    for row in &tbl.rows {
-        for (col_i, (&w, cell)) in widths.iter().zip(row.iter()).enumerate() {
-            if col_i > 0 {
-                push_styled(&mut out, " │ ", sep_st, tier);
-            }
-            let fit = pad_right(&cut::fit_back(usize::from(w), cell), usize::from(w));
-            push_styled(&mut out, &fit, cell_st, tier);
-        }
-        out.push('\n');
-    }
-    out
-}
-
-fn pad_right(s: &str, target: usize) -> String {
-    let w = collet_term::display_width(s);
-    if w >= target {
-        s.to_string()
-    } else {
-        format!("{s}{}", " ".repeat(target.saturating_sub(w)))
-    }
 }

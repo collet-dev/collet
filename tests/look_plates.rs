@@ -8,6 +8,7 @@
 use std::path::PathBuf;
 
 mod look_plates_gauge;
+mod look_plates_seam;
 
 use collet_term::{ColorTier, PaletteId, SemanticTokens, SgrStyle};
 use collet_tests::auditor::{

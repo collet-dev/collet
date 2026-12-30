@@ -1,5 +1,5 @@
-//! Pure JSON / JSONL Tree-Fold & Auto-Table Presenter (`DocumentKind::JsonStream`,
-//! RFC-0005 §4, Issue #27).
+//! Pure JSON / JSONL Tree-Fold, JSONPath Breadcrumb & Auto-Table Presenter
+//! (`DocumentKind::JsonStream`, RFC-0005 §4, RFC-0006 §3.2, Issue #34).
 //!
 //! Pure (`effects = []`), `#![forbid(unsafe_code)]`, zero panics, zero indexing.
 //! Preorder fold visibility mirrors `Collet.Diff.json_fold_preserves_preorder`.
@@ -7,11 +7,11 @@
 use core::fmt::Write as _;
 
 use collet_term::sanitize;
+use collet_tui::ColumnAlign;
 use serde_json::Value;
 
-pub use crate::json_table::apportion_json_table;
 use crate::json_table::build_auto_table;
-pub(crate) use crate::json_table::paint_json_row;
+pub use crate::json_table::{apportion_json_table, build_json_aligned_columns};
 
 /// Maximum JSON tree nodes materialized for huge streams to protect memory budget.
 const MAX_JSON_NODES: usize = 65_536;
@@ -35,10 +35,11 @@ pub enum JsonNodeKind {
     Null,
 }
 
-/// Single node in the preorder-indexed JSON tree (`7` fields <= 12).
+/// Single node in the preorder-indexed JSON tree (`8` fields <= 12).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JsonTreeNode {
     pub id: usize,
+    pub parent: Option<usize>,
     pub depth: u16,
     pub key: Option<String>,
     pub summary: String,
@@ -47,15 +48,20 @@ pub struct JsonTreeNode {
     pub collapsed: bool,
 }
 
-/// Auto-projected columnar table for arrays of objects, JSONL streams, and `hyperfine --export-json`.
+/// Auto-projected columnar table for arrays of objects, JSONL streams, `duckdb -json`,
+/// and `hyperfine --export-json` (`7` fields <= 12).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JsonTable {
     pub headers: Vec<String>,
     pub rows: Vec<Vec<String>>,
+    pub aligns: Vec<ColumnAlign>,
+    pub rel_bps: Vec<u64>,
+    pub best_row: Option<usize>,
+    pub bar_col_title: Option<String>,
     pub is_hyperfine: bool,
 }
 
-/// Parsed JSON / JSONL document supporting `z` tree folding and `t` Auto-Table toggle (`6` fields).
+/// Parsed JSON / JSONL document supporting `z` tree folding and `t` Auto-Table toggle (`7` fields).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JsonStreamDoc {
     pub title: String,
@@ -64,6 +70,7 @@ pub struct JsonStreamDoc {
     pub visible_tree_nodes: Vec<usize>,
     pub view_mode: JsonViewMode,
     pub table: Option<JsonTable>,
+    pub frame_count: usize,
 }
 
 /// Sniff whether `bytes` starts with a valid JSON object/array or JSONL stream.
@@ -120,6 +127,48 @@ fn parse_values(bytes: &[u8]) -> Vec<Value> {
     out
 }
 
+/// Format an integer byte count as a human IEC hint (`// 1.50 GiB`) for `*_bytes` numeric fields.
+#[must_use]
+pub fn format_iec_byte_hint(
+    key: Option<&str>,
+    kind: JsonNodeKind,
+    summary: &str,
+) -> Option<String> {
+    if kind != JsonNodeKind::Number {
+        return None;
+    }
+    let k = key?;
+    if !k.ends_with("_bytes") {
+        return None;
+    }
+    let bytes: u64 = summary.trim().parse().ok()?;
+    if bytes < 1024 {
+        return None;
+    }
+    const KIB: u64 = 1024;
+    const MIB: u64 = 1024 * KIB;
+    const GIB: u64 = 1024 * MIB;
+    const TIB: u64 = 1024 * GIB;
+    let (unit, suffix) = if bytes >= TIB {
+        (TIB, "TiB")
+    } else if bytes >= GIB {
+        (GIB, "GiB")
+    } else if bytes >= MIB {
+        (MIB, "MiB")
+    } else {
+        (KIB, "KiB")
+    };
+    let hundredths = ((u128::from(bytes) * 100u128) + (u128::from(unit) / 2)) / u128::from(unit);
+    let whole = hundredths / 100;
+    let frac = hundredths % 100;
+    if whole >= 10 {
+        let tenths = ((u128::from(bytes) * 10u128) + (u128::from(unit) / 2)) / u128::from(unit);
+        Some(format!("{}.{} {suffix}", tenths / 10, tenths % 10))
+    } else {
+        Some(format!("{whole}.{frac:02} {suffix}"))
+    }
+}
+
 impl JsonStreamDoc {
     /// Parse a JSON document or JSONL stream into a foldable tree + optional Auto-Table.
     #[must_use]
@@ -128,6 +177,7 @@ impl JsonStreamDoc {
         if values.is_empty() {
             return None;
         }
+        let frame_count = values.len();
         let table = build_auto_table(&values);
         let mut nodes = Vec::new();
         let mut roots = Vec::new();
@@ -141,7 +191,7 @@ impl JsonStreamDoc {
             } else {
                 None
             };
-            let root_id = build_tree_node(val, key, 0, multi, &mut nodes);
+            let root_id = build_tree_node(val, None, key, 0, multi, &mut nodes);
             roots.push(root_id);
         }
         let mut doc = Self {
@@ -155,6 +205,7 @@ impl JsonStreamDoc {
                 JsonViewMode::Tree
             },
             table,
+            frame_count,
         };
         doc.rebuild_visible_tree();
         Some(doc)
@@ -181,6 +232,44 @@ impl JsonStreamDoc {
                     t.rows.len().saturating_add(2)
                 }),
         }
+    }
+
+    /// Compute the JSONPath breadcrumb (e.g. `$.tasks.processes[0].mem`) for `visible_row`.
+    #[must_use]
+    pub fn jsonpath_for_visible_row(&self, visible_row: usize) -> String {
+        if self.view_mode == JsonViewMode::Table {
+            return "$[*]".to_string();
+        }
+        let Some(&nid) = self.visible_tree_nodes.get(visible_row) else {
+            return "$".to_string();
+        };
+        let mut parts: Vec<&str> = Vec::new();
+        let mut cur = Some(nid);
+        let mut guard = 0usize;
+        while let Some(id) = cur {
+            if guard > 64 {
+                break;
+            }
+            guard = guard.saturating_add(1);
+            let Some(node) = self.nodes.get(id) else {
+                break;
+            };
+            if let Some(ref k) = node.key {
+                parts.push(k.as_str());
+            }
+            cur = node.parent;
+        }
+        parts.reverse();
+        let mut path = String::from("$");
+        for part in parts {
+            if part.starts_with('[') {
+                path.push_str(part);
+            } else {
+                path.push('.');
+                path.push_str(part);
+            }
+        }
+        path
     }
 
     /// Toggle collapse/expand at `visible_row` in Tree mode; returns `true` if changed.
@@ -327,6 +416,7 @@ fn preview_scalar(val: &Value) -> String {
 
 fn build_tree_node(
     val: &Value,
+    parent: Option<usize>,
     key: Option<String>,
     depth: u16,
     collapse_by_default: bool,
@@ -345,6 +435,7 @@ fn build_tree_node(
     let collapsed = collapse_by_default && matches!(val, Value::Object(_) | Value::Array(_));
     nodes.push(JsonTreeNode {
         id,
+        parent,
         depth,
         key,
         summary,
@@ -361,6 +452,7 @@ fn build_tree_node(
                 }
                 let cid = build_tree_node(
                     v,
+                    Some(id),
                     Some(sanitize(k)),
                     depth.saturating_add(1),
                     depth >= 1,
@@ -376,6 +468,7 @@ fn build_tree_node(
                 }
                 let cid = build_tree_node(
                     v,
+                    Some(id),
                     Some(format!("[{idx}]")),
                     depth.saturating_add(1),
                     depth >= 1,
@@ -397,13 +490,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_jsonl_folds_preorder_and_formats_hyperfine_table() {
-        let jsonl = b"{\"kind\":\"gauge.snapshot.v1\",\"pid\":10}\n{\"kind\":\"gauge.snapshot.v1\",\"pid\":20}\n";
+    fn parses_jsonl_folds_preorder_breadcrumb_and_hyperfine_table() {
+        let jsonl = b"{\"kind\":\"gauge.snapshot.v1\",\"rss_bytes\":1610612736}\n{\"kind\":\"gauge.snapshot.v1\",\"rss_bytes\":5242880}\n";
         assert!(sniff_json_stream(jsonl));
         let mut doc = JsonStreamDoc::parse("gauge", jsonl).expect("parse jsonl");
         assert_eq!(doc.visible_tree_nodes.len(), 2);
+        assert_eq!(doc.jsonpath_for_visible_row(0), "$[0]");
         assert!(doc.toggle_fold_at_row(0));
         assert!(doc.visible_tree_nodes.len() > 2);
+        assert_eq!(doc.jsonpath_for_visible_row(2), "$[0].rss_bytes");
+        assert_eq!(
+            format_iec_byte_hint(Some("rss_bytes"), JsonNodeKind::Number, "1610612736").as_deref(),
+            Some("1.50 GiB")
+        );
         assert!(doc.toggle_view_mode());
         assert_eq!(doc.view_mode, JsonViewMode::Table);
 
@@ -412,8 +511,9 @@ mod tests {
         assert_eq!(hf_doc.view_mode, JsonViewMode::Table);
         let tbl = hf_doc.table.as_ref().expect("hyperfine table");
         assert!(tbl.is_hyperfine);
+        assert_eq!(tbl.best_row, Some(0));
         assert!(tbl.rows[0][1].contains("±"));
-        assert_eq!(tbl.rows[0][4], "1.00x");
-        assert_eq!(tbl.rows[1][4], "3.00x");
+        assert_eq!(tbl.rows[0][4], "1.00×");
+        assert_eq!(tbl.rows[1][4], "3.00×");
     }
 }

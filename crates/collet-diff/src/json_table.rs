@@ -1,12 +1,14 @@
-//! Auto-Table projection (including `hyperfine --export-json`) and `CellGrid`
-//! rendering helpers for [`crate::json_doc::JsonStreamDoc`] (RFC-0005 §4, Issue #27).
+//! Auto-Table projection (`hyperfine --export-json`, `duckdb -json`, JSONL streams)
+//! and `AlignedColumns` column sizing for [`crate::json_doc::JsonStreamDoc`]
+//! (RFC-0005 §4, RFC-0006 §3.2, Issue #34).
+//!
+//! Pure (`effects = []`), `#![forbid(unsafe_code)]`, zero panics, zero unchecked indexing.
 
-use collet_term::{SgrStyle, sanitize};
-use collet_tui::{CellGrid, ColumnSpec, apportion_table, cut};
+use collet_term::sanitize;
+use collet_tui::{AlignedColumnSpec, AlignedColumns, ColumnAlign, ColumnSpec, apportion_table};
 use serde_json::Value;
 
-use crate::json_doc::{JsonNodeKind, JsonStreamDoc, JsonTable, JsonViewMode};
-use crate::render_panes::{PaintCtx, fill_span};
+use crate::json_doc::JsonTable;
 
 const MAX_TABLE_COLS: usize = 8;
 
@@ -20,7 +22,9 @@ fn try_build_hyperfine_table(values: &[Value]) -> Option<JsonTable> {
     }
     let mut parsed = Vec::with_capacity(results.len());
     let mut min_mean = f64::INFINITY;
-    for item in results {
+    let mut max_mean = 0.0_f64;
+    let mut best_row: Option<usize> = None;
+    for (idx, item) in results.iter().enumerate() {
         let cmd = item.get("command")?.as_str()?;
         let mean = item.get("mean")?.as_f64()?;
         let stddev = item.get("stddev").and_then(Value::as_f64).unwrap_or(0.0);
@@ -28,6 +32,10 @@ fn try_build_hyperfine_table(values: &[Value]) -> Option<JsonTable> {
         let max_v = item.get("max").and_then(Value::as_f64).unwrap_or(mean);
         if mean > 0.0 && mean < min_mean {
             min_mean = mean;
+            best_row = Some(idx);
+        }
+        if mean > max_mean {
+            max_mean = mean;
         }
         parsed.push((cmd, mean, stddev, min_v, max_v));
     }
@@ -36,28 +44,44 @@ fn try_build_hyperfine_table(values: &[Value]) -> Option<JsonTable> {
         "MEAN ± σ".to_string(),
         "MIN".to_string(),
         "MAX".to_string(),
-        "RELATIVE".to_string(),
+        "SPEED".to_string(),
     ];
-    let rows = parsed
-        .into_iter()
-        .map(|(cmd, mean, stddev, min_v, max_v)| {
-            let rel = if min_mean.is_finite() && min_mean > 0.0 {
-                format!("{:.2}x", mean / min_mean)
-            } else {
-                "1.00x".to_string()
-            };
-            vec![
-                sanitize(cmd),
-                format!("{} ± {}", format_secs(mean), format_secs(stddev)),
-                format_secs(min_v),
-                format_secs(max_v),
-                rel,
-            ]
-        })
-        .collect();
+    let aligns = vec![
+        ColumnAlign::Left,
+        ColumnAlign::Right,
+        ColumnAlign::Right,
+        ColumnAlign::Right,
+        ColumnAlign::Right,
+    ];
+    let mut rows = Vec::with_capacity(parsed.len());
+    let mut rel_bps = Vec::with_capacity(parsed.len());
+    for (cmd, mean, stddev, min_v, max_v) in parsed {
+        let rel = if min_mean.is_finite() && min_mean > 0.0 {
+            format!("{:.2}×", mean / min_mean)
+        } else {
+            "1.00×".to_string()
+        };
+        let ratio = if max_mean > 0.0 {
+            ((mean / max_mean).clamp(0.0, 1.0) * 10_000.0).round() as u64
+        } else {
+            0
+        };
+        rel_bps.push(ratio.min(10_000));
+        rows.push(vec![
+            sanitize(cmd),
+            format!("{} ± {}", format_secs(mean), format_secs(stddev)),
+            format_secs(min_v),
+            format_secs(max_v),
+            rel,
+        ]);
+    }
     Some(JsonTable {
         headers,
         rows,
+        aligns,
+        rel_bps,
+        best_row,
+        bar_col_title: Some("RELATIVE".to_string()),
         is_hyperfine: true,
     })
 }
@@ -70,6 +94,72 @@ fn format_secs(sec: f64) -> String {
     } else {
         format!("{sec:.3} s")
     }
+}
+
+fn detect_numeric_columns(
+    headers: &[String],
+    objects: &[&serde_json::Map<String, Value>],
+) -> (Vec<ColumnAlign>, Vec<u64>, Option<String>) {
+    let mut aligns = Vec::with_capacity(headers.len());
+    let mut numeric_vals: Vec<Option<Vec<f64>>> = Vec::with_capacity(headers.len());
+    for h in headers {
+        let mut vals = Vec::with_capacity(objects.len());
+        let mut all_num = true;
+        let mut any_num = false;
+        for obj in objects {
+            match obj.get(h) {
+                Some(Value::Number(n)) => {
+                    any_num = true;
+                    vals.push(n.as_f64().unwrap_or(0.0).max(0.0));
+                }
+                Some(Value::Null) | None => vals.push(0.0),
+                _ => {
+                    all_num = false;
+                    break;
+                }
+            }
+        }
+        if all_num && any_num {
+            aligns.push(ColumnAlign::Right);
+            numeric_vals.push(Some(vals));
+        } else {
+            aligns.push(ColumnAlign::Left);
+            numeric_vals.push(None);
+        }
+    }
+
+    let chosen_col = pick_share_column(headers, &numeric_vals);
+    if objects.len() >= 2
+        && headers.len() <= 5
+        && let Some(col_idx) = chosen_col
+        && let Some(Some(vals)) = numeric_vals.get(col_idx)
+    {
+        let total: f64 = vals.iter().copied().sum();
+        if total > 0.0 {
+            let bps: Vec<u64> = vals
+                .iter()
+                .map(|&v| ((v / total).clamp(0.0, 1.0) * 10_000.0).round() as u64)
+                .collect();
+            return (aligns, bps, Some("SHARE".to_string()));
+        }
+    }
+    (aligns, Vec::new(), None)
+}
+
+fn pick_share_column(headers: &[String], numeric_vals: &[Option<Vec<f64>>]) -> Option<usize> {
+    let preferred = [
+        "mb", "mib", "gib", "bytes", "rss", "size", "mem", "ms", "us", "total", "count",
+    ];
+    for (idx, (h, vals)) in headers.iter().zip(numeric_vals.iter()).enumerate() {
+        if vals.is_none() {
+            continue;
+        }
+        let lower = h.to_ascii_lowercase();
+        if preferred.iter().any(|kw| lower.contains(kw)) {
+            return Some(idx);
+        }
+    }
+    numeric_vals.iter().rposition(Option::is_some)
 }
 
 pub(crate) fn build_auto_table(values: &[Value]) -> Option<JsonTable> {
@@ -100,6 +190,7 @@ pub(crate) fn build_auto_table(values: &[Value]) -> Option<JsonTable> {
     if headers.is_empty() {
         return None;
     }
+    let (aligns, rel_bps, bar_col_title) = detect_numeric_columns(&headers, &objects);
     let rows = objects
         .iter()
         .map(|obj| {
@@ -115,6 +206,10 @@ pub(crate) fn build_auto_table(values: &[Value]) -> Option<JsonTable> {
     Some(JsonTable {
         headers,
         rows,
+        aligns,
+        rel_bps,
+        best_row: None,
+        bar_col_title,
         is_hyperfine: false,
     })
 }
@@ -146,8 +241,8 @@ pub fn apportion_json_table(tbl: &JsonTable, avail_cols: u16) -> Vec<u16> {
                 .map(|s| collet_term::display_width(s))
                 .max()
                 .unwrap_or(4);
-            let natural = collet_term::display_width(hdr).max(max_cell).clamp(6, 48);
-            let min_w = u16::try_from(natural.min(12)).unwrap_or(6);
+            let natural = collet_term::display_width(hdr).max(max_cell).clamp(4, 48);
+            let min_w = u16::try_from(natural.min(12)).unwrap_or(4);
             let max_w = if col_i == 0 && tbl.is_hyperfine {
                 0
             } else {
@@ -157,144 +252,41 @@ pub fn apportion_json_table(tbl: &JsonTable, avail_cols: u16) -> Vec<u16> {
             ColumnSpec::flex(min_w, max_w, weight)
         })
         .collect();
-    apportion_table(&specs, avail_cols, 3)
+    apportion_table(&specs, avail_cols, 2)
 }
 
-/// Paint one visible row of a [`JsonStreamDoc`] into `grid`.
-pub(crate) fn paint_json_row(
-    grid: &mut CellGrid,
-    row_y: u16,
-    doc: &JsonStreamDoc,
-    vis_row: u32,
-    ctx: PaintCtx<'_>,
-) {
-    let bg = ctx.tokens.planes.ground;
-    fill_span(
-        grid,
-        ctx.base_col,
-        row_y,
-        ctx.pane_cols,
-        SgrStyle::PLAIN.with_bg(bg),
-    );
-    match doc.view_mode {
-        JsonViewMode::Tree => paint_json_tree_row(grid, row_y, doc, vis_row as usize, ctx),
-        JsonViewMode::Table => {
-            if let Some(ref tbl) = doc.table {
-                paint_json_table_row(grid, row_y, tbl, vis_row as usize, ctx);
-            } else {
-                paint_json_tree_row(grid, row_y, doc, vis_row as usize, ctx);
-            }
-        }
-    }
-}
-
-fn paint_json_tree_row(
-    grid: &mut CellGrid,
-    row_y: u16,
-    doc: &JsonStreamDoc,
-    vis_row: usize,
-    ctx: PaintCtx<'_>,
-) {
-    let Some(&nid) = doc.visible_tree_nodes.get(vis_row) else {
-        return;
-    };
-    let Some(node) = doc.nodes.get(nid) else {
-        return;
-    };
-    let bg = ctx.tokens.planes.ground;
-    let limit = ctx.base_col.saturating_add(ctx.pane_cols);
-    let indent_cols = node.depth.saturating_mul(2).min(ctx.pane_cols);
-    let mut x = ctx.base_col.saturating_add(indent_cols);
-
-    let glyph = if node.children.is_empty() {
-        "· "
-    } else if node.collapsed {
-        "▸ "
-    } else {
-        "▾ "
-    };
-    let glyph_st = SgrStyle::fg(ctx.tokens.inks.muted).with_bg(bg);
-    x = x.saturating_add(grid.put_str(x, row_y, limit.saturating_sub(x), glyph, glyph_st));
-
-    if let Some(ref k) = node.key {
-        let key_st = SgrStyle::fg(ctx.tokens.syntax.keyword)
-            .with_bg(bg)
-            .with_bold();
-        let label = format!("{k}: ");
-        x = x.saturating_add(grid.put_str(x, row_y, limit.saturating_sub(x), &label, key_st));
-    }
-
-    let val_fg = match node.kind {
-        JsonNodeKind::String => ctx.tokens.syntax.string,
-        JsonNodeKind::Number => ctx.tokens.syntax.constant,
-        JsonNodeKind::Bool => ctx.tokens.accents.ok,
-        JsonNodeKind::Null => ctx.tokens.inks.muted,
-        JsonNodeKind::Object | JsonNodeKind::Array => ctx.tokens.inks.secondary,
-    };
-    let val_st = SgrStyle::fg(val_fg).with_bg(bg);
-    grid.put_str(
-        x,
-        row_y,
-        limit.saturating_sub(x),
-        &cut::fit_back(usize::from(limit.saturating_sub(x)), &node.summary),
-        val_st,
-    );
-}
-
-fn paint_json_table_row(
-    grid: &mut CellGrid,
-    row_y: u16,
+/// Build an [`AlignedColumns`] layout (`gutter = 2`) for `tbl`, including an optional
+/// trailing `FractionalBar` relative/share column when viewport width permits.
+#[must_use]
+pub fn build_json_aligned_columns(
     tbl: &JsonTable,
-    vis_row: usize,
-    ctx: PaintCtx<'_>,
-) {
-    let widths = apportion_json_table(tbl, ctx.pane_cols.saturating_sub(2));
-    let bg = if vis_row == 0 {
-        ctx.tokens.planes.raised
-    } else {
-        ctx.tokens.planes.ground
-    };
-    fill_span(
-        grid,
-        ctx.base_col,
-        row_y,
-        ctx.pane_cols,
-        SgrStyle::PLAIN.with_bg(bg),
-    );
-    let sep_st = SgrStyle::fg(ctx.tokens.inks.border).with_bg(bg);
-    let mut x = ctx.base_col.saturating_add(1);
-    let limit = ctx.base_col.saturating_add(ctx.pane_cols);
-
-    if vis_row == 1 {
-        let rule = "─".repeat(usize::from(ctx.pane_cols.saturating_sub(2)));
-        grid.put_str(x, row_y, limit.saturating_sub(x), &rule, sep_st);
-        return;
+    cols: u16,
+    left_pad: u16,
+) -> (AlignedColumns, bool) {
+    let show_bar = tbl.bar_col_title.is_some()
+        && tbl.rel_bps.len() == tbl.rows.len()
+        && cols >= left_pad.saturating_add(64);
+    let mut specs = Vec::with_capacity(tbl.headers.len().saturating_add(1));
+    for (col_i, hdr) in tbl.headers.iter().enumerate() {
+        let align = tbl.aligns.get(col_i).copied().unwrap_or(ColumnAlign::Left);
+        let max_cell = tbl
+            .rows
+            .iter()
+            .take(64)
+            .filter_map(|r| r.get(col_i))
+            .map(|s| collet_term::display_width(s))
+            .max()
+            .unwrap_or(4);
+        let natural = collet_term::display_width(hdr).max(max_cell).clamp(3, 36);
+        let min_w = u16::try_from(natural.min(10)).unwrap_or(3);
+        let max_w = u16::try_from(natural).unwrap_or(36);
+        let weight = if col_i == 0 { 3 } else { 1 };
+        specs.push(AlignedColumnSpec::flex(min_w, max_w, weight, align));
     }
-
-    let (cells, style): (&[String], SgrStyle) = if vis_row == 0 {
-        (
-            &tbl.headers,
-            SgrStyle::fg(ctx.tokens.accents.focus)
-                .with_bg(bg)
-                .with_bold(),
-        )
-    } else {
-        let Some(row) = tbl.rows.get(vis_row.saturating_sub(2)) else {
-            return;
-        };
-        (row, SgrStyle::fg(ctx.tokens.inks.ink).with_bg(bg))
-    };
-
-    for (col_i, (&w, cell)) in widths.iter().zip(cells.iter()).enumerate() {
-        if col_i > 0 && x < limit {
-            grid.put_str(x, row_y, limit.saturating_sub(x), " │ ", sep_st);
-            x = x.saturating_add(3);
-        }
-        if x >= limit {
-            break;
-        }
-        let fit = cut::fit_back(usize::from(w), cell);
-        grid.put_str(x, row_y, w.min(limit.saturating_sub(x)), &fit, style);
-        x = x.saturating_add(w);
+    if show_bar {
+        let min_bar = if tbl.is_hyperfine { 14 } else { 12 };
+        specs.push(AlignedColumnSpec::flex(min_bar, 32, 3, ColumnAlign::Left));
     }
+    let aligned = AlignedColumns::new(&specs, cols, left_pad, 2);
+    (aligned, show_bar)
 }

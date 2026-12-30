@@ -1,21 +1,25 @@
 //! Pure $O(H_{\text{viewport}})$ diff & plain-text line painting helpers for `seam`
-//! (RFC-0003 §2.4, §7.1, §7.2).
+//! (RFC-0003 §2.4, RFC-0006 §3.2, Issue #34).
 //!
 //! Strictly enforces `collet_term::sanitize`, wide-glyph boundary clipping with `›` overflow
-//! marker (invariant center `│` split divider), WCAG `>= 4.5:1` syntax clamping, and `NO_COLOR`
-//! structural fallbacks.
+//! marker (invariant center `│` split divider), WCAG `>= 4.5:1` syntax clamping, `planes.cursorline`
+//! empty paired rows (`·`), Unified col-0 `┃` change rail, live `/` search `flash`/`pair` washes,
+//! and `NO_COLOR` structural fallbacks.
 
-use collet_term::{ColorTier, SemanticTokens, SgrStyle, TermColor, grapheme_width, sanitize};
+use collet_term::{
+    ColorTier, MIN_MUTED_CONTRAST_X100, MIN_WCAG_CONTRAST_X100, SemanticTokens, SgrStyle,
+    TermColor, grapheme_width, sanitize,
+};
 use collet_tui::CellGrid;
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::model::{ByteSpan, DiffLine, FileDiff, LineOrigin};
+use crate::model::{ByteSpan, DiffLine, LineOrigin};
 use crate::syntax::{LineLexState, SyntaxRole, SyntaxSpan, highlight_line};
-use crate::syntax_contrast::role_style;
+use crate::syntax_contrast::{clamp_fg_for_bg, role_style};
 use crate::syntax_tables::LangId;
 use crate::virtual_index::{SplitGeom, lineno_gutter_width};
 
-/// Render context bundled for pane painters (`6` fields <= 12).
+/// Render context bundled for pane painters (`9` fields <= 12).
 #[derive(Clone, Copy)]
 pub struct PaintCtx<'a> {
     pub tokens: &'a SemanticTokens,
@@ -24,6 +28,9 @@ pub struct PaintCtx<'a> {
     pub max_lineno: u32,
     pub base_col: u16,
     pub pane_cols: u16,
+    pub search_query: &'a str,
+    pub active_hit_row: Option<u32>,
+    pub v_row: u32,
 }
 
 fn role_at_byte(spans: &[SyntaxSpan], byte_pos: u32) -> SyntaxRole {
@@ -40,7 +47,47 @@ fn is_emphasized_byte(spans: &[ByteSpan], byte_pos: u32) -> bool {
         .any(|s| byte_pos >= s.start && byte_pos < s.end)
 }
 
-/// Styled code-slice painting parameters (keeps argument count <= 7).
+fn find_search_ranges(clean: &str, query: &str) -> Vec<(usize, usize)> {
+    if query.is_empty() || clean.is_empty() {
+        return Vec::new();
+    }
+    let case_sensitive = query.bytes().any(|b| b.is_ascii_uppercase());
+    let mut ranges = Vec::new();
+    if case_sensitive {
+        let hay = clean.as_bytes();
+        let needle = query.as_bytes();
+        collect_needle_ranges(hay, needle, &mut ranges);
+    } else {
+        let hay: Vec<u8> = clean.bytes().map(|b| b.to_ascii_lowercase()).collect();
+        let needle: Vec<u8> = query.bytes().map(|b| b.to_ascii_lowercase()).collect();
+        collect_needle_ranges(&hay, &needle, &mut ranges);
+    }
+    ranges
+}
+
+fn collect_needle_ranges(hay: &[u8], needle: &[u8], out: &mut Vec<(usize, usize)>) {
+    if needle.is_empty() || needle.len() > hay.len() {
+        return;
+    }
+    let mut start = 0usize;
+    while let Some(rel) = memchr::memmem::find(hay.get(start..).unwrap_or(&[]), needle) {
+        let lo = start.saturating_add(rel);
+        let hi = lo.saturating_add(needle.len());
+        out.push((lo, hi));
+        start = hi;
+        if start >= hay.len() {
+            break;
+        }
+    }
+}
+
+fn search_match_index(ranges: &[(usize, usize)], byte_pos: usize) -> Option<usize> {
+    ranges
+        .iter()
+        .position(|&(s, e)| byte_pos >= s && byte_pos < e)
+}
+
+/// Styled code-slice painting parameters (`9` fields <= 12).
 #[derive(Clone, Copy)]
 pub struct CodeSliceSpec<'a> {
     pub row: u16,
@@ -54,8 +101,8 @@ pub struct CodeSliceSpec<'a> {
     pub word_bg: TermColor,
 }
 
-/// Paint a syntax-highlighted + intraline-emphasized code slice starting at `(start_col, row)`
-/// within `max_cols` columns, clipping wide glyphs cleanly with `›` so adjacent dividers never drift.
+/// Paint a syntax-highlighted + intraline-emphasized + search-highlighted code slice starting
+/// at `(start_col, row)` within `max_cols`, clipping wide glyphs cleanly with `›`.
 pub fn paint_code_slice(grid: &mut CellGrid, spec: CodeSliceSpec<'_>, ctx: PaintCtx<'_>) {
     if spec.max_cols == 0 {
         return;
@@ -63,6 +110,8 @@ pub fn paint_code_slice(grid: &mut CellGrid, spec: CodeSliceSpec<'_>, ctx: Paint
     let (syn_spans, _) = highlight_line(spec.lang, spec.raw_bytes, spec.lex_state);
     let lossy = String::from_utf8_lossy(spec.raw_bytes);
     let clean = sanitize(&lossy);
+    let search_ranges = find_search_ranges(&clean, ctx.search_query);
+    let row_is_active_hit = ctx.active_hit_row == Some(ctx.v_row);
 
     let mut skipped_cols: u16 = 0;
     let mut drawn_cols: u16 = 0;
@@ -85,13 +134,14 @@ pub fn paint_code_slice(grid: &mut CellGrid, spec: CodeSliceSpec<'_>, ctx: Paint
             overflowed = true;
             break;
         }
-        let is_emph = is_emphasized_byte(spec.emphasis, byte_off);
-        let bg = if is_emph { spec.word_bg } else { spec.line_bg };
-        let role = role_at_byte(&syn_spans, byte_off);
-        let mut style = role_style(role, ctx.tokens, bg, ctx.tier);
-        if is_emph && ctx.tier == ColorTier::NoColor {
-            style.reverse = true;
-        }
+        let style = resolve_code_cell_style(
+            &syn_spans,
+            spec,
+            &search_ranges,
+            row_is_active_hit,
+            byte_off,
+            ctx,
+        );
         grid.set(
             spec.start_col.saturating_add(drawn_cols),
             spec.row,
@@ -106,9 +156,52 @@ pub fn paint_code_slice(grid: &mut CellGrid, spec: CodeSliceSpec<'_>, ctx: Paint
         let marker_col = spec
             .start_col
             .saturating_add(spec.max_cols.saturating_sub(1));
-        let marker_style = SgrStyle::fg(ctx.tokens.inks.faint).with_bg(spec.line_bg);
+        let m_fg = clamp_fg_for_bg(
+            ctx.tokens.inks.muted,
+            spec.line_bg,
+            ctx.tokens,
+            MIN_MUTED_CONTRAST_X100,
+        );
+        let marker_style = SgrStyle::fg(m_fg).with_bg(spec.line_bg);
         grid.set(marker_col, spec.row, "›", marker_style);
     }
+}
+
+fn resolve_code_cell_style(
+    syn_spans: &[SyntaxSpan],
+    spec: CodeSliceSpec<'_>,
+    search_ranges: &[(usize, usize)],
+    row_is_active_hit: bool,
+    byte_off: u32,
+    ctx: PaintCtx<'_>,
+) -> SgrStyle {
+    if let Some(hit_idx) = search_match_index(search_ranges, byte_off as usize) {
+        let is_active = row_is_active_hit && hit_idx == 0;
+        if ctx.tier == ColorTier::NoColor {
+            return SgrStyle {
+                bold: is_active,
+                reverse: true,
+                ..SgrStyle::PLAIN
+            };
+        }
+        let bg = if is_active {
+            ctx.tokens.planes.flash
+        } else {
+            ctx.tokens.planes.pair
+        };
+        let fg = clamp_fg_for_bg(ctx.tokens.inks.ink, bg, ctx.tokens, MIN_WCAG_CONTRAST_X100);
+        let st = SgrStyle::fg(fg).with_bg(bg);
+        return if is_active { st.with_bold() } else { st };
+    }
+
+    let is_emph = is_emphasized_byte(spec.emphasis, byte_off);
+    let bg = if is_emph { spec.word_bg } else { spec.line_bg };
+    let role = role_at_byte(syn_spans, byte_off);
+    let mut style = role_style(role, ctx.tokens, bg, ctx.tier);
+    if is_emph && ctx.tier == ColorTier::NoColor {
+        style.reverse = true;
+    }
+    style
 }
 
 fn format_lineno(n: Option<u32>, width: u16) -> String {
@@ -128,7 +221,7 @@ fn origin_planes(
             tokens.planes.ground,
             tokens.planes.ground,
             " ",
-            tokens.inks.faint,
+            tokens.inks.muted,
         ),
         LineOrigin::Deletion => (
             tokens.planes.diff_del_bg,
@@ -145,7 +238,7 @@ fn origin_planes(
     }
 }
 
-/// Paint one Unified-mode diff line across `ctx.base_col..ctx.base_col + ctx.pane_cols`.
+/// Paint one Unified-mode diff line with col-0 `┃` change rail and dual line numbers.
 pub fn paint_unified_diff_line(
     grid: &mut CellGrid,
     row: u16,
@@ -153,7 +246,7 @@ pub fn paint_unified_diff_line(
     lang: LangId,
     ctx: PaintCtx<'_>,
 ) {
-    let (bg, word_bg, sigil, sigil_fg) = origin_planes(line.origin, ctx.tokens);
+    let (bg, word_bg, sigil, raw_sigil_fg) = origin_planes(line.origin, ctx.tokens);
     let ln_w = lineno_gutter_width(ctx.max_lineno);
     fill_span(
         grid,
@@ -163,17 +256,46 @@ pub fn paint_unified_diff_line(
         SgrStyle::PLAIN.with_bg(bg),
     );
 
-    let gutter_style = SgrStyle::fg(ctx.tokens.inks.faint).with_bg(bg);
-    let mut col = ctx.base_col;
+    let sigil_fg = clamp_fg_for_bg(raw_sigil_fg, bg, ctx.tokens, MIN_WCAG_CONTRAST_X100);
+    if line.origin != LineOrigin::Context {
+        grid.set(
+            ctx.base_col,
+            row,
+            "┃",
+            SgrStyle::fg(raw_sigil_fg).with_bg(bg),
+        );
+    }
+
+    let muted_fg = clamp_fg_for_bg(
+        ctx.tokens.inks.muted,
+        bg,
+        ctx.tokens,
+        MIN_MUTED_CONTRAST_X100,
+    );
+    let old_fg = if line.origin == LineOrigin::Deletion {
+        sigil_fg
+    } else {
+        muted_fg
+    };
+    let new_fg = if line.origin == LineOrigin::Addition {
+        sigil_fg
+    } else {
+        muted_fg
+    };
+
+    let mut col = ctx.base_col.saturating_add(2);
     let old_s = format_lineno(line.old_lineno, ln_w);
-    grid.put_str(col, row, ln_w, &old_s, gutter_style);
+    grid.put_str(col, row, ln_w, &old_s, SgrStyle::fg(old_fg).with_bg(bg));
     col = col.saturating_add(ln_w).saturating_add(1);
 
     let new_s = format_lineno(line.new_lineno, ln_w);
-    grid.put_str(col, row, ln_w, &new_s, gutter_style);
+    grid.put_str(col, row, ln_w, &new_s, SgrStyle::fg(new_fg).with_bg(bg));
     col = col.saturating_add(ln_w).saturating_add(1);
 
-    let sigil_style = SgrStyle::fg(sigil_fg).with_bg(bg).with_bold();
+    let mut sigil_style = SgrStyle::fg(sigil_fg).with_bg(bg);
+    if line.origin != LineOrigin::Context {
+        sigil_style = sigil_style.with_bold();
+    }
     grid.put_str(col, row, 1, sigil, sigil_style);
     col = col.saturating_add(2);
 
@@ -207,7 +329,7 @@ struct SplitHalfSpec<'a> {
     lang: LangId,
 }
 
-/// Paint one Split-mode row (`left_line`, `right_line`) with exact invariant center `│` divider.
+/// Paint one Split-mode row (`left`, `right`) with exact invariant center `│` divider.
 pub fn paint_split_diff_row(
     grid: &mut CellGrid,
     row: u16,
@@ -258,7 +380,7 @@ pub fn paint_split_diff_row(
 fn paint_split_half(grid: &mut CellGrid, sp: SplitHalfSpec<'_>, ctx: PaintCtx<'_>) {
     let half_w = sp.gutter_w.saturating_add(1).saturating_add(sp.code_w);
     let Some(line) = sp.line_opt else {
-        let filler_bg = ctx.tokens.planes.surface;
+        let filler_bg = ctx.tokens.planes.cursorline;
         fill_span(
             grid,
             sp.start_col,
@@ -266,15 +388,17 @@ fn paint_split_half(grid: &mut CellGrid, sp: SplitHalfSpec<'_>, ctx: PaintCtx<'_
             half_w,
             SgrStyle::PLAIN.with_bg(filler_bg),
         );
-        let hatch_style = SgrStyle::fg(ctx.tokens.inks.border).with_bg(filler_bg);
-        let code_start = sp.start_col.saturating_add(sp.gutter_w).saturating_add(1);
-        for off in 0..sp.code_w {
-            grid.set(code_start.saturating_add(off), sp.row, "░", hatch_style);
-        }
+        let dot_col = sp.start_col.saturating_add(sp.gutter_w.saturating_sub(1));
+        grid.set(
+            dot_col,
+            sp.row,
+            "·",
+            SgrStyle::fg(ctx.tokens.inks.border).with_bg(filler_bg),
+        );
         return;
     };
 
-    let (bg, word_bg, sigil, sigil_fg) = origin_planes(line.origin, ctx.tokens);
+    let (bg, word_bg, sigil, raw_sigil_fg) = origin_planes(line.origin, ctx.tokens);
     fill_span(
         grid,
         sp.start_col,
@@ -288,26 +412,43 @@ fn paint_split_half(grid: &mut CellGrid, sp: SplitHalfSpec<'_>, ctx: PaintCtx<'_
         line.new_lineno
     };
     let ln_str = format_lineno(lineno, sp.gutter_w);
+    let sigil_fg = clamp_fg_for_bg(raw_sigil_fg, bg, ctx.tokens, MIN_WCAG_CONTRAST_X100);
+    let ln_fg = if line.origin == LineOrigin::Context {
+        clamp_fg_for_bg(
+            ctx.tokens.inks.muted,
+            bg,
+            ctx.tokens,
+            MIN_MUTED_CONTRAST_X100,
+        )
+    } else {
+        sigil_fg
+    };
     grid.put_str(
         sp.start_col,
         sp.row,
         sp.gutter_w,
         &ln_str,
-        SgrStyle::fg(ctx.tokens.inks.faint).with_bg(bg),
+        SgrStyle::fg(ln_fg).with_bg(bg),
     );
+    let mut sig_st = SgrStyle::fg(sigil_fg).with_bg(bg);
+    if line.origin != LineOrigin::Context {
+        sig_st = sig_st.with_bold();
+    }
     grid.put_str(
         sp.start_col.saturating_add(sp.gutter_w),
         sp.row,
         1,
         sigil,
-        SgrStyle::fg(sigil_fg).with_bg(bg).with_bold(),
+        sig_st,
     );
+    let code_start = sp.start_col.saturating_add(sp.gutter_w).saturating_add(2);
+    let code_cols = sp.code_w.saturating_sub(1);
     paint_code_slice(
         grid,
         CodeSliceSpec {
             row: sp.row,
-            start_col: sp.start_col.saturating_add(sp.gutter_w).saturating_add(1),
-            max_cols: sp.code_w,
+            start_col: code_start,
+            max_cols: code_cols,
             raw_bytes: &line.content,
             lang: sp.lang,
             lex_state: LineLexState::NORMAL,
@@ -339,12 +480,18 @@ pub fn paint_plain_line(
         SgrStyle::PLAIN.with_bg(bg),
     );
     let ln_str = format_lineno(Some(lineno), ln_w);
+    let ln_fg = clamp_fg_for_bg(
+        ctx.tokens.inks.muted,
+        bg,
+        ctx.tokens,
+        MIN_MUTED_CONTRAST_X100,
+    );
     grid.put_str(
         ctx.base_col,
         row,
         ln_w,
         &ln_str,
-        SgrStyle::fg(ctx.tokens.inks.faint).with_bg(bg),
+        SgrStyle::fg(ln_fg).with_bg(bg),
     );
     let code_col = ctx.base_col.saturating_add(ln_w).saturating_add(2);
     let code_w = ctx.pane_cols.saturating_sub(ln_w.saturating_add(2));
@@ -362,106 +509,6 @@ pub fn paint_plain_line(
             word_bg: bg,
         },
         ctx,
-    );
-}
-
-/// Paint the collapsible Changed Files sidebar (`0..sb_cols`).
-pub fn paint_sidebar(
-    grid: &mut CellGrid,
-    files: &[FileDiff],
-    active_file: usize,
-    focused: bool,
-    sb_cols: u16,
-    body_rows: u16,
-    tokens: &SemanticTokens,
-) {
-    let bg = tokens.planes.surface;
-    for r in 1..=body_rows {
-        fill_span(grid, 0, r, sb_cols, SgrStyle::PLAIN.with_bg(bg));
-        grid.set(
-            sb_cols,
-            r,
-            "│",
-            SgrStyle::fg(tokens.inks.border).with_bg(tokens.planes.ground),
-        );
-    }
-    let header = format!(" CHANGED FILES ({})", files.len());
-    let hdr_fg = if focused {
-        tokens.accents.focus
-    } else {
-        tokens.inks.muted
-    };
-    grid.put_str(
-        0,
-        1,
-        sb_cols,
-        &header,
-        SgrStyle::fg(hdr_fg).with_bg(bg).with_bold(),
-    );
-
-    let avail = usize::from(body_rows.saturating_sub(1));
-    let start_idx = active_file.saturating_sub(avail / 2);
-    for slot in 0..avail {
-        let f_idx = start_idx.saturating_add(slot);
-        let Some(file) = files.get(f_idx) else {
-            break;
-        };
-        let row = u16::try_from(slot.saturating_add(2)).unwrap_or(body_rows);
-        paint_sidebar_entry(grid, row, sb_cols, file, f_idx == active_file, tokens);
-    }
-}
-
-fn paint_sidebar_entry(
-    grid: &mut CellGrid,
-    row: u16,
-    sb_cols: u16,
-    file: &FileDiff,
-    is_active: bool,
-    tokens: &SemanticTokens,
-) {
-    let bg = if is_active {
-        tokens.planes.selection
-    } else {
-        tokens.planes.surface
-    };
-    fill_span(grid, 0, row, sb_cols, SgrStyle::PLAIN.with_bg(bg));
-    if is_active {
-        grid.set(
-            0,
-            row,
-            "▸",
-            SgrStyle::fg(tokens.accents.focus).with_bg(bg).with_bold(),
-        );
-    }
-    let path = sanitize(file.effective_path());
-    let name = path.rsplit('/').next().unwrap_or(&path);
-    let stats = format!("+{} -{}", file.lines_added, file.lines_deleted);
-    let stats_w = u16::try_from(stats.len()).unwrap_or(0);
-    let name_max = sb_cols.saturating_sub(stats_w.saturating_add(3));
-    grid.put_str(
-        2,
-        row,
-        name_max,
-        name,
-        SgrStyle::fg(tokens.inks.ink).with_bg(bg),
-    );
-    let stats_col = sb_cols.saturating_sub(stats_w.saturating_add(1));
-    let add_s = format!("+{}", file.lines_added);
-    let add_w = u16::try_from(add_s.len()).unwrap_or(0);
-    grid.put_str(
-        stats_col,
-        row,
-        add_w,
-        &add_s,
-        SgrStyle::fg(tokens.accents.ok).with_bg(bg),
-    );
-    let del_s = format!(" -{}", file.lines_deleted);
-    grid.put_str(
-        stats_col.saturating_add(add_w),
-        row,
-        stats_w.saturating_sub(add_w),
-        &del_s,
-        SgrStyle::fg(tokens.accents.danger).with_bg(bg),
     );
 }
 

@@ -205,7 +205,7 @@ impl VirtualDocIndex {
         match doc {
             DocumentKind::Diff(d) => Self::build_diff(&d.files),
             DocumentKind::PlainText(p) => Self::build_plain(p.lines.len()),
-            DocumentKind::Hex(h) => Self::build_hex(h.row_count()),
+            DocumentKind::Hex(h) => Self::build_hex(h.visible_row_count()),
             DocumentKind::JsonStream(j) => Self::build_json(j.visible_row_count()),
         }
     }

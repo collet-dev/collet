@@ -310,6 +310,12 @@ fn handle_fold_key(state: &mut SeamState) {
                 state.clamp_scroll();
             }
         }
+        DocumentKind::Hex(h) => {
+            if h.toggle_zero_fold() {
+                state.vidx = VirtualDocIndex::build(&state.doc);
+                state.clamp_scroll();
+            }
+        }
         _ => state.toggle_gap_near_cursor(),
     }
 }
@@ -341,7 +347,7 @@ fn format_locate_target(state: &SeamState) -> Option<String> {
             Some(format!("{}:{line}:1\n", p.title))
         }
         DocumentKind::Hex(h) => {
-            let offset = crate::hex::hex_row_offset(state.nav.scroll_top as usize);
+            let offset = h.selected_offset(state.nav.scroll_top as usize);
             Some(format!("{}:{offset}:1\n", h.title))
         }
         DocumentKind::JsonStream(j) => {
@@ -366,15 +372,15 @@ fn step_hunk(state: &mut SeamState, forward: bool) {
 fn yank_active_hunk(state: &mut SeamState, actions: &mut Vec<SeamAction>, to_stdout: bool) {
     match &state.doc {
         DocumentKind::Hex(h) => {
-            let row_txt = h.format_row_plain(state.nav.scroll_top as usize);
+            let row_txt = h.format_visible_row_plain(state.nav.scroll_top as usize);
             actions.push(SeamAction::YankOsc52(osc52_sequence(&row_txt)));
             state.toast = Some("yanked hex row via OSC 52".to_string());
             return;
         }
         DocumentKind::JsonStream(j) => {
-            let row_txt = j.format_visible_row_plain(state.nav.scroll_top as usize);
-            actions.push(SeamAction::YankOsc52(osc52_sequence(&row_txt)));
-            state.toast = Some("yanked JSON row via OSC 52".to_string());
+            let path = j.jsonpath_for_visible_row(state.nav.scroll_top as usize);
+            actions.push(SeamAction::YankOsc52(osc52_sequence(&path)));
+            state.toast = Some(format!("yanked {path} via OSC 52"));
             return;
         }
         DocumentKind::PlainText(p) => {

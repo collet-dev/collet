@@ -827,7 +827,7 @@ printf 'diff --git a/two.rs b/two.rs\n--- a/two.rs\n+++ b/two.rs\n@@ -1,2 +1,3 @
     };
 
     // Wait for initial streamed frame AND second streamed file to arrive.
-    wait_for(b"seam", &mut pty_bytes);
+    wait_for(b"SEAM", &mut pty_bytes);
     wait_for(b"two.rs", &mut pty_bytes);
 
     // Exercise split/unified toggle (`s`), sidebar toggle (`b`), hunk nav (`n`/`p`), OSC 52 yank (`y`),
@@ -1557,7 +1557,7 @@ fn seam_universal_presenter_hex_inline_json_fifo_multi_hunk_and_locate() {
     assert!(hf_out.status.success());
     let hf_txt = String::from_utf8(hf_out.stdout).expect("utf8");
     assert!(hf_txt.contains("MEAN ± σ"));
-    assert!(hf_txt.contains("3.00x"));
+    assert!(hf_txt.contains("3.00×"));
 
     // 5. Bash FIFO process substitution: seam --inline <(cmd1) <(cmd2)
     let fifo_out = std::process::Command::new("/bin/bash")
@@ -1619,7 +1619,7 @@ fn seam_universal_presenter_hex_inline_json_fifo_multi_hunk_and_locate() {
     });
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut pty_bytes = Vec::new();
-    while !pty_bytes.windows(4).any(|w| w == b"seam") {
+    while !pty_bytes.windows(4).any(|w| w == b"SEAM") {
         let chunk = rx
             .recv_timeout(Duration::from_secs(5))
             .expect("wait seam --locate render");

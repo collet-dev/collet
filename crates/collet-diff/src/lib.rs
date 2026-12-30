@@ -1,15 +1,17 @@
-//! Pure domain crate for `seam` (RFC-0003, Milestone M2).
+//! Pure domain crate for `seam` (RFC-0003, RFC-0006, Milestones M2 & M5).
 //!
 //! Locked at `effects = []` and `#![forbid(unsafe_code)]`.
 
 #![forbid(unsafe_code)]
 
 pub mod hex;
+mod hex_render;
 pub mod histogram;
 pub mod hunks;
 pub mod intern;
 pub mod intraline;
 pub mod json_doc;
+mod json_render;
 mod json_table;
 pub mod model;
 mod myers;
@@ -18,9 +20,13 @@ pub mod reducer;
 mod reducer_keys;
 pub mod reducer_search;
 pub mod render;
+mod render_banners;
 mod render_chrome;
+mod render_footer;
 pub mod render_inline;
+pub mod render_inline_table;
 mod render_panes;
+mod render_sidebar;
 pub mod schema;
 pub mod syntax;
 pub mod syntax_contrast;
@@ -29,8 +35,9 @@ pub mod virtual_index;
 mod virtual_nav;
 
 pub use hex::{
-    HEX_BYTES_PER_ROW, HexDocument, ascii_preview_char, hex_byte_style, hex_offset_to_row_col,
-    hex_row_col_to_offset, hex_row_count, hex_row_offset,
+    HEX_BYTES_PER_ROW, HexByteDecode, HexDisplayRow, HexDocument, MIN_ZERO_FOLD_ROWS,
+    ascii_preview_char, hex_byte_style, hex_offset_to_row_col, hex_row_col_to_offset,
+    hex_row_count, hex_row_offset,
 };
 pub use histogram::{
     DiffScript, MAX_CHAIN_LEN, MAX_HIST_DEPTH, MYERS_D_CAP, apply_edit_script, diff_buffers,
@@ -49,7 +56,7 @@ pub use intraline::{
 };
 pub use json_doc::{
     JsonNodeKind, JsonStreamDoc, JsonTable, JsonTreeNode, JsonViewMode, apportion_json_table,
-    sniff_json_stream,
+    build_json_aligned_columns, format_iec_byte_hint, sniff_json_stream,
 };
 pub use model::{
     ByteSpan, ContextRadius, DiffAlgorithm, DiffLine, EditOp, FileDiff, FileMeta, FilePayload,
@@ -64,8 +71,14 @@ pub use reducer::{
 pub use reducer_search::{
     encode_base64, format_hunk_as_patch, osc52_sequence, search_virtual_rows,
 };
-pub use render::paint_seam_frame;
-pub use render_inline::render_inline;
+pub use render::{
+    SeamFrameMeta, SeamHankoSpan, SeamTableRegion, paint_seam_frame, paint_seam_frame_with_meta,
+};
+pub use render_inline::{render_inline, render_inline_grid};
+pub use render_inline_table::{
+    paint_inline_table_section, render_inline_tables_grid, render_json_table_inline,
+};
+pub use render_sidebar::{SIDEBAR_DOCK_COLS, SIDEBAR_MIN_COLS};
 pub use schema::{
     ByteSpanV1, DiffAlgorithmV1, DiffLineV1, DiffSourceV1, FileMetaV1, FileStatusV1, HunkV1,
     KIND_DIFF_V1, KIND_FILE_DIFF_V1, KIND_TOTALS_V1, LineOriginV1, SeamDiffV1, SeamFileDiffV1,
@@ -77,7 +90,8 @@ pub use syntax::{
     highlight_line, initial_hunk_state,
 };
 pub use syntax_contrast::{
-    MIN_WCAG_CONTRAST_X100, relative_luminance_millionths, role_style, wcag_contrast_x100,
+    MIN_WCAG_CONTRAST_X100, clamp_fg_for_bg, relative_luminance_millionths, role_style,
+    wcag_contrast_x100,
 };
 pub use syntax_tables::{LANG_SPECS, LangId, LangSpec, detect_language};
 pub use virtual_index::{

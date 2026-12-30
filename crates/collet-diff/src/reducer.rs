@@ -5,10 +5,12 @@
 
 use std::collections::BTreeSet;
 
-use collet_tui::{InputEvent, Reducer};
+use collet_tui::{ColSpan, DockLayout, DockSide, InputEvent, Reducer, resolve_split_dock};
 
+use crate::hex_render::{hex_decode_dock_rows, hex_ruler_rows};
 use crate::model::FileDiff;
 use crate::reducer_keys::handle_input;
+use crate::render_sidebar::{SIDEBAR_DOCK_COLS, SIDEBAR_MIN_COLS};
 use crate::virtual_index::{
     BlockKind, DocumentKind, MIN_SPLIT_COLS, ViewMode, VirtualDocIndex, clamp_viewport_scroll,
 };
@@ -130,62 +132,75 @@ impl SeamState {
         }
     }
 
+    /// Resolve the `SplitDock` Left File Rail geometry for `cols` (`>= 88c` docked at `28` cols).
+    #[must_use]
+    pub const fn sidebar_dock_for(&self, cols: u16) -> DockLayout {
+        if !matches!(self.doc, DocumentKind::Diff(_)) || !self.ui.show_sidebar {
+            return DockLayout::Collapsed {
+                primary: ColSpan::new(0, cols),
+            };
+        }
+        resolve_split_dock(cols, SIDEBAR_MIN_COLS, SIDEBAR_DOCK_COLS, DockSide::Left)
+    }
+
     /// Whether the Changed Files sidebar is currently visible for the current terminal width.
     #[must_use]
     pub const fn sidebar_visible(&self) -> bool {
-        if !matches!(self.doc, DocumentKind::Diff(_)) {
-            return false;
-        }
-        if self.ui.sidebar_explicit {
-            self.ui.show_sidebar && self.nav.viewport_cols >= 44
-        } else {
-            self.ui.show_sidebar && self.nav.viewport_cols >= 100
-        }
+        matches!(
+            self.sidebar_dock_for(self.nav.viewport_cols),
+            DockLayout::Split { .. }
+        )
     }
 
     /// Width of the Changed Files sidebar in columns (`0` when hidden).
     #[must_use]
     pub const fn sidebar_cols(&self) -> u16 {
-        if !self.sidebar_visible() {
-            return 0;
-        }
-        let w = self.nav.viewport_cols / 4;
-        if w < 26 {
-            26
-        } else if w > 34 {
-            34
-        } else {
-            w
+        match self.sidebar_dock_for(self.nav.viewport_cols) {
+            DockLayout::Split { dock, .. } => dock.len,
+            DockLayout::Collapsed { .. } => 0,
         }
     }
 
     /// Diff pane width in columns after subtracting sidebar + separator.
     #[must_use]
     pub const fn diff_pane_cols(&self) -> u16 {
-        let sb = self.sidebar_cols();
-        if sb == 0 {
-            self.nav.viewport_cols
-        } else {
-            self.nav.viewport_cols.saturating_sub(sb.saturating_add(1))
+        match self.sidebar_dock_for(self.nav.viewport_cols) {
+            DockLayout::Split { primary, .. } | DockLayout::Collapsed { primary } => primary.len,
+        }
+    }
+
+    /// Effective projection mode for `cols`, accounting for `< 80`-column Unified fallback.
+    #[must_use]
+    pub const fn effective_mode_for(&self, cols: u16) -> ViewMode {
+        if !matches!(self.doc, DocumentKind::Diff(_)) {
+            return ViewMode::Unified;
+        }
+        let pane_cols = match self.sidebar_dock_for(cols) {
+            DockLayout::Split { primary, .. } | DockLayout::Collapsed { primary } => primary.len,
+        };
+        match self.ui.view_mode {
+            ViewMode::Split if pane_cols >= MIN_SPLIT_COLS => ViewMode::Split,
+            _ => ViewMode::Unified,
         }
     }
 
     /// Effective projection mode accounting for `< 80`-column auto-responsive Unified fallback.
     #[must_use]
     pub const fn effective_mode(&self) -> ViewMode {
-        if !matches!(self.doc, DocumentKind::Diff(_)) {
-            return ViewMode::Unified;
-        }
-        match self.ui.view_mode {
-            ViewMode::Split if self.diff_pane_cols() >= MIN_SPLIT_COLS => ViewMode::Split,
-            _ => ViewMode::Unified,
-        }
+        self.effective_mode_for(self.nav.viewport_cols)
     }
 
-    /// Visible body row height (excluding top header and bottom status bar).
+    /// Visible body row height (excluding top header, rulers/docks, and bottom status bar).
     #[must_use]
     pub const fn body_rows(&self) -> u32 {
-        let r = self.nav.viewport_rows.saturating_sub(2);
+        let base = self.nav.viewport_rows.saturating_sub(2);
+        let extra = match self.doc {
+            DocumentKind::Hex(_) => hex_ruler_rows(self.nav.viewport_rows)
+                .saturating_add(hex_decode_dock_rows(self.nav.viewport_rows)),
+            DocumentKind::JsonStream(_) => 1,
+            _ => 0,
+        };
+        let r = base.saturating_sub(extra);
         if r < 1 { 1 } else { r as u32 }
     }
 

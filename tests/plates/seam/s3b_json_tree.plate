@@ -1,0 +1,60 @@
+# plate: seam/s3b_json_tree · size: 120x29 · palette: strop-copper
+| SEAM   gauge --jsonl (stdin)  · $.tasks.processes[0].mem                            Tree  Table  ● streaming · 1 frame |
+|────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────|
+|  ▾ {5 keys}                                                                                                            |
+|  │ ▸ host: {hostname: "alder-workstation", kernel: "6.12.9", logical_cpus: 16}                                         |
+|  │ · kind: "gauge.snapshot.v1"                                                                                         |
+|  │ ▾ mem: {3 keys}                                                                                                     |
+|  │ │ · cache_bytes: 6871947673  // 6.40 GiB                                                                            |
+|  │ │ · total_bytes: 34359738368  // 32.0 GiB                                                                           |
+|  │ │ · used_bytes: 15891378995  // 14.8 GiB                                                                            |
+|  │ · scan_duration_us: 340                                                                                             |
+|  │ ▾ tasks: {1 keys}                                                                                                   |
+|  │ │ ▾ processes: [3 items]                                                                                            |
+|  │ │ │ ▾ [0]: {5 keys}                                                                                                 |
+|  │ │ │ │ · comm: "rustc"                                                                                               |
+|  │ │ │ │ · grove: "alder-dev"                                                                                          |
+|  │ │ │ │ · is_kernel_thread: false                                                                                     |
+|▌ │ │ │ │ ▾ mem: {3 keys}                                                                                               |
+|  │ │ │ │ │ · pss_bytes: 1524713390  // 1.42 GiB                                                                        |
+|  │ │ │ │ │ · rss_bytes: 1610612736  // 1.50 GiB                                                                        |
+|  │ │ │ │ │ · swap_bytes: 0                                                                                             |
+|  │ │ │ │ · pid: 1842                                                                                                   |
+|  │ │ │ ▸ [1]: {comm: "rustc", cpu_pct: 96.2, grove: "alder-dev", … (4 keys)}                                           |
+|  │ │ │ ▸ [2]: {comm: "cargo", cpu_pct: 28.6, grove: "alder-dev", … (4 keys)}                                           |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|                                                                                                                        |
+|  z/↵  fold/unfold   t  auto-table   /  filter key   y  yank path   q  quit                     row 15/21 · JSON stream |
+
+00: 1:-/focus 4:on_focus/focus+b 1:-/focus 2:-/surface 5:ink/surface+b 1:-/surface 7:ink/surface+b 1:-/surface 7:ink/surface+b 2:-/surface 1:info/surface 1:-/surface 24:info/surface 27:-/surface 1:-/raised 4:focus/raised+b 1:-/raised 1:-/surface 5:muted/surface 2:-/surface 1:ok/surface 1:-/surface 9:ok/surface 1:-/surface 1:ok/surface 1:-/surface 1:ok/surface 1:-/surface 5:ok/surface 1:-/surface
+01: 120:border/ground
+02: 2:-/ground 1:muted/ground 1:-/ground 2:secondary/ground 1:-/ground 5:secondary/ground 108:-/ground
+03: 2:-/ground 1:border/ground 1:-/ground 1:muted/ground 1:-/ground 4:info/ground+b 1:muted/ground 1:-/ground 10:muted/ground+i 1:-/ground 20:muted/ground+i 1:-/ground 7:muted/ground+i 1:-/ground 9:muted/ground+i 1:-/ground 13:muted/ground+i 1:-/ground 3:muted/ground+i 41:-/ground
+04: 2:-/ground 1:border/ground 1:-/ground 1:muted/ground 1:-/ground 4:info/ground 1:muted/ground 1:-/ground 19:syn_string/ground 89:-/ground
+05: 2:-/ground 1:border/ground 1:-/ground 1:muted/ground 1:-/ground 3:info/ground+b 1:muted/ground 1:-/ground 2:secondary/ground 1:-/ground 5:secondary/ground 101:-/ground
+06: 2:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:muted/ground 1:-/ground 11:info/ground 1:muted/ground 1:-/ground 10:syn_string/ground 2:-/ground 2:muted/ground+i 1:-/ground 4:muted/ground+i 1:-/ground 3:muted/ground+i 76:-/ground
+07: 2:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:muted/ground 1:-/ground 11:info/ground 1:muted/ground 1:-/ground 11:syn_string/ground 2:-/ground 2:muted/ground+i 1:-/ground 4:muted/ground+i 1:-/ground 3:muted/ground+i 75:-/ground
+08: 2:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:muted/ground 1:-/ground 10:info/ground 1:muted/ground 1:-/ground 11:syn_string/ground 2:-/ground 2:muted/ground+i 1:-/ground 4:muted/ground+i 1:-/ground 3:muted/ground+i 76:-/ground
+09: 2:-/ground 1:border/ground 1:-/ground 1:muted/ground 1:-/ground 16:info/ground 1:muted/ground 1:-/ground 3:syn_string/ground 93:-/ground
+10: 2:-/ground 1:border/ground 1:-/ground 1:muted/ground 1:-/ground 5:info/ground+b 1:muted/ground 1:-/ground 2:secondary/ground 1:-/ground 5:secondary/ground 99:-/ground
+11: 2:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:muted/ground 1:-/ground 9:info/ground+b 1:muted/ground 1:-/ground 2:secondary/ground 1:-/ground 6:secondary/ground 92:-/ground
+12: 2:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:muted/ground 1:-/ground 3:secondary/ground+b 1:muted/ground 1:-/ground 2:secondary/ground 1:-/ground 5:secondary/ground 97:-/ground
+13: 2:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:muted/ground 1:-/ground 4:info/ground 1:muted/ground 1:-/ground 7:syn_string/ground 95:-/ground
+14: 2:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:muted/ground 1:-/ground 5:info/ground 1:muted/ground 1:-/ground 11:syn_string/ground 90:-/ground
+15: 2:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:muted/ground 1:-/ground 16:info/ground 1:muted/ground 1:-/ground 5:ok/ground 85:-/ground
+16: 1:focus/selection 1:-/selection 1:border/selection 1:-/selection 1:border/selection 1:-/selection 1:border/selection 1:-/selection 1:border/selection 1:-/selection 1:focus/selection 1:-/selection 3:info/selection+b 1:muted/selection 1:-/selection 2:secondary/selection 1:-/selection 5:secondary/selection 95:-/selection
+17: 2:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:muted/ground 1:-/ground 9:info/ground 1:muted/ground 1:-/ground 10:syn_string/ground 2:-/ground 2:muted/ground+i 1:-/ground 4:muted/ground+i 1:-/ground 3:muted/ground+i 72:-/ground
+18: 2:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:muted/ground 1:-/ground 9:info/ground 1:muted/ground 1:-/ground 10:syn_string/ground 2:-/ground 2:muted/ground+i 1:-/ground 4:muted/ground+i 1:-/ground 3:muted/ground+i 72:-/ground
+19: 2:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:muted/ground 1:-/ground 10:info/ground 1:muted/ground 1:-/ground 1:syn_string/ground 93:-/ground
+20: 2:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:muted/ground 1:-/ground 3:info/ground 1:muted/ground 1:-/ground 4:syn_string/ground 99:-/ground
+21: 2:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:muted/ground 1:-/ground 3:secondary/ground+b 1:muted/ground 1:-/ground 6:muted/ground+i 1:-/ground 8:muted/ground+i 1:-/ground 8:muted/ground+i 1:-/ground 5:muted/ground+i 1:-/ground 6:muted/ground+i 1:-/ground 12:muted/ground+i 1:-/ground 1:muted/ground+i 1:-/ground 2:muted/ground+i 1:-/ground 6:muted/ground+i 43:-/ground
+22: 2:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:border/ground 1:-/ground 1:muted/ground 1:-/ground 3:secondary/ground+b 1:muted/ground 1:-/ground 6:muted/ground+i 1:-/ground 8:muted/ground+i 1:-/ground 8:muted/ground+i 1:-/ground 5:muted/ground+i 1:-/ground 6:muted/ground+i 1:-/ground 12:muted/ground+i 1:-/ground 1:muted/ground+i 1:-/ground 2:muted/ground+i 1:-/ground 6:muted/ground+i 43:-/ground
+23: 120:-/ground
+24: 120:-/ground
+25: 120:-/ground
+26: 120:-/ground
+27: 120:-/ground
+28: 1:-/surface 1:-/raised 3:focus/raised+b 1:-/raised 1:-/surface 11:muted/surface 2:-/surface 1:-/raised 1:focus/raised+b 1:-/raised 1:-/surface 10:muted/surface 2:-/surface 1:-/raised 1:focus/raised+b 1:-/raised 1:-/surface 6:muted/surface 1:-/surface 3:muted/surface 2:-/surface 1:-/raised 1:focus/raised+b 1:-/raised 1:-/surface 4:muted/surface 1:-/surface 4:muted/surface 2:-/surface 1:-/raised 1:focus/raised+b 1:-/raised 1:-/surface 4:muted/surface 21:-/surface 3:muted/surface 1:-/surface 5:muted/surface 1:-/surface 1:muted/surface 1:-/surface 4:muted/surface 1:-/surface 6:muted/surface 1:-/surface
