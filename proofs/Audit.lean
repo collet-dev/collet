@@ -19,8 +19,18 @@ private def allowedAxioms : List Name :=
   [``propext, ``Classical.choice, ``Quot.sound]
 
 private def auditedTheorems : List Name := [
+  -- Collet.Term
   `Collet.Term.clampTabWidth_bounds,
+  `Collet.Term.nextTabStop_gt,
+  `Collet.Term.nextTabStop_le_add,
+  `Collet.Term.nextTabStop_multiple,
+  `Collet.Term.sanitize_no_forbidden,
+  `Collet.Term.sanitize_safe_identity,
+  `Collet.Term.sanitize_idempotent,
+  `Collet.Term.renderPrompt_balanced_and_width,
+  -- Collet.Tui
   `Collet.Tui.clampViewportHeight_pos,
+  -- Collet.Proc
   `Collet.Proc.clampBasisPoints_le_10000,
 ]
 
@@ -45,6 +55,23 @@ private def colletSpecs : List ClaimSpec := [
   { fn := `Collet.Term.clampTabWidth,
     theorems := [`Collet.Term.clampTabWidth_bounds],
     mutants := ["term-clampTabWidth"] },
+  { fn := `Collet.Term.nextTabStop,
+    theorems := [
+      `Collet.Term.nextTabStop_gt,
+      `Collet.Term.nextTabStop_le_add,
+      `Collet.Term.nextTabStop_multiple,
+    ],
+    mutants := ["term-nextTabStop"] },
+  { fn := `Collet.Term.sanitize,
+    theorems := [
+      `Collet.Term.sanitize_no_forbidden,
+      `Collet.Term.sanitize_safe_identity,
+      `Collet.Term.sanitize_idempotent,
+    ],
+    mutants := ["term-sanitize"] },
+  { fn := `Collet.Term.renderPrompt,
+    theorems := [`Collet.Term.renderPrompt_balanced_and_width],
+    mutants := ["term-renderPrompt"] },
   { fn := `Collet.Tui.clampViewportHeight,
     theorems := [`Collet.Tui.clampViewportHeight_pos],
     mutants := ["tui-clampViewportHeight"] },

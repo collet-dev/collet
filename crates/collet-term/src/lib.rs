@@ -1,13 +1,28 @@
 //! Tier 0 pure terminal foundation crate (RFC-0001 §3.1).
+//!
+//! Locked at `effects = []` and `#![forbid(unsafe_code)]`.
 
 #![forbid(unsafe_code)]
 
-/// Bounded tab-stop width (`1..=16`).
-#[tauten::refined(value >= 1 && value <= 16, serde)]
-#[tauten::persisted]
-pub struct TabWidth(u8);
+pub mod caps;
+pub mod prompt;
+pub mod sanitize;
+pub mod tokens;
+pub mod width;
 
-impl TabWidth {
-    /// Default 4-column tab stop.
-    pub const DEFAULT: Self = Self::lit::<4>();
-}
+pub use caps::{ColorTier, TermCaps, TermEnv};
+pub use prompt::{
+    PromptBuilder, PromptOutput, RL_PROMPT_END_IGNORE, RL_PROMPT_START_IGNORE,
+    strip_readline_ignored,
+};
+pub use sanitize::{
+    is_forbidden_control, sanitize, sanitize_expand_tabs, sanitize_with_placeholder,
+};
+pub use tokens::{
+    AccentTokens, InkTokens, PaletteId, PlaneTokens, Rgb, SemanticTokens, SgrStyle, TermColor,
+    rgb_to_ansi16, rgb_to_ansi256,
+};
+pub use width::{
+    TabWidth, char_cell_width, display_width, display_width_sanitized, display_width_with_tabs,
+    grapheme_width, next_tab_stop,
+};

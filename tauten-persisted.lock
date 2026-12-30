@@ -20,10 +20,10 @@
         }
       }
     },
-    "collet_term::TabWidth": {
-      "sha256": "8b8a139f8450ea5fc3bc343f6b7866fd771fe356484cce40c36d91029e0c90c8",
+    "collet_term::width::TabWidth": {
+      "sha256": "5ffddb4e4a5b4382f79f3beb9760885ca48c5bbec62c579a9b6a84fc528b2888",
       "covered_adts": {
-        "collet_term::TabWidth": {
+        "collet_term::width::TabWidth": {
           "kind": "struct",
           "variants": [
             {
