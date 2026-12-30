@@ -42,6 +42,9 @@ private def auditedTheorems : List Name := [
   `Collet.Tui.writeCell_preserves_wellFormed,
   -- Collet.Proc
   `Collet.Proc.clampBasisPoints_le_10000,
+  `Collet.Proc.clampCoreCount_bounds,
+  `Collet.Proc.clampPositiveMicros_pos,
+  `Collet.Proc.clampValidPid_bounds,
 ]
 
 private def refinementTheorems : List Name := [
@@ -49,6 +52,10 @@ private def refinementTheorems : List Name := [
   ``ColletAudit.basisPoints_accepted,
   ``ColletAudit.schemaVersion_accepted,
   ``ColletAudit.viewportHeight_accepted,
+  ``ColletAudit.unitBps_accepted,
+  ``ColletAudit.coreCount_accepted,
+  ``ColletAudit.positiveMicros_accepted,
+  ``ColletAudit.validPid_accepted,
   ``ColletAudit.first_invalid_rejected,
 ]
 

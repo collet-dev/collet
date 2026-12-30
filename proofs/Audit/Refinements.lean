@@ -13,4 +13,16 @@ def units_SchemaVersion_check (value : Nat) : Bool :=
 def surface_ViewportHeight_check (value : Nat) : Bool :=
   (let v := value; let _ := v; (value >= 1))
 
+def types_CoreCount_check (value : Nat) : Bool :=
+  (let v := value; let _ := v; ((value >= 1) && (value <= 65536)))
+
+def types_PositiveMicros_check (value : Nat) : Bool :=
+  (let v := value; let _ := v; (value >= 1))
+
+def types_UnitBps_check (value : Nat) : Bool :=
+  (let v := value; let _ := v; (value <= 10000))
+
+def types_ValidPid_check (value : Nat) : Bool :=
+  (let v := value; let _ := v; ((value >= 1) && (value <= 4194304)))
+
 end ColletAudit

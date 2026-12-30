@@ -1,6 +1,82 @@
 {
   "format_version": 1,
   "shapes": {
+    "collet_proc::types::CoreCount": {
+      "sha256": "f4d2b3047749c1451cf12f01da4a0fb5d6a8bcdc608b14c8b01a08bac1005a52",
+      "covered_adts": {
+        "collet_proc::types::CoreCount": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "CoreCount",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "u32"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "collet_proc::types::PositiveMicros": {
+      "sha256": "246651fce6c6b41cc09ab181d14a7c7424de30ca0437a3871fc3abbc5694ea48",
+      "covered_adts": {
+        "collet_proc::types::PositiveMicros": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "PositiveMicros",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "u64"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "collet_proc::types::UnitBps": {
+      "sha256": "36fbafc7c4436a9151951ddd179fdc14ee2d3b2bfe51146c519e95903618cf74",
+      "covered_adts": {
+        "collet_proc::types::UnitBps": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "UnitBps",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "u64"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "collet_proc::types::ValidPid": {
+      "sha256": "39a144443ce4acccf15600f90b92101312324130fddb3e0cf878d3a55ba3e571",
+      "covered_adts": {
+        "collet_proc::types::ValidPid": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "ValidPid",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "u32"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
     "collet_schema::envelope::ErrorEnvelope": {
       "sha256": "9d85106253119d6753214b2db7aee7495366a5f641f53b02b3f53c2cb36da76b",
       "covered_adts": {

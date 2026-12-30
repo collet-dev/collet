@@ -115,6 +115,13 @@ version = "0.1.0"
 [[package]]
 name = "collet-proc"
 version = "0.1.0"
+dependencies = [
+ "collet-term",
+ "proptest",
+ "serde",
+ "serde_json",
+ "tauten",
+]
 
 [[package]]
 name = "collet-schema"

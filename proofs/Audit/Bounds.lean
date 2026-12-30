@@ -33,12 +33,42 @@ theorem viewportHeight_accepted (raw : Nat) :
   unfold surface_ViewportHeight_check
   simp [h]
 
+theorem unitBps_accepted (raw : Nat) :
+    types_UnitBps_check (Proc.clampBasisPoints raw) = true := by
+  have h := Proc.clampBasisPoints_le_10000 raw
+  unfold types_UnitBps_check
+  simp [h]
+
+theorem coreCount_accepted (raw : Nat) :
+    types_CoreCount_check (Proc.clampCoreCount raw) = true := by
+  have h := Proc.clampCoreCount_bounds raw
+  unfold types_CoreCount_check
+  simp [h.1, h.2]
+
+theorem positiveMicros_accepted (raw : Nat) :
+    types_PositiveMicros_check (Proc.clampPositiveMicros raw) = true := by
+  have h := Proc.clampPositiveMicros_pos raw
+  unfold types_PositiveMicros_check
+  simp [h]
+
+theorem validPid_accepted (raw : Nat) :
+    types_ValidPid_check (Proc.clampValidPid raw) = true := by
+  have h := Proc.clampValidPid_bounds raw
+  unfold types_ValidPid_check
+  simp [h.1, h.2]
+
 -- Non-vacuity check: concrete out-of-range values must be rejected (`false`).
 theorem first_invalid_rejected :
     width_TabWidth_check 0 = false ∧
     width_TabWidth_check 17 = false ∧
     units_BasisPoints_check 10001 = false ∧
     units_SchemaVersion_check 0 = false ∧
-    surface_ViewportHeight_check 0 = false := by decide
+    surface_ViewportHeight_check 0 = false ∧
+    types_UnitBps_check 10001 = false ∧
+    types_CoreCount_check 0 = false ∧
+    types_CoreCount_check 65537 = false ∧
+    types_PositiveMicros_check 0 = false ∧
+    types_ValidPid_check 0 = false ∧
+    types_ValidPid_check 4194305 = false := by decide
 
 end ColletAudit
