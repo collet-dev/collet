@@ -479,6 +479,58 @@ fn vt_sim_proves_issue_31_gaugeog_bug_eliminated_and_inline_drawer_clean() {
     assert!(drawer_vt.sync_balanced());
 }
 
+#[test]
+fn vt_sim_rapid_backspace_midline_edits_and_wrapped_tail_clear() {
+    let tokens = SemanticTokens::for_palette(PaletteId::StropCopper);
+    let mut vt = VtLineSim::new(24, 6);
+    let mut overlay = InlineOverlayState::new();
+    let mut out = Vec::new();
+    vt.feed(b"> ");
+    let prompt_col = 2;
+
+    let trace: [(&str, Option<&str>, usize); 8] = [
+        // Long ghost wraps onto row 1 (2 + 28 = 30 > 24 cols)
+        ("g", Some("it log --oneline --graph --all"), 1),
+        // Transition to shorter buffer without ghost: must erase row 0 tail AND wrapped row 1!
+        ("gauge", None, 5),
+        // Mid-line cursor move + edit while no ghost
+        ("gauge", None, 2),
+        ("gaXuge", None, 3),
+        // Rapid backspacing back down to empty
+        ("gaX", None, 3),
+        ("g", Some("it status"), 1),
+        ("", None, 0),
+        ("echo ok", None, 7),
+    ];
+
+    let mut prev_rl = "";
+    for (buf, ghost, cursor_byte) in trace {
+        vt.apply_readline_redraw(prompt_col, prev_rl, buf, cursor_byte);
+        overlay.render_delta(
+            &OverlayRequest {
+                prompt_col,
+                buf,
+                spans: &[],
+                cursor_byte,
+                ghost,
+                ghost_style: SgrStyle::fg(tokens.inks.faint).with_italic(),
+                default_style: SgrStyle::fg(tokens.inks.ink),
+                term_cols: 24,
+                cursor_shape: CursorShape::SteadyBar,
+                tier: ColorTier::TrueColor,
+            },
+            &mut out,
+        );
+        vt.feed(&out);
+        let expected = format!("{buf}{}", ghost.unwrap_or(""));
+        assert_eq!(vt.line_text_from(prompt_col), expected);
+        let abs = prompt_col + cursor_byte;
+        assert_eq!(vt.cursor_pos(), (abs % 24, abs / 24));
+        assert!(vt.sync_balanced());
+        prev_rl = buf;
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(1_000))]
 

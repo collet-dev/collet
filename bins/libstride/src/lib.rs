@@ -6,8 +6,11 @@
 
 #![deny(unsafe_code)]
 
+mod bash_abi;
 mod ffi;
 pub mod session;
 
-pub use ffi::{BashBuiltin, BuiltinFn, EXECUTION_FAILURE, EXECUTION_SUCCESS, WordDesc, WordList};
+pub use bash_abi::{
+    BashBuiltin, BuiltinFn, EXECUTION_FAILURE, EXECUTION_SUCCESS, WordDesc, WordList,
+};
 pub use ffi::{stride_builtin, stride_struct};

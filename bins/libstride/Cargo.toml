@@ -28,4 +28,5 @@ undocumented_unsafe_blocks = "deny"
 [dependencies]
 collet-index.workspace = true
 collet-term.workspace = true
+collet-tui.workspace = true
 rustix.workspace = true

@@ -1639,3 +1639,166 @@ fn seam_universal_presenter_hex_inline_json_fifo_multi_hunk_and_locate() {
         "expected hello.rs:2:1, got {loc_txt:?}"
     );
 }
+
+#[test]
+fn stride_libstride_issue_31_no_dangling_gaugeog_pty() {
+    let bin = stride_bin_path();
+    let so = libstride_so_path();
+    let td = TempDir::new().expect("tempdir");
+    let db = td.path().join("stride-v1.sqlite");
+    let idx = td.path().join("stride-index.bin");
+
+    // Seed stride-index.bin with "git log" so typing "g" paints faint "it log" (7 cols total),
+    // while typing "gauge" (5 cols) has NO ghost suggestion — the exact Issue #31 'gaugeog' trigger!
+    let rec = std::process::Command::new(&bin)
+        .args([
+            "record",
+            "--status",
+            "0",
+            "--duration-ms",
+            "15",
+            "--session",
+            "31",
+            "--cmd",
+            "git log",
+        ])
+        .env("HOME", td.path())
+        .env("STRIDE_DB", &db)
+        .env("STRIDE_INDEX", &idx)
+        .status()
+        .expect("seed git log");
+    assert!(rec.success());
+
+    let pty_system = native_pty_system();
+    let pair = pty_system
+        .openpty(PtySize {
+            rows: 24,
+            cols: 80,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .expect("openpty");
+
+    let mut cmd = CommandBuilder::new("/bin/bash");
+    cmd.args(["--noprofile", "--norc", "-i"]);
+    cmd.env("HOME", td.path());
+    cmd.env("STRIDE_DB", &db);
+    cmd.env("STRIDE_INDEX", &idx);
+    cmd.env("STRIDE_LIB", &so);
+    cmd.env("STRIDE_BIN_TEST", &bin);
+    cmd.env("TERM", "xterm-256color");
+    cmd.env("COLORTERM", "truecolor");
+
+    let mut reader = pair.master.try_clone_reader().expect("clone reader");
+    let mut writer = pair.master.take_writer().expect("take writer");
+    let mut child = pair.slave.spawn_command(cmd).expect("spawn bash");
+    drop(pair.slave);
+
+    let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(64);
+    let reader_thread = std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        while let Ok(n @ 1..) = reader.read(&mut buf) {
+            if tx.send(buf[..n].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(12);
+    let mut pty_bytes = Vec::new();
+    let mut vt = collet_tests::vt_sim::VtLineSim::new(80, 24);
+    let drain_into_vt = |buf: &mut Vec<u8>, sim: &mut collet_tests::vt_sim::VtLineSim, ms: u64| {
+        let until = Instant::now() + Duration::from_millis(ms);
+        while Instant::now() < until {
+            let rem = until.saturating_duration_since(Instant::now());
+            match rx.recv_timeout(rem.min(Duration::from_millis(25))) {
+                Ok(chunk) => {
+                    sim.feed(&chunk);
+                    buf.extend_from_slice(&chunk);
+                }
+                Err(_) => break,
+            }
+        }
+    };
+    let wait_marker =
+        |marker: &[u8], buf: &mut Vec<u8>, sim: &mut collet_tests::vt_sim::VtLineSim| {
+            while !buf.windows(marker.len()).any(|w| w == marker) {
+                let left = deadline
+                    .checked_duration_since(Instant::now())
+                    .expect("deadline before marker");
+                let chunk = rx.recv_timeout(left).unwrap_or_else(|e| {
+                    panic!(
+                        "{e} waiting for {:?}; pty={:?}",
+                        String::from_utf8_lossy(marker),
+                        String::from_utf8_lossy(buf)
+                    )
+                });
+                sim.feed(&chunk);
+                buf.extend_from_slice(&chunk);
+            }
+        };
+
+    writer
+        .write_all(b"eval \"$(\"$STRIDE_BIN_TEST\" init bash)\"\rstride status\r")
+        .expect("init bash");
+    writer.flush().expect("flush");
+    wait_marker(b"stride: attached (bash 5.", &mut pty_bytes, &mut vt);
+    // Let the fresh prompt finish drawing, then reset VtLineSim cleanly on a fresh prompt line.
+    drain_into_vt(&mut pty_bytes, &mut vt, 120);
+    let mut prompt_vt = collet_tests::vt_sim::VtLineSim::new(80, 8);
+    let mut trace_bytes = Vec::new();
+
+    // 1. Type 'g' and wait for faint ghost text "it log" to be rendered by libstride.so.
+    writer.write_all(b"g").expect("type g");
+    writer.flush().expect("flush g");
+    wait_marker(b"it log", &mut trace_bytes, &mut prompt_vt);
+    drain_into_vt(&mut trace_bytes, &mut prompt_vt, 80);
+
+    // 2. Type "auge" char-by-char so Readline incrementally redraws each step (exact #31 repro).
+    for ch in [b"a", b"u", b"g", b"e"] {
+        writer.write_all(ch).expect("type char");
+        writer.flush().expect("flush char");
+        drain_into_vt(&mut trace_bytes, &mut prompt_vt, 40);
+    }
+    drain_into_vt(&mut trace_bytes, &mut prompt_vt, 80);
+
+    let (_, cur_row) = prompt_vt.cursor_pos();
+    let row_after_gauge = prompt_vt.row_text_trimmed(cur_row);
+    assert!(
+        row_after_gauge.ends_with("gauge"),
+        "Issue #31 regression: expected line ending with 'gauge', got {row_after_gauge:?}"
+    );
+    assert!(
+        !row_after_gauge.contains("gaugeog") && !row_after_gauge.contains("it log"),
+        "Issue #31 regression: dangling ghost tail found in {row_after_gauge:?}"
+    );
+
+    // 3. Backspace all 5 chars and verify zero stale glyphs remain on the prompt line.
+    for _ in 0..5 {
+        writer.write_all(b"\x7f").expect("backspace");
+        writer.flush().expect("flush bs");
+        drain_into_vt(&mut trace_bytes, &mut prompt_vt, 30);
+    }
+    drain_into_vt(&mut trace_bytes, &mut prompt_vt, 80);
+    let (_, bs_row) = prompt_vt.cursor_pos();
+    let row_after_bs = prompt_vt.row_text_trimmed(bs_row);
+    assert!(
+        !row_after_bs.contains("gauge")
+            && !row_after_bs.contains("og")
+            && !row_after_bs.contains("it log"),
+        "Issue #31 regression: stale tail remained after backspace: {row_after_bs:?}"
+    );
+
+    // 4. Execute a clean command and exit cleanly.
+    writer
+        .write_all(b"echo ISSUE_31_CLEAN && exit 0\r")
+        .expect("echo and exit");
+    writer.flush().expect("flush exit");
+    let status = wait_for_exit(&mut *child, &rx, &mut trace_bytes, deadline).expect("wait exit");
+    drop(rx);
+    let _ = reader_thread.join();
+
+    let trace_str = String::from_utf8_lossy(&trace_bytes);
+    assert!(status.success(), "bash exited non-zero: {trace_str:?}");
+    assert!(trace_str.contains("ISSUE_31_CLEAN"));
+}
