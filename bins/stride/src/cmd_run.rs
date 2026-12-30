@@ -13,9 +13,10 @@ use collet_term::{ColorTier, PaletteId, SemanticTokens, TermCaps, TermEnv};
 use rustix::fs::{Access, AtFlags, CWD, accessat};
 
 use crate::cli_args::{
-    HistoryArgs, HookArgs, ImportSource, JumpCmd, PickArgs, PromptArgs, parse_palette,
+    CompleteArgs, HistoryArgs, HookArgs, ImportSource, JumpCmd, PickArgs, PromptArgs, parse_palette,
 };
 use crate::git_probe::{monotonic_us, probe_git_prompt};
+use crate::tier2_fs::{Tier2Env, complete_line_tier2};
 use crate::tty_drawer::{
     DrawerOutcome, DrawerRenderOpts, HistoryDrawerCtx, refilter_pick, run_history_drawer,
     run_jump_drawer, run_pick_drawer,
@@ -424,4 +425,41 @@ fn emit_pick_output(
     } else {
         Ok(EXIT_OK)
     }
+}
+
+/// Execute `stride complete` (Tier 2 native Rust completions for Stage A `complete -C` and tests).
+pub fn run_complete(env_snap: &StartupEnv, cfg: &CompleteArgs) -> Result<i32, String> {
+    let line = cfg
+        .line
+        .as_deref()
+        .or(env_snap.complete.comp_line.as_deref())
+        .unwrap_or("");
+    let cursor = cfg
+        .cursor
+        .or(env_snap.complete.comp_point)
+        .unwrap_or(line.len());
+    let env_t2 = Tier2Env {
+        cwd: &env_snap.cwd,
+        home_dir: &env_snap.home_dir,
+        path_env: &env_snap.complete.path_env,
+        env_var_names: &env_snap.complete.env_var_names,
+        specs_dir: &env_snap.complete.specs_dir,
+        cross_fs: env_snap.host.cross_fs,
+        path_budget_us: 25_000,
+    };
+    let (_ctx, items) = complete_line_tier2(line, cursor, &env_t2, cfg.limit);
+    let mut out = io::stdout().lock();
+    if cfg.json {
+        let mut pairs = Vec::with_capacity(items.len());
+        for item in &items {
+            pairs.push((&item.insert, &item.display, &item.desc, item.score));
+        }
+        let text = to_canonical_json(&pairs).map_err(|e| e.to_string())?;
+        writeln!(out, "{text}").map_err(|e| e.to_string())?;
+    } else {
+        for item in items {
+            writeln!(out, "{}", item.insert).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(EXIT_OK)
 }

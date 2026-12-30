@@ -11,6 +11,7 @@ mod cli_init;
 mod cmd_run;
 mod fs_atomic;
 mod git_probe;
+mod tier2_fs;
 mod tty_drawer;
 mod wal;
 mod wal_import;
@@ -25,11 +26,13 @@ use collet_schema::{EXIT_ERROR, EXIT_OK, EXIT_USAGE};
 use rustix::time::{ClockId, clock_gettime};
 
 use crate::cli_args::{
-    parse_history_args, parse_hook_args, parse_import_args, parse_init_args, parse_jump_args,
-    parse_pick_args, parse_prompt_args,
+    parse_complete_args, parse_history_args, parse_hook_args, parse_import_args, parse_init_args,
+    parse_jump_args, parse_pick_args, parse_prompt_args,
 };
 use crate::cli_init::{InitBashOpts, render_bash_init};
-use crate::cmd_run::{run_history_or_search, run_hook, run_import, run_jump, run_pick, run_prompt};
+use crate::cmd_run::{
+    run_complete, run_history_or_search, run_hook, run_import, run_jump, run_pick, run_prompt,
+};
 use crate::git_probe::read_string_bounded;
 
 /// Explicit wall + monotonic clock capability minted at `#[tauten::startup]`.
@@ -72,7 +75,17 @@ pub struct HostCtx {
     pub cross_fs: bool,
 }
 
-/// Startup environment snapshot captured once in `#[tauten::startup]` (9 fields <= 12).
+/// Tier 2 completion environment captured once in `#[tauten::startup]`.
+#[derive(Debug, Clone)]
+pub struct CompleteEnv {
+    pub path_env: String,
+    pub env_var_names: Vec<String>,
+    pub specs_dir: PathBuf,
+    pub comp_line: Option<String>,
+    pub comp_point: Option<usize>,
+}
+
+/// Startup environment snapshot captured once in `#[tauten::startup]` (10 fields <= 12).
 #[derive(Debug, Clone)]
 pub struct StartupEnv {
     pub home_dir: String,
@@ -84,6 +97,7 @@ pub struct StartupEnv {
     pub stride_skip: bool,
     pub term: TermSnapshot,
     pub host: HostCtx,
+    pub complete: CompleteEnv,
 }
 
 #[tauten::startup]
@@ -125,6 +139,7 @@ fn capture_startup_env() -> StartupEnv {
         .filter(|s| !s.is_empty())
         .and_then(|_| read_short_hostname());
     let cross_fs = env::var("STRIDE_CROSS_FS").ok().as_deref() == Some("1");
+    let complete = capture_complete_env(&home_dir);
 
     StartupEnv {
         home_dir,
@@ -143,6 +158,35 @@ fn capture_startup_env() -> StartupEnv {
             ssh_host,
             cross_fs,
         },
+        complete,
+    }
+}
+
+#[tauten::startup]
+fn capture_complete_env(home_dir: &str) -> CompleteEnv {
+    let path_env = env::var("PATH").unwrap_or_default();
+    let mut env_var_names: Vec<String> = env::vars().map(|(k, _)| k).collect();
+    env_var_names.sort();
+    let specs_dir = if let Ok(cfg) = env::var("XDG_CONFIG_HOME")
+        && !cfg.is_empty()
+    {
+        PathBuf::from(cfg).join("collet").join("specs")
+    } else {
+        PathBuf::from(home_dir)
+            .join(".config")
+            .join("collet")
+            .join("specs")
+    };
+    let comp_line = env::var("COMP_LINE").ok();
+    let comp_point = env::var("COMP_POINT")
+        .ok()
+        .and_then(|s| s.parse::<usize>().ok());
+    CompleteEnv {
+        path_env,
+        env_var_names,
+        specs_dir,
+        comp_line,
+        comp_point,
     }
 }
 
@@ -220,7 +264,7 @@ fn print_help() {
     let _ = writeln!(
         out,
         "stride {} — Collet zero-fork Bash shell companion\n\
-         Usage: stride <prompt|hook|record|history|search|jump|pick|import|init> [options]",
+         Usage: stride <prompt|hook|record|history|search|jump|pick|complete|import|init> [options]",
         env!("CARGO_PKG_VERSION")
     );
 }
@@ -249,6 +293,7 @@ fn dispatch(sub: &str, rest: &[String], env_snap: &StartupEnv, clock: StrideCloc
         }),
         "jump" => run_sub(parse_jump_args(rest), |c| run_jump(env_snap, &c, clock)),
         "pick" => run_sub(parse_pick_args(rest), |c| run_pick(env_snap, &c, clock)),
+        "complete" => run_sub(parse_complete_args(rest), |c| run_complete(env_snap, &c)),
         "import" => run_sub(parse_import_args(rest), |c| {
             run_import(env_snap, &c, clock).map(|()| EXIT_OK)
         }),

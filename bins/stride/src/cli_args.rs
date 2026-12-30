@@ -91,6 +91,14 @@ pub struct PickArgs {
     pub select_one: bool,
 }
 
+#[derive(Debug, Clone)]
+pub struct CompleteArgs {
+    pub line: Option<String>,
+    pub cursor: Option<usize>,
+    pub limit: usize,
+    pub json: bool,
+}
+
 pub fn parse_palette(name: &str) -> Option<PaletteId> {
     match name {
         "collet-dark" => Some(PaletteId::ColletDark),
@@ -454,6 +462,43 @@ pub fn parse_pick_args(args: &[String]) -> Result<PickArgs, String> {
                     .map_err(|_| "invalid --height integer".to_string())?;
             }
             other => return Err(format!("unknown pick option: {other}")),
+        }
+        i = i.saturating_add(1);
+    }
+    Ok(cfg)
+}
+
+pub fn parse_complete_args(args: &[String]) -> Result<CompleteArgs, String> {
+    let mut cfg = CompleteArgs {
+        line: None,
+        cursor: None,
+        limit: 50,
+        json: false,
+    };
+    let mut i: usize = 0;
+    while i < args.len() {
+        let flag = args.get(i).map_or("", String::as_str);
+        match flag {
+            "--json" => cfg.json = true,
+            "--line" => {
+                i = i.saturating_add(1);
+                cfg.line = Some(next_val(args, i, flag)?.to_string());
+            }
+            "--cursor" => {
+                i = i.saturating_add(1);
+                cfg.cursor = Some(
+                    next_val(args, i, flag)?
+                        .parse::<usize>()
+                        .map_err(|_| "invalid --cursor integer".to_string())?,
+                );
+            }
+            "--limit" | "-n" => {
+                i = i.saturating_add(1);
+                cfg.limit = next_val(args, i, flag)?
+                    .parse::<usize>()
+                    .map_err(|_| "invalid --limit integer".to_string())?;
+            }
+            _ => {}
         }
         i = i.saturating_add(1);
     }

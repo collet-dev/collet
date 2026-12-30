@@ -6,6 +6,8 @@
 
 pub mod bash_highlight;
 pub mod bash_lex;
+pub mod complete;
+pub mod complete_specs;
 pub mod drawer;
 pub mod editor;
 mod editor_ops;
@@ -23,6 +25,14 @@ pub mod types;
 
 pub use bash_highlight::{HighlightRole, HighlightSpan, tokenize_for_highlight};
 pub use bash_lex::{Completeness, IncompleteReason, check_completeness, compute_auto_indent};
+pub use complete::{
+    BASH_BUILTINS, CompletionContext, CompletionItem, CompletionKind, collect_spec_candidates,
+    parse_completion_context, quote_shell_candidate, rank_completions, render_completion_grid,
+};
+pub use complete_specs::{
+    BUILTIN_SPECS, StaticCommandSpec, StaticSpecEntry, UserCommandSpec, lookup_static_spec,
+    parse_user_spec_toml,
+};
 pub use drawer::{DrawerAction, DrawerCandidate, DrawerKind, DrawerState, render_drawer_grid};
 pub use editor::{Cursor2D, EditorEffect, KeymapMode, LineEditor, ViOp, ViSubmode};
 pub use frecency::{
