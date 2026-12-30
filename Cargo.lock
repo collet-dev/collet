@@ -249,7 +249,10 @@ name = "gauge"
 version = "0.1.0"
 dependencies = [
  "collet-proc",
+ "collet-term",
+ "rustix",
  "tauten",
+ "tempfile",
 ]
 
 [[package]]

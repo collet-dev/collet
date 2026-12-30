@@ -13,4 +13,9 @@ workspace = true
 
 [dependencies]
 collet-proc.workspace = true
+collet-term.workspace = true
+rustix.workspace = true
 tauten.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -47,7 +47,7 @@ collet-tty = { path = "io/collet-tty" }
 
 portable-pty = "=0.9.0"
 proptest = "1.8.0"
-rustix = { version = "1.1.7", default-features = false, features = ["std", "event", "fs", "pipe", "stdio", "termios"] }
+rustix = { version = "1.1.7", default-features = false, features = ["std", "event", "fs", "param", "pipe", "process", "stdio", "system", "termios"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
 signal-hook = "=0.3.18"
