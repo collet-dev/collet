@@ -26,10 +26,10 @@ use rustix::time::{ClockId, clock_gettime};
 
 use crate::cli_args::{
     parse_history_args, parse_hook_args, parse_import_args, parse_init_args, parse_jump_args,
-    parse_prompt_args,
+    parse_pick_args, parse_prompt_args,
 };
 use crate::cli_init::{InitBashOpts, render_bash_init};
-use crate::cmd_run::{run_history_or_search, run_hook, run_import, run_jump, run_prompt};
+use crate::cmd_run::{run_history_or_search, run_hook, run_import, run_jump, run_pick, run_prompt};
 use crate::git_probe::read_string_bounded;
 
 /// Explicit wall + monotonic clock capability minted at `#[tauten::startup]`.
@@ -220,7 +220,7 @@ fn print_help() {
     let _ = writeln!(
         out,
         "stride {} — Collet zero-fork Bash shell companion\n\
-         Usage: stride <prompt|hook|record|history|search|jump|import|init> [options]",
+         Usage: stride <prompt|hook|record|history|search|jump|pick|import|init> [options]",
         env!("CARGO_PKG_VERSION")
     );
 }
@@ -248,6 +248,7 @@ fn dispatch(sub: &str, rest: &[String], env_snap: &StartupEnv, clock: StrideCloc
             run_history_or_search(env_snap, &c, clock)
         }),
         "jump" => run_sub(parse_jump_args(rest), |c| run_jump(env_snap, &c, clock)),
+        "pick" => run_sub(parse_pick_args(rest), |c| run_pick(env_snap, &c, clock)),
         "import" => run_sub(parse_import_args(rest), |c| {
             run_import(env_snap, &c, clock).map(|()| EXIT_OK)
         }),

@@ -68,6 +68,46 @@ pub fn run_jump_drawer(
     run_drawer_loop(&mut state, opts, &mut |st| refilter_jump(store, now_ms, st))
 }
 
+/// Run the `SurfaceMode::InlineDrawer` for `stride pick` over `/dev/tty`.
+pub fn run_pick_drawer(
+    lines: &[String],
+    initial_query: &str,
+    multi: bool,
+    opts: DrawerRenderOpts,
+) -> Result<DrawerOutcome, String> {
+    let mut state = DrawerState::new(DrawerKind::Pick { multi }, initial_query);
+    refilter_pick(lines, &mut state);
+    run_drawer_loop(&mut state, opts, &mut |st| {
+        refilter_pick(lines, st);
+        Ok(())
+    })
+}
+
+/// Pure fuzzy filter for `stride pick` (used interactively and in `--filter` mode).
+pub fn refilter_pick(lines: &[String], state: &mut DrawerState) {
+    let t0 = monotonic_us();
+    let mut ranked: Vec<DrawerCandidate> = Vec::new();
+    for (idx, line) in lines.iter().enumerate() {
+        let Some(m) = eval_query(&state.query, line) else {
+            continue;
+        };
+        ranked.push(DrawerCandidate {
+            id: u64::try_from(idx).unwrap_or(0),
+            label: line.clone(),
+            meta: String::new(),
+            score: m.score,
+            positions: m
+                .positions
+                .into_iter()
+                .filter_map(|p| u16::try_from(p).ok())
+                .collect(),
+        });
+    }
+    ranked.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.id.cmp(&b.id)));
+    let elapsed_us = monotonic_us().saturating_sub(t0);
+    state.set_items(ranked, lines.len(), elapsed_us);
+}
+
 fn refilter_history(
     store: &StrideStore,
     ctx: &HistoryDrawerCtx,

@@ -81,6 +81,16 @@ pub struct InitArgs {
     pub cd_cmd: Option<String>,
 }
 
+#[derive(Debug, Clone)]
+pub struct PickArgs {
+    pub multi: bool,
+    pub json: bool,
+    pub query: String,
+    pub height: u16,
+    pub filter_only: bool,
+    pub select_one: bool,
+}
+
 pub fn parse_palette(name: &str) -> Option<PaletteId> {
     match name {
         "collet-dark" => Some(PaletteId::ColletDark),
@@ -414,4 +424,38 @@ pub fn parse_init_args(args: &[String]) -> Result<InitArgs, String> {
         i = i.saturating_add(1);
     }
     Ok(InitArgs { with_z, cd_cmd })
+}
+
+pub fn parse_pick_args(args: &[String]) -> Result<PickArgs, String> {
+    let mut cfg = PickArgs {
+        multi: false,
+        json: false,
+        query: String::new(),
+        height: 10,
+        filter_only: false,
+        select_one: false,
+    };
+    let mut i: usize = 0;
+    while i < args.len() {
+        let flag = args.get(i).map_or("", String::as_str);
+        match flag {
+            "--multi" | "-m" => cfg.multi = true,
+            "--json" => cfg.json = true,
+            "--filter" => cfg.filter_only = true,
+            "--select-1" | "-1" => cfg.select_one = true,
+            "--query" | "-q" => {
+                i = i.saturating_add(1);
+                cfg.query = next_val(args, i, flag)?.to_string();
+            }
+            "--height" => {
+                i = i.saturating_add(1);
+                cfg.height = next_val(args, i, flag)?
+                    .parse::<u16>()
+                    .map_err(|_| "invalid --height integer".to_string())?;
+            }
+            other => return Err(format!("unknown pick option: {other}")),
+        }
+        i = i.saturating_add(1);
+    }
+    Ok(cfg)
 }

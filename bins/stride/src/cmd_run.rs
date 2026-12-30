@@ -1,19 +1,25 @@
 //! Command execution handlers for `stride` subcommands (RFC-0004 §6, Issue #20).
 
-use std::io::{self, Write};
+use std::io::{self, BufRead, Read, Write};
 
 use collet_index::{
-    PromptBudgetCols, PromptContextWire, PromptInputs, PromptLayout, PromptStyleOpts,
-    PromptTelemetryWire, build_history_envelope, build_history_item_envelope, build_jump_envelope,
-    build_prompt_envelope, fit_prompt,
+    DrawerKind, DrawerState, PickItemWire, PickReportWire, PromptBudgetCols, PromptContextWire,
+    PromptInputs, PromptLayout, PromptStyleOpts, PromptTelemetryWire, build_history_envelope,
+    build_history_item_envelope, build_jump_envelope, build_pick_envelope, build_prompt_envelope,
+    fit_prompt,
 };
 use collet_schema::{EXIT_OK, to_canonical_json};
 use collet_term::{ColorTier, PaletteId, SemanticTokens, TermCaps, TermEnv};
 use rustix::fs::{Access, AtFlags, CWD, accessat};
 
-use crate::cli_args::{HistoryArgs, HookArgs, ImportSource, JumpCmd, PromptArgs, parse_palette};
+use crate::cli_args::{
+    HistoryArgs, HookArgs, ImportSource, JumpCmd, PickArgs, PromptArgs, parse_palette,
+};
 use crate::git_probe::{monotonic_us, probe_git_prompt};
-use crate::tty_drawer::{DrawerRenderOpts, HistoryDrawerCtx, run_history_drawer, run_jump_drawer};
+use crate::tty_drawer::{
+    DrawerOutcome, DrawerRenderOpts, HistoryDrawerCtx, refilter_pick, run_history_drawer,
+    run_jump_drawer, run_pick_drawer,
+};
 use crate::wal::{HistoryQueryParams, RecordInput, StrideStore};
 use crate::wal_import::{import_atuin_sqlite, import_bash_history};
 use crate::{StartupEnv, StrideClock};
@@ -309,4 +315,113 @@ pub fn run_import(
     };
     let mut out = io::stdout().lock();
     writeln!(out, "imported {count} commands").map_err(|e| e.to_string())
+}
+
+const MAX_PICK_BYTES: u64 = 32 * 1024 * 1024;
+const MAX_PICK_LINES: usize = 200_000;
+
+/// Execute `stride pick [--multi] [--json] [--query Q]` (choice morphism `χ`, Issue #25).
+pub fn run_pick(env_snap: &StartupEnv, cfg: &PickArgs, clock: StrideClock) -> Result<i32, String> {
+    let lines = read_pick_stdin()?;
+    let total_input = u32::try_from(lines.len()).unwrap_or(u32::MAX);
+    let now_ms = clock.now_unix_ms();
+
+    let outcome = if lines.is_empty() {
+        DrawerOutcome {
+            selected: Vec::new(),
+            execute_now: false,
+            cancelled: true,
+            final_query: cfg.query.clone(),
+        }
+    } else if cfg.filter_only {
+        let mut st = DrawerState::new(DrawerKind::Pick { multi: cfg.multi }, &cfg.query);
+        refilter_pick(&lines, &mut st);
+        let cancelled = st.items.is_empty();
+        DrawerOutcome {
+            selected: st.items,
+            execute_now: false,
+            cancelled,
+            final_query: st.query,
+        }
+    } else {
+        let mut preview = DrawerState::new(DrawerKind::Pick { multi: cfg.multi }, &cfg.query);
+        refilter_pick(&lines, &mut preview);
+        if cfg.select_one && preview.items.len() == 1 {
+            DrawerOutcome {
+                selected: preview.items,
+                execute_now: false,
+                cancelled: false,
+                final_query: preview.query,
+            }
+        } else {
+            let (tokens, tier) = resolve_theme(env_snap, None);
+            run_pick_drawer(
+                &lines,
+                &cfg.query,
+                cfg.multi,
+                DrawerRenderOpts {
+                    height: cfg.height,
+                    tier,
+                    tokens,
+                },
+            )?
+        }
+    };
+
+    emit_pick_output(cfg, total_input, &outcome, now_ms)
+}
+
+fn read_pick_stdin() -> Result<Vec<String>, String> {
+    let stdin = io::stdin();
+    let limited = stdin.lock().take(MAX_PICK_BYTES);
+    let mut lines = Vec::new();
+    for line_res in limited.lines() {
+        if lines.len() >= MAX_PICK_LINES {
+            break;
+        }
+        let line = line_res.map_err(|e| format!("read stdin failed: {e}"))?;
+        if !line.is_empty() {
+            lines.push(line);
+        }
+    }
+    Ok(lines)
+}
+
+fn emit_pick_output(
+    cfg: &PickArgs,
+    total_input: u32,
+    outcome: &DrawerOutcome,
+    now_ms: u64,
+) -> Result<i32, String> {
+    let mut out = io::stdout().lock();
+    if cfg.json {
+        let selected: Vec<PickItemWire> = outcome
+            .selected
+            .iter()
+            .map(|c| PickItemWire {
+                index: u32::try_from(c.id).unwrap_or(0),
+                score: c.score,
+                line: c.label.clone(),
+            })
+            .collect();
+        let report = PickReportWire {
+            query: outcome.final_query.clone(),
+            multi: cfg.multi,
+            total_input,
+            cancelled: outcome.cancelled,
+            selected,
+        };
+        let env_json = build_pick_envelope(report, now_ms);
+        let text = to_canonical_json(&env_json).map_err(|e| e.to_string())?;
+        writeln!(out, "{text}").map_err(|e| e.to_string())?;
+    } else if !outcome.cancelled {
+        for item in &outcome.selected {
+            writeln!(out, "{}", item.label).map_err(|e| e.to_string())?;
+        }
+    }
+    if outcome.cancelled {
+        Ok(1)
+    } else {
+        Ok(EXIT_OK)
+    }
 }
