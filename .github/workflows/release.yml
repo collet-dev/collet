@@ -1,0 +1,98 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-musl:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install musl toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools binutils
+      - name: Install pinned Rust toolchain with musl target
+        uses: dtolnay/rust-toolchain@1.98.0
+        with:
+          targets: x86_64-unknown-linux-musl
+      - name: Verify and package static x86_64-unknown-linux-musl binaries
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          bash scripts/verify-packaging.sh --musl-only
+          mkdir -p dist/collet-musl
+          for b in gauge seam stride; do
+            cp "target/x86_64-unknown-linux-musl/release/$b" "dist/collet-musl/$b"
+            strip "dist/collet-musl/$b"
+            chmod 0755 "dist/collet-musl/$b"
+          done
+          tar -C dist/collet-musl -czf "dist/collet-${RELEASE_TAG}-x86_64-unknown-linux-musl.tar.gz" gauge seam stride
+      - uses: actions/upload-artifact@v4
+        with:
+          name: musl-tarball
+          path: dist/collet-*-x86_64-unknown-linux-musl.tar.gz
+
+  build-libstride:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      image: almalinux:8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install baseline gcc, binutils, and Rust 1.98.0 (glibc 2.28 floor)
+        run: |
+          dnf install -y gcc binutils curl tar gzip
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.98.0 --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Verify and package libstride.so (glibc <= 2.28)
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          bash scripts/verify-packaging.sh --libstride-only --max-glibc 2.28
+          mkdir -p dist/libstride
+          cp target/x86_64-unknown-linux-gnu/release/libstride.so dist/libstride/libstride.so
+          strip --strip-unneeded dist/libstride/libstride.so
+          chmod 0755 dist/libstride/libstride.so
+          tar -C dist/libstride -czf "dist/libstride-${RELEASE_TAG}-x86_64-unknown-linux-gnu.tar.gz" libstride.so
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libstride-tarball
+          path: dist/libstride-*-x86_64-unknown-linux-gnu.tar.gz
+
+  publish:
+    needs: [build-musl, build-libstride]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+      - name: Generate SHA256SUMS and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          cd release-artifacts
+          sha256sum *.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" --clobber *.tar.gz SHA256SUMS
+          else
+            gh release create "$RELEASE_TAG" *.tar.gz SHA256SUMS \
+              --title "Collet ${RELEASE_TAG}" \
+              --notes "Static x86_64-unknown-linux-musl binaries (gauge, seam, stride) and glibc <= 2.28 Bash 5.x loadable builtin (libstride.so), verified under Tauten v2.2.0 and Lean 4."
+          fi
