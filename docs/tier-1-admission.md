@@ -17,6 +17,7 @@ Collet tools ship by default in Alder Linux **and** serve as standalone daily dr
 - **Zero Alder runtime or build coupling.** No GTK, KWin, D-Bus, or Alder-specific filesystem assumptions. Every binary must build cleanly as a standalone Linux x86\_64 executable (static `musl` for CLI/TUI binaries; ABI-pinned `.so` for the bash builtin) and feel complete on a vanilla Linux or WSL2 machine.
 - **Graceful, zero-noise enrichment.** Ecosystem-aware features (Alder `groves`, `gripsack` environments, Alder semantic palette overrides) activate strictly via lightweight standard probes (cgroup v2 paths, env vars, optional config) and stay invisible—with zero latency cost or empty chrome—when absent.
 - **Terminal universality.** Every TUI must render crisply across standard terminals (Alacritty, Ghostty, Windows Terminal/WSL2, Alder Terminal, tmux, SSH), respecting `NO_COLOR`, terminal width changes, and 256-color/truecolor capability detection.
+- **Human-first on TTY, schema-locked `--json` when piped.** Every Tier 1 instrument provides a deterministic, Tauten-locked `--json` (or `--jsonl`) output mode alongside its interactive TUI/human output, enabling Bash composability (`jq`, `nu -c`, Python/Polars) and zero-scraping agent automation without abandoning POSIX shells.
 
 ## 3. Explicit Exclusions ("Borrowed Giants")
 
