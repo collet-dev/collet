@@ -1,15 +1,18 @@
 //! Tier 0 pure schema-locked `--json` / `--jsonl` contract crate (RFC-0001 §3.2).
+//!
+//! Locked at `effects = []` and `#![forbid(unsafe_code)]`.
 
 #![forbid(unsafe_code)]
 
-/// Bounded basis points (`0..=10_000`, where `10_000 = 100.00%`).
-#[tauten::refined(value <= 10_000, serde)]
-#[tauten::persisted]
-pub struct BasisPoints(u32);
+pub mod encode;
+pub mod envelope;
+pub mod units;
 
-impl BasisPoints {
-    /// Zero basis points (`0.00%`).
-    pub const ZERO: Self = Self::lit::<0>();
-    /// Full scale (`100.00%`).
-    pub const FULL: Self = Self::lit::<10_000>();
-}
+pub use encode::{
+    CanonicalMap, SchemaError, to_canonical_json, to_canonical_json_pretty, to_jsonl_line,
+    write_jsonl,
+};
+pub use envelope::{
+    EXIT_ERROR, EXIT_OK, EXIT_SIGINT, EXIT_USAGE, ErrorEnvelope, JsonEnvelope, ToolName, WireError,
+};
+pub use units::{BasisPoints, ByteCount, Micros, Millis, SchemaVersion};

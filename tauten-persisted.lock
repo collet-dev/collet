@@ -1,14 +1,336 @@
 {
   "format_version": 1,
   "shapes": {
-    "collet_schema::BasisPoints": {
-      "sha256": "b26b7111cda76cac2b463a57aa0dbad0915e6a009afb2eeab4feefb794baf8a0",
+    "collet_schema::envelope::ErrorEnvelope": {
+      "sha256": "9d85106253119d6753214b2db7aee7495366a5f641f53b02b3f53c2cb36da76b",
       "covered_adts": {
-        "collet_schema::BasisPoints": {
+        "collet_schema::envelope::ErrorEnvelope": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "ErrorEnvelope",
+              "fields": [
+                {
+                  "name": "schema_version",
+                  "ty": "units::SchemaVersion",
+                  "adt_paths": [
+                    "collet_schema::units::SchemaVersion"
+                  ]
+                },
+                {
+                  "name": "tool",
+                  "ty": "envelope::ToolName",
+                  "adt_paths": [
+                    "collet_schema::envelope::ToolName"
+                  ]
+                },
+                {
+                  "name": "error",
+                  "ty": "envelope::WireError",
+                  "adt_paths": [
+                    "collet_schema::envelope::WireError"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_schema::envelope::ToolName": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Gauge",
+              "fields": []
+            },
+            {
+              "name": "Seam",
+              "fields": []
+            },
+            {
+              "name": "Stride",
+              "fields": []
+            }
+          ]
+        },
+        "collet_schema::envelope::WireError": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "WireError",
+              "fields": [
+                {
+                  "name": "code",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "message",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_schema::units::SchemaVersion": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "SchemaVersion",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "u32"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::string::String"
+      ]
+    },
+    "collet_schema::envelope::JsonEnvelope": {
+      "sha256": "d72963a94481041204845809dd9921ce84e08bc0de09e537f31f0af53b6979b4",
+      "covered_adts": {
+        "collet_schema::envelope::JsonEnvelope": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "JsonEnvelope",
+              "fields": [
+                {
+                  "name": "schema_version",
+                  "ty": "units::SchemaVersion",
+                  "adt_paths": [
+                    "collet_schema::units::SchemaVersion"
+                  ]
+                },
+                {
+                  "name": "tool",
+                  "ty": "envelope::ToolName",
+                  "adt_paths": [
+                    "collet_schema::envelope::ToolName"
+                  ]
+                },
+                {
+                  "name": "kind",
+                  "ty": "std::borrow::Cow<'static, str>",
+                  "adt_paths": [
+                    "std::borrow::Cow"
+                  ]
+                },
+                {
+                  "name": "generated_at_unix_ms",
+                  "ty": "units::Millis",
+                  "adt_paths": [
+                    "collet_schema::units::Millis"
+                  ]
+                },
+                {
+                  "name": "data",
+                  "ty": "T"
+                }
+              ]
+            }
+          ]
+        },
+        "collet_schema::envelope::ToolName": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Gauge",
+              "fields": []
+            },
+            {
+              "name": "Seam",
+              "fields": []
+            },
+            {
+              "name": "Stride",
+              "fields": []
+            }
+          ]
+        },
+        "collet_schema::units::Millis": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "Millis",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "u64"
+                }
+              ]
+            }
+          ]
+        },
+        "collet_schema::units::SchemaVersion": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "SchemaVersion",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "u32"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::borrow::Cow"
+      ],
+      "unfollowed_generics": [
+        "collet_schema::envelope::JsonEnvelope::data: T"
+      ]
+    },
+    "collet_schema::envelope::ToolName": {
+      "sha256": "4112994f0d7ad1d069e2b77a5b2b66c40338c57fcfb1de41a75baecc041f15f0",
+      "covered_adts": {
+        "collet_schema::envelope::ToolName": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Gauge",
+              "fields": []
+            },
+            {
+              "name": "Seam",
+              "fields": []
+            },
+            {
+              "name": "Stride",
+              "fields": []
+            }
+          ]
+        }
+      }
+    },
+    "collet_schema::envelope::WireError": {
+      "sha256": "9dbb2810f5bc4655387f8b169b54ccc63011e8ca5d5db8215178b81b0825111d",
+      "covered_adts": {
+        "collet_schema::envelope::WireError": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "WireError",
+              "fields": [
+                {
+                  "name": "code",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "message",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::string::String"
+      ]
+    },
+    "collet_schema::units::BasisPoints": {
+      "sha256": "95e4a15c280c93bc76e93363d07fca0a6a7a79f4d729e83d76d3f17f89a724ba",
+      "covered_adts": {
+        "collet_schema::units::BasisPoints": {
           "kind": "struct",
           "variants": [
             {
               "name": "BasisPoints",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "u32"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "collet_schema::units::ByteCount": {
+      "sha256": "45a6220982596ee0157cead1a38a1b7a30e9443a7252bc260cedc9c5fda7aaae",
+      "covered_adts": {
+        "collet_schema::units::ByteCount": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "ByteCount",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "u64"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "collet_schema::units::Micros": {
+      "sha256": "f6dee3bff4a8e70c7f9086aeb3f53d02675f7032c625ac235698bbee3be48092",
+      "covered_adts": {
+        "collet_schema::units::Micros": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "Micros",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "u64"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "collet_schema::units::Millis": {
+      "sha256": "df420059de79e57af86983c511a7d3fb40a3a510be5145b49065a0546379352d",
+      "covered_adts": {
+        "collet_schema::units::Millis": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "Millis",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "u64"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "collet_schema::units::SchemaVersion": {
+      "sha256": "f6fc23af7eaeb8b21b27effe7207f44797c70022d724b659a013852b5cb52383",
+      "covered_adts": {
+        "collet_schema::units::SchemaVersion": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "SchemaVersion",
               "fields": [
                 {
                   "name": "0",

@@ -16,9 +16,15 @@ theorem tabWidth_accepted (raw : Nat) :
   simp [h.1, h.2]
 
 theorem basisPoints_accepted (raw : Nat) :
-    BasisPoints_check (Proc.clampBasisPoints raw) = true := by
+    units_BasisPoints_check (Proc.clampBasisPoints raw) = true := by
   have h := Proc.clampBasisPoints_le_10000 raw
-  unfold BasisPoints_check
+  unfold units_BasisPoints_check
+  simp [h]
+
+theorem schemaVersion_accepted (raw : Nat) :
+    units_SchemaVersion_check (Tui.clampViewportHeight raw) = true := by
+  have h := Tui.clampViewportHeight_pos raw
+  unfold units_SchemaVersion_check
   simp [h]
 
 theorem viewportHeight_accepted (raw : Nat) :
@@ -31,7 +37,8 @@ theorem viewportHeight_accepted (raw : Nat) :
 theorem first_invalid_rejected :
     width_TabWidth_check 0 = false ∧
     width_TabWidth_check 17 = false ∧
-    BasisPoints_check 10001 = false ∧
+    units_BasisPoints_check 10001 = false ∧
+    units_SchemaVersion_check 0 = false ∧
     ViewportHeight_check 0 = false := by decide
 
 end ColletAudit

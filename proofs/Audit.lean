@@ -37,6 +37,7 @@ private def auditedTheorems : List Name := [
 private def refinementTheorems : List Name := [
   ``ColletAudit.tabWidth_accepted,
   ``ColletAudit.basisPoints_accepted,
+  ``ColletAudit.schemaVersion_accepted,
   ``ColletAudit.viewportHeight_accepted,
   ``ColletAudit.first_invalid_rejected,
 ]

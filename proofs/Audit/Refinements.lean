@@ -4,8 +4,11 @@ namespace ColletAudit
 def width_TabWidth_check (value : Nat) : Bool :=
   (let v := value; let _ := v; ((value >= 1) && (value <= 16)))
 
-def BasisPoints_check (value : Nat) : Bool :=
+def units_BasisPoints_check (value : Nat) : Bool :=
   (let v := value; let _ := v; (value <= 10000))
+
+def units_SchemaVersion_check (value : Nat) : Bool :=
+  (let v := value; let _ := v; (value >= 1))
 
 def ViewportHeight_check (value : Nat) : Bool :=
   (let v := value; let _ := v; (value >= 1))
