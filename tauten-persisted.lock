@@ -20,6 +20,25 @@
         }
       }
     },
+    "collet_diff::model::PaneCols": {
+      "sha256": "ac2ce1401df5495bb1dc3da51db4a42582933a1bde9ead6aea97fda90462ca3d",
+      "covered_adts": {
+        "collet_diff::model::PaneCols": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "PaneCols",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "u16"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
     "collet_diff::model::SimilarityBps": {
       "sha256": "3fab710dcdb8080eacb03ec2ec8ac3ab5adb2d7ac7dcc3ebdc44ffd6cbc2317e",
       "covered_adts": {
@@ -32,6 +51,1289 @@
                 {
                   "name": "0",
                   "ty": "u16"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "collet_diff::schema::ByteSpanV1": {
+      "sha256": "da0cb57f7601e3213cc58f5434068afb5cde0b755c02092c30ad978236444fc7",
+      "covered_adts": {
+        "collet_diff::schema::ByteSpanV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "ByteSpanV1",
+              "fields": [
+                {
+                  "name": "start_byte",
+                  "ty": "u32"
+                },
+                {
+                  "name": "end_byte",
+                  "ty": "u32"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "collet_diff::schema::DiffAlgorithmV1": {
+      "sha256": "10a5466d6783ba1779d85be66f2d34cb20df21a960bf76d5a997b36fb59c7ddc",
+      "covered_adts": {
+        "collet_diff::schema::DiffAlgorithmV1": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Histogram",
+              "fields": []
+            },
+            {
+              "name": "MyersFallback",
+              "fields": []
+            }
+          ]
+        }
+      }
+    },
+    "collet_diff::schema::DiffLineV1": {
+      "sha256": "cf59c47f5614c7cf16a585f37d5ebb2535b8129e9a835b4bb289076f6054fcee",
+      "covered_adts": {
+        "collet_diff::schema::ByteSpanV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "ByteSpanV1",
+              "fields": [
+                {
+                  "name": "start_byte",
+                  "ty": "u32"
+                },
+                {
+                  "name": "end_byte",
+                  "ty": "u32"
+                }
+              ]
+            }
+          ]
+        },
+        "collet_diff::schema::DiffLineV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "DiffLineV1",
+              "fields": [
+                {
+                  "name": "origin",
+                  "ty": "schema::LineOriginV1",
+                  "adt_paths": [
+                    "collet_diff::schema::LineOriginV1"
+                  ]
+                },
+                {
+                  "name": "old_lineno",
+                  "ty": "std::option::Option<u32>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "new_lineno",
+                  "ty": "std::option::Option<u32>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "text",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "emphasis_byte_spans",
+                  "ty": "std::vec::Vec<schema::ByteSpanV1>",
+                  "adt_paths": [
+                    "collet_diff::schema::ByteSpanV1",
+                    "std::alloc::Global",
+                    "std::vec::Vec"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_diff::schema::LineOriginV1": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Context",
+              "fields": []
+            },
+            {
+              "name": "Addition",
+              "fields": []
+            },
+            {
+              "name": "Deletion",
+              "fields": []
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::alloc::Global",
+        "std::option::Option",
+        "std::string::String",
+        "std::vec::Vec"
+      ]
+    },
+    "collet_diff::schema::DiffSourceV1": {
+      "sha256": "cd168696fb0368918e50e07bce5a2b4582484294e76641875e0c292591741239",
+      "covered_adts": {
+        "collet_diff::schema::DiffSourceV1": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "GitWorktree",
+              "fields": [
+                {
+                  "name": "head_oid",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "GitStaged",
+              "fields": [
+                {
+                  "name": "head_oid",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "GitRange",
+              "fields": [
+                {
+                  "name": "base_oid",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "head_oid",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "spec",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "FilePair",
+              "fields": [
+                {
+                  "name": "old_path",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "new_path",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "StdinPatch",
+              "fields": []
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::option::Option",
+        "std::string::String"
+      ]
+    },
+    "collet_diff::schema::FileMetaV1": {
+      "sha256": "9ecc9b2f1be46027fcd3853efd4ba07c73e247e5331926ee7ec212da44c6b67c",
+      "covered_adts": {
+        "collet_diff::schema::FileMetaV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "FileMetaV1",
+              "fields": [
+                {
+                  "name": "old_mode_octal",
+                  "ty": "std::option::Option<u32>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "new_mode_octal",
+                  "ty": "std::option::Option<u32>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "similarity_bps",
+                  "ty": "std::option::Option<u16>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "old_size_bytes",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "new_size_bytes",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "old_eof_newline",
+                  "ty": "bool"
+                },
+                {
+                  "name": "new_eof_newline",
+                  "ty": "bool"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::option::Option"
+      ]
+    },
+    "collet_diff::schema::FileStatusV1": {
+      "sha256": "b2d1e9ebbc494169e7f29c19dce85c71bf3a883df251949317bda4259fa5edbc",
+      "covered_adts": {
+        "collet_diff::schema::FileStatusV1": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Added",
+              "fields": []
+            },
+            {
+              "name": "Modified",
+              "fields": []
+            },
+            {
+              "name": "Deleted",
+              "fields": []
+            },
+            {
+              "name": "Renamed",
+              "fields": []
+            },
+            {
+              "name": "Copied",
+              "fields": []
+            },
+            {
+              "name": "TypeChanged",
+              "fields": []
+            }
+          ]
+        }
+      }
+    },
+    "collet_diff::schema::HunkV1": {
+      "sha256": "4d9ee4536f6f52cd822f2c5232c7573a44d3ab67bb967be395ab6ccaecfa7761",
+      "covered_adts": {
+        "collet_diff::schema::ByteSpanV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "ByteSpanV1",
+              "fields": [
+                {
+                  "name": "start_byte",
+                  "ty": "u32"
+                },
+                {
+                  "name": "end_byte",
+                  "ty": "u32"
+                }
+              ]
+            }
+          ]
+        },
+        "collet_diff::schema::DiffLineV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "DiffLineV1",
+              "fields": [
+                {
+                  "name": "origin",
+                  "ty": "schema::LineOriginV1",
+                  "adt_paths": [
+                    "collet_diff::schema::LineOriginV1"
+                  ]
+                },
+                {
+                  "name": "old_lineno",
+                  "ty": "std::option::Option<u32>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "new_lineno",
+                  "ty": "std::option::Option<u32>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "text",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "emphasis_byte_spans",
+                  "ty": "std::vec::Vec<schema::ByteSpanV1>",
+                  "adt_paths": [
+                    "collet_diff::schema::ByteSpanV1",
+                    "std::alloc::Global",
+                    "std::vec::Vec"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_diff::schema::HunkV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "HunkV1",
+              "fields": [
+                {
+                  "name": "old_start",
+                  "ty": "u32"
+                },
+                {
+                  "name": "old_count",
+                  "ty": "u32"
+                },
+                {
+                  "name": "new_start",
+                  "ty": "u32"
+                },
+                {
+                  "name": "new_count",
+                  "ty": "u32"
+                },
+                {
+                  "name": "header_context",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "lines_added",
+                  "ty": "u32"
+                },
+                {
+                  "name": "lines_deleted",
+                  "ty": "u32"
+                },
+                {
+                  "name": "lines",
+                  "ty": "std::option::Option<std::vec::Vec<schema::DiffLineV1>>",
+                  "adt_paths": [
+                    "collet_diff::schema::DiffLineV1",
+                    "std::alloc::Global",
+                    "std::option::Option",
+                    "std::vec::Vec"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_diff::schema::LineOriginV1": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Context",
+              "fields": []
+            },
+            {
+              "name": "Addition",
+              "fields": []
+            },
+            {
+              "name": "Deletion",
+              "fields": []
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::alloc::Global",
+        "std::option::Option",
+        "std::string::String",
+        "std::vec::Vec"
+      ]
+    },
+    "collet_diff::schema::LineOriginV1": {
+      "sha256": "0e0f0b2fed5e4b704f639c16eac8cad716f7363fe156f0cc05fadc5985412714",
+      "covered_adts": {
+        "collet_diff::schema::LineOriginV1": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Context",
+              "fields": []
+            },
+            {
+              "name": "Addition",
+              "fields": []
+            },
+            {
+              "name": "Deletion",
+              "fields": []
+            }
+          ]
+        }
+      }
+    },
+    "collet_diff::schema::SeamDiffV1": {
+      "sha256": "a69ba810a32cf34c6e0837b6186ac519730bb645d0010611a43a97f9224f172c",
+      "covered_adts": {
+        "collet_diff::schema::ByteSpanV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "ByteSpanV1",
+              "fields": [
+                {
+                  "name": "start_byte",
+                  "ty": "u32"
+                },
+                {
+                  "name": "end_byte",
+                  "ty": "u32"
+                }
+              ]
+            }
+          ]
+        },
+        "collet_diff::schema::DiffAlgorithmV1": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Histogram",
+              "fields": []
+            },
+            {
+              "name": "MyersFallback",
+              "fields": []
+            }
+          ]
+        },
+        "collet_diff::schema::DiffLineV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "DiffLineV1",
+              "fields": [
+                {
+                  "name": "origin",
+                  "ty": "schema::LineOriginV1",
+                  "adt_paths": [
+                    "collet_diff::schema::LineOriginV1"
+                  ]
+                },
+                {
+                  "name": "old_lineno",
+                  "ty": "std::option::Option<u32>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "new_lineno",
+                  "ty": "std::option::Option<u32>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "text",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "emphasis_byte_spans",
+                  "ty": "std::vec::Vec<schema::ByteSpanV1>",
+                  "adt_paths": [
+                    "collet_diff::schema::ByteSpanV1",
+                    "std::alloc::Global",
+                    "std::vec::Vec"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_diff::schema::DiffSourceV1": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "GitWorktree",
+              "fields": [
+                {
+                  "name": "head_oid",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "GitStaged",
+              "fields": [
+                {
+                  "name": "head_oid",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "GitRange",
+              "fields": [
+                {
+                  "name": "base_oid",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "head_oid",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "spec",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "FilePair",
+              "fields": [
+                {
+                  "name": "old_path",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "new_path",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "StdinPatch",
+              "fields": []
+            }
+          ]
+        },
+        "collet_diff::schema::FileMetaV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "FileMetaV1",
+              "fields": [
+                {
+                  "name": "old_mode_octal",
+                  "ty": "std::option::Option<u32>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "new_mode_octal",
+                  "ty": "std::option::Option<u32>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "similarity_bps",
+                  "ty": "std::option::Option<u16>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "old_size_bytes",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "new_size_bytes",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "old_eof_newline",
+                  "ty": "bool"
+                },
+                {
+                  "name": "new_eof_newline",
+                  "ty": "bool"
+                }
+              ]
+            }
+          ]
+        },
+        "collet_diff::schema::FileStatusV1": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Added",
+              "fields": []
+            },
+            {
+              "name": "Modified",
+              "fields": []
+            },
+            {
+              "name": "Deleted",
+              "fields": []
+            },
+            {
+              "name": "Renamed",
+              "fields": []
+            },
+            {
+              "name": "Copied",
+              "fields": []
+            },
+            {
+              "name": "TypeChanged",
+              "fields": []
+            }
+          ]
+        },
+        "collet_diff::schema::HunkV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "HunkV1",
+              "fields": [
+                {
+                  "name": "old_start",
+                  "ty": "u32"
+                },
+                {
+                  "name": "old_count",
+                  "ty": "u32"
+                },
+                {
+                  "name": "new_start",
+                  "ty": "u32"
+                },
+                {
+                  "name": "new_count",
+                  "ty": "u32"
+                },
+                {
+                  "name": "header_context",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "lines_added",
+                  "ty": "u32"
+                },
+                {
+                  "name": "lines_deleted",
+                  "ty": "u32"
+                },
+                {
+                  "name": "lines",
+                  "ty": "std::option::Option<std::vec::Vec<schema::DiffLineV1>>",
+                  "adt_paths": [
+                    "collet_diff::schema::DiffLineV1",
+                    "std::alloc::Global",
+                    "std::option::Option",
+                    "std::vec::Vec"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_diff::schema::LineOriginV1": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Context",
+              "fields": []
+            },
+            {
+              "name": "Addition",
+              "fields": []
+            },
+            {
+              "name": "Deletion",
+              "fields": []
+            }
+          ]
+        },
+        "collet_diff::schema::SeamDiffV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "SeamDiffV1",
+              "fields": [
+                {
+                  "name": "source",
+                  "ty": "schema::DiffSourceV1",
+                  "adt_paths": [
+                    "collet_diff::schema::DiffSourceV1"
+                  ]
+                },
+                {
+                  "name": "algorithm",
+                  "ty": "schema::DiffAlgorithmV1",
+                  "adt_paths": [
+                    "collet_diff::schema::DiffAlgorithmV1"
+                  ]
+                },
+                {
+                  "name": "totals",
+                  "ty": "schema::SeamTotalsV1",
+                  "adt_paths": [
+                    "collet_diff::schema::SeamTotalsV1"
+                  ]
+                },
+                {
+                  "name": "files",
+                  "ty": "std::vec::Vec<schema::SeamFileDiffV1>",
+                  "adt_paths": [
+                    "collet_diff::schema::SeamFileDiffV1",
+                    "std::alloc::Global",
+                    "std::vec::Vec"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_diff::schema::SeamFileDiffV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "SeamFileDiffV1",
+              "fields": [
+                {
+                  "name": "status",
+                  "ty": "schema::FileStatusV1",
+                  "adt_paths": [
+                    "collet_diff::schema::FileStatusV1"
+                  ]
+                },
+                {
+                  "name": "old_path",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "new_path",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "is_binary",
+                  "ty": "bool"
+                },
+                {
+                  "name": "meta",
+                  "ty": "schema::FileMetaV1",
+                  "adt_paths": [
+                    "collet_diff::schema::FileMetaV1"
+                  ]
+                },
+                {
+                  "name": "lines_added",
+                  "ty": "u32"
+                },
+                {
+                  "name": "lines_deleted",
+                  "ty": "u32"
+                },
+                {
+                  "name": "hunks",
+                  "ty": "std::vec::Vec<schema::HunkV1>",
+                  "adt_paths": [
+                    "collet_diff::schema::HunkV1",
+                    "std::alloc::Global",
+                    "std::vec::Vec"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_diff::schema::SeamTotalsV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "SeamTotalsV1",
+              "fields": [
+                {
+                  "name": "files_changed",
+                  "ty": "u32"
+                },
+                {
+                  "name": "files_added",
+                  "ty": "u32"
+                },
+                {
+                  "name": "files_deleted",
+                  "ty": "u32"
+                },
+                {
+                  "name": "files_renamed",
+                  "ty": "u32"
+                },
+                {
+                  "name": "files_binary",
+                  "ty": "u32"
+                },
+                {
+                  "name": "hunks",
+                  "ty": "u32"
+                },
+                {
+                  "name": "lines_added",
+                  "ty": "u64"
+                },
+                {
+                  "name": "lines_deleted",
+                  "ty": "u64"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::alloc::Global",
+        "std::option::Option",
+        "std::string::String",
+        "std::vec::Vec"
+      ]
+    },
+    "collet_diff::schema::SeamFileDiffV1": {
+      "sha256": "b83683d550ebf875fe2a866ad7830c42aca2e6ef806ba84ce9b4e2d3caaa1ea8",
+      "covered_adts": {
+        "collet_diff::schema::ByteSpanV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "ByteSpanV1",
+              "fields": [
+                {
+                  "name": "start_byte",
+                  "ty": "u32"
+                },
+                {
+                  "name": "end_byte",
+                  "ty": "u32"
+                }
+              ]
+            }
+          ]
+        },
+        "collet_diff::schema::DiffLineV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "DiffLineV1",
+              "fields": [
+                {
+                  "name": "origin",
+                  "ty": "schema::LineOriginV1",
+                  "adt_paths": [
+                    "collet_diff::schema::LineOriginV1"
+                  ]
+                },
+                {
+                  "name": "old_lineno",
+                  "ty": "std::option::Option<u32>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "new_lineno",
+                  "ty": "std::option::Option<u32>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "text",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "emphasis_byte_spans",
+                  "ty": "std::vec::Vec<schema::ByteSpanV1>",
+                  "adt_paths": [
+                    "collet_diff::schema::ByteSpanV1",
+                    "std::alloc::Global",
+                    "std::vec::Vec"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_diff::schema::FileMetaV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "FileMetaV1",
+              "fields": [
+                {
+                  "name": "old_mode_octal",
+                  "ty": "std::option::Option<u32>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "new_mode_octal",
+                  "ty": "std::option::Option<u32>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "similarity_bps",
+                  "ty": "std::option::Option<u16>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "old_size_bytes",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "new_size_bytes",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "old_eof_newline",
+                  "ty": "bool"
+                },
+                {
+                  "name": "new_eof_newline",
+                  "ty": "bool"
+                }
+              ]
+            }
+          ]
+        },
+        "collet_diff::schema::FileStatusV1": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Added",
+              "fields": []
+            },
+            {
+              "name": "Modified",
+              "fields": []
+            },
+            {
+              "name": "Deleted",
+              "fields": []
+            },
+            {
+              "name": "Renamed",
+              "fields": []
+            },
+            {
+              "name": "Copied",
+              "fields": []
+            },
+            {
+              "name": "TypeChanged",
+              "fields": []
+            }
+          ]
+        },
+        "collet_diff::schema::HunkV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "HunkV1",
+              "fields": [
+                {
+                  "name": "old_start",
+                  "ty": "u32"
+                },
+                {
+                  "name": "old_count",
+                  "ty": "u32"
+                },
+                {
+                  "name": "new_start",
+                  "ty": "u32"
+                },
+                {
+                  "name": "new_count",
+                  "ty": "u32"
+                },
+                {
+                  "name": "header_context",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "lines_added",
+                  "ty": "u32"
+                },
+                {
+                  "name": "lines_deleted",
+                  "ty": "u32"
+                },
+                {
+                  "name": "lines",
+                  "ty": "std::option::Option<std::vec::Vec<schema::DiffLineV1>>",
+                  "adt_paths": [
+                    "collet_diff::schema::DiffLineV1",
+                    "std::alloc::Global",
+                    "std::option::Option",
+                    "std::vec::Vec"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_diff::schema::LineOriginV1": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Context",
+              "fields": []
+            },
+            {
+              "name": "Addition",
+              "fields": []
+            },
+            {
+              "name": "Deletion",
+              "fields": []
+            }
+          ]
+        },
+        "collet_diff::schema::SeamFileDiffV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "SeamFileDiffV1",
+              "fields": [
+                {
+                  "name": "status",
+                  "ty": "schema::FileStatusV1",
+                  "adt_paths": [
+                    "collet_diff::schema::FileStatusV1"
+                  ]
+                },
+                {
+                  "name": "old_path",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "new_path",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "is_binary",
+                  "ty": "bool"
+                },
+                {
+                  "name": "meta",
+                  "ty": "schema::FileMetaV1",
+                  "adt_paths": [
+                    "collet_diff::schema::FileMetaV1"
+                  ]
+                },
+                {
+                  "name": "lines_added",
+                  "ty": "u32"
+                },
+                {
+                  "name": "lines_deleted",
+                  "ty": "u32"
+                },
+                {
+                  "name": "hunks",
+                  "ty": "std::vec::Vec<schema::HunkV1>",
+                  "adt_paths": [
+                    "collet_diff::schema::HunkV1",
+                    "std::alloc::Global",
+                    "std::vec::Vec"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::alloc::Global",
+        "std::option::Option",
+        "std::string::String",
+        "std::vec::Vec"
+      ]
+    },
+    "collet_diff::schema::SeamTotalsV1": {
+      "sha256": "4dc51374c2f48abea43138cc4adf62a6a7186043ada11f35fdbae69028819662",
+      "covered_adts": {
+        "collet_diff::schema::SeamTotalsV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "SeamTotalsV1",
+              "fields": [
+                {
+                  "name": "files_changed",
+                  "ty": "u32"
+                },
+                {
+                  "name": "files_added",
+                  "ty": "u32"
+                },
+                {
+                  "name": "files_deleted",
+                  "ty": "u32"
+                },
+                {
+                  "name": "files_renamed",
+                  "ty": "u32"
+                },
+                {
+                  "name": "files_binary",
+                  "ty": "u32"
+                },
+                {
+                  "name": "hunks",
+                  "ty": "u32"
+                },
+                {
+                  "name": "lines_added",
+                  "ty": "u64"
+                },
+                {
+                  "name": "lines_deleted",
+                  "ty": "u64"
                 }
               ]
             }

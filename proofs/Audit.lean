@@ -59,17 +59,26 @@ private def auditedTheorems : List Name := [
   `Collet.Proc.attribute_rss_and_count_conserved,
   `Collet.Proc.forest_respects_temporal_causality,
   `Collet.Proc.flattenForest_exact_permutation_and_parent_precedes_child,
-  -- Collet.Diff (Clamps + Laws I–II, IV)
+  -- Collet.Diff (Clamps + Laws I–VI)
   `Collet.Diff.clampContextRadius_le_10000,
   `Collet.Diff.clampSimilarityBps_le_10000,
+  `Collet.Diff.clampPaneCols_bounds,
   `Collet.Diff.apply_diff_sound,
   `Collet.Diff.apply_invert_diff_sound,
   `Collet.Diff.diff_self_no_changes,
   `Collet.Diff.script_length_conservation,
   `Collet.Diff.coalesceHunks_coherent,
+  `Collet.Diff.splitPair_preserves_old,
+  `Collet.Diff.splitPair_preserves_new,
+  `Collet.Diff.splitLayout_divider_exact,
   `Collet.Diff.trimPrefixSuffix_in_bounds,
   `Collet.Diff.trimPrefixSuffix_self_empty,
   `Collet.Diff.trimPrefixSuffix_reconstructs,
+  `Collet.Diff.lookupVirtualRow_sound,
+  `Collet.Diff.toggleFold_preserves_totals,
+  `Collet.Diff.hunkNav_empty_safe,
+  `Collet.Diff.nextHunk_prevHunk_inverse,
+  `Collet.Diff.clampScroll_bounds,
 ]
 
 private def refinementTheorems : List Name := [
@@ -84,6 +93,7 @@ private def refinementTheorems : List Name := [
   ``ColletAudit.validPid_accepted,
   ``ColletAudit.contextRadius_accepted,
   ``ColletAudit.similarityBps_accepted,
+  ``ColletAudit.paneCols_accepted,
   ``ColletAudit.first_invalid_rejected,
 ]
 
@@ -200,6 +210,24 @@ private def colletSpecs : List ClaimSpec := [
       `Collet.Diff.trimPrefixSuffix_reconstructs,
     ],
     mutants := ["diff-prefix-suffix-overlap"] },
+  { fn := `Collet.Diff.splitPair,
+    theorems := [
+      `Collet.Diff.splitPair_preserves_old,
+      `Collet.Diff.splitPair_preserves_new,
+    ],
+    mutants := ["diff-split-flush"] },
+  { fn := `Collet.Diff.lookupVirtualRow,
+    theorems := [`Collet.Diff.lookupVirtualRow_sound],
+    mutants := ["diff-virtual-offbyone"] },
+  { fn := `Collet.Diff.prevHunk,
+    theorems := [
+      `Collet.Diff.hunkNav_empty_safe,
+      `Collet.Diff.nextHunk_prevHunk_inverse,
+    ],
+    mutants := ["diff-hunk-wrap"] },
+  { fn := `Collet.Diff.clampScroll,
+    theorems := [`Collet.Diff.clampScroll_bounds],
+    mutants := ["diff-clampScroll"] },
 ]
 
 run_cmd runCalibration `Collet `Collet colletSpecs

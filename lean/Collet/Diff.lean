@@ -32,6 +32,17 @@ theorem clampSimilarityBps_le_10000 (raw : Nat) :
   unfold clampSimilarityBps
   split <;> omega
 
+/-- Clamp raw terminal pane width into `4..=4096`. -/
+def clampPaneCols (raw : Nat) : Nat :=
+  if raw < 4 then 4 else if raw > 4096 then 4096 else raw
+
+theorem clampPaneCols_bounds (raw : Nat) :
+    4 ≤ clampPaneCols raw ∧ clampPaneCols raw ≤ 4096 := by
+  unfold clampPaneCols
+  split
+  · omega
+  · split <;> omega
+
 /-! ### Core Diff Data Types -/
 
 /-- Line-token file buffer with explicit EOF trailing-newline bit. -/
@@ -1167,5 +1178,401 @@ theorem trimPrefixSuffix_reconstructs (a b : List Nat) :
     have hsum : p + (b.length - s - p) = b.length - s := by omega
     rw [hsum] at hsplit
     exact hsplit.symm
+
+/-! ### Law III: Split-View Pairing Conservation & Divider Geometry -/
+
+/-- Typed diff line inside a hunk (`context`, `deletion`, or `addition`). -/
+inductive RawDiffLine where
+  | ctx (tok : Nat)
+  | del (tok : Nat)
+  | add (tok : Nat)
+  deriving Repr, DecidableEq
+
+def RawDiffLine.asOld : RawDiffLine → Option Nat
+  | .ctx t => some t
+  | .del t => some t
+  | .add _ => none
+
+def RawDiffLine.asNew : RawDiffLine → Option Nat
+  | .ctx t => some t
+  | .del _ => none
+  | .add t => some t
+
+/-- One synchronized row in Split projection (`none` renders `EmptyFiller`). -/
+structure SplitRow where
+  left : Option Nat
+  right : Option Nat
+  deriving Repr, DecidableEq
+
+/-- Zip a deletion run against an addition run into `max(|ds|, |as|)` split rows. -/
+def zipPair : List Nat → List Nat → List SplitRow
+  | [], [] => []
+  | d :: ds, [] => { left := some d, right := none } :: zipPair ds []
+  | [], a :: as => { left := none, right := some a } :: zipPair [] as
+  | d :: ds, a :: as => { left := some d, right := some a } :: zipPair ds as
+
+def splitPairAux (dels adds : List Nat) : List RawDiffLine → List SplitRow
+  | [] => zipPair dels.reverse adds.reverse
+  | .ctx t :: rest =>
+    zipPair dels.reverse adds.reverse
+      ++ { left := some t, right := some t } :: splitPairAux [] [] rest
+  | .del t :: rest => splitPairAux (t :: dels) adds rest
+  | .add t :: rest => splitPairAux dels (t :: adds) rest
+
+/-- Pair hunk lines into synchronized Split rows (matching `collet_diff::split_pair_hunk`). -/
+def splitPair (hunk : List RawDiffLine) : List SplitRow :=
+  splitPairAux [] [] hunk
+
+private theorem zipPair_filterMap_left (ds as : List Nat) :
+    (zipPair ds as).filterMap SplitRow.left = ds := by
+  induction ds generalizing as with
+  | nil =>
+    induction as with
+    | nil => simp [zipPair]
+    | cons a as ih => simp [zipPair, ih]
+  | cons d ds ih =>
+    cases as with
+    | nil => simp [zipPair, ih []]
+    | cons a as => simp [zipPair, ih as]
+
+private theorem zipPair_filterMap_right (ds as : List Nat) :
+    (zipPair ds as).filterMap SplitRow.right = as := by
+  induction ds generalizing as with
+  | nil =>
+    induction as with
+    | nil => simp [zipPair]
+    | cons a as ih => simp [zipPair, ih]
+  | cons d ds ih =>
+    cases as with
+    | nil => simp [zipPair, ih []]
+    | cons a as => simp [zipPair, ih as]
+
+private theorem filterMap_append (f : α → Option β) (xs ys : List α) :
+    (xs ++ ys).filterMap f = xs.filterMap f ++ ys.filterMap f := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.cons_append, List.filterMap_cons]
+    cases f x <;> simp [ih]
+
+private theorem splitPairAux_preserves_old (dels adds : List Nat) (hunk : List RawDiffLine) :
+    (splitPairAux dels adds hunk).filterMap SplitRow.left =
+    dels.reverse ++ hunk.filterMap RawDiffLine.asOld := by
+  induction hunk generalizing dels adds with
+  | nil =>
+    simp [splitPairAux, zipPair_filterMap_left]
+  | cons line rest ih =>
+    cases line with
+    | ctx t =>
+      simp only [splitPairAux, filterMap_append, zipPair_filterMap_left,
+        List.filterMap_cons, RawDiffLine.asOld]
+      rw [ih [] []]
+      simp
+    | del t =>
+      simp only [splitPairAux, List.filterMap_cons, RawDiffLine.asOld]
+      rw [ih (t :: dels) adds]
+      simp [List.reverse_cons, List.append_assoc]
+    | add t =>
+      simp only [splitPairAux, List.filterMap_cons, RawDiffLine.asOld]
+      exact ih dels (t :: adds)
+
+private theorem splitPairAux_preserves_new (dels adds : List Nat) (hunk : List RawDiffLine) :
+    (splitPairAux dels adds hunk).filterMap SplitRow.right =
+    adds.reverse ++ hunk.filterMap RawDiffLine.asNew := by
+  induction hunk generalizing dels adds with
+  | nil =>
+    simp [splitPairAux, zipPair_filterMap_right]
+  | cons line rest ih =>
+    cases line with
+    | ctx t =>
+      simp only [splitPairAux, filterMap_append, zipPair_filterMap_right,
+        List.filterMap_cons, RawDiffLine.asNew]
+      rw [ih [] []]
+      simp
+    | del t =>
+      simp only [splitPairAux, List.filterMap_cons, RawDiffLine.asNew]
+      exact ih (t :: dels) adds
+    | add t =>
+      simp only [splitPairAux, List.filterMap_cons, RawDiffLine.asNew]
+      rw [ih dels (t :: adds)]
+      simp [List.reverse_cons, List.append_assoc]
+
+/-- Law III (Split-View Old Sequence Conservation): `splitPair` preserves the exact
+ordered old-side line sequence with zero dropped or duplicated lines. -/
+theorem splitPair_preserves_old (hunk : List RawDiffLine) :
+    (splitPair hunk).filterMap SplitRow.left = hunk.filterMap RawDiffLine.asOld := by
+  unfold splitPair
+  simpa using splitPairAux_preserves_old [] [] hunk
+
+/-- Law III (Split-View New Sequence Conservation): `splitPair` preserves the exact
+ordered new-side line sequence with zero dropped or duplicated lines. -/
+theorem splitPair_preserves_new (hunk : List RawDiffLine) :
+    (splitPair hunk).filterMap SplitRow.right = hunk.filterMap RawDiffLine.asNew := by
+  unfold splitPair
+  simpa using splitPairAux_preserves_new [] [] hunk
+
+/-- Split-pane column allocation matching `collet_diff::SplitGeom`. -/
+structure SplitGeom where
+  leftGutter : Nat
+  leftCode : Nat
+  rightGutter : Nat
+  rightCode : Nat
+  deriving Repr, DecidableEq
+
+def linenoGutterWidth (maxLineno : Nat) : Nat :=
+  if maxLineno ≥ 1000000 then 7
+  else if maxLineno ≥ 100000 then 6
+  else if maxLineno ≥ 10000 then 5
+  else 4
+
+/-- Compute Split column budget (returns `none` below `minSplitCols = 80`). -/
+def splitGeom (cols maxLineno : Nat) : Option SplitGeom :=
+  if cols < 80 then
+    none
+  else
+    let lnW := linenoGutterWidth maxLineno
+    let overhead := 2 * lnW + 3
+    let rem := cols - overhead
+    let leftCode := rem / 2
+    let rightCode := rem - leftCode
+    some {
+      leftGutter := lnW,
+      leftCode := leftCode,
+      rightGutter := lnW,
+      rightCode := rightCode,
+    }
+
+/-- Law III (Split Divider Geometry Invariance): for all `cols ≥ 80`, the exact column
+sum equals `cols` with both left and right code panes strictly non-empty (`≥ 1`). -/
+theorem splitLayout_divider_exact (cols maxLineno : Nat) (hcols : 80 ≤ cols) :
+    ∃ g, splitGeom cols maxLineno = some g ∧
+      g.leftGutter + 1 + g.leftCode + 1 + g.rightGutter + 1 + g.rightCode = cols ∧
+      1 ≤ g.leftCode ∧ 1 ≤ g.rightCode := by
+  unfold splitGeom
+  have hnotlt : ¬ (cols < 80) := by omega
+  simp only [hnotlt, ↓reduceIte]
+  have hln : 4 ≤ linenoGutterWidth maxLineno ∧ linenoGutterWidth maxLineno ≤ 7 := by
+    unfold linenoGutterWidth
+    split
+    · omega
+    · split
+      · omega
+      · split <;> omega
+  refine ⟨_, rfl, ?_, ?_, ?_⟩ <;> dsimp only <;> omega
+
+/-! ### Law V: Prefix-Sum Virtual Index Bijection & Fold Invariance -/
+
+inductive ViewMode where
+  | split
+  | unified
+  deriving Repr, DecidableEq
+
+/-- Summary record for a virtualized block (diff block or collapsible unchanged gap). -/
+structure BlockInfo where
+  unifiedRows : Nat
+  splitRows : Nat
+  gapLines : Nat
+  isGap : Bool
+  expanded : Bool
+  adds : Nat
+  dels : Nat
+  isHunk : Bool
+  deriving Repr, DecidableEq
+
+def blockRows (mode : ViewMode) (b : BlockInfo) : Nat :=
+  if b.isGap then
+    if b.expanded then max b.gapLines 1 else 1
+  else
+    match mode with
+    | .split => b.splitRows
+    | .unified => b.unifiedRows
+
+def prefixRows (mode : ViewMode) : List BlockInfo → Nat
+  | [] => 0
+  | b :: rest => blockRows mode b + prefixRows mode rest
+
+def totalVirtualRows (mode : ViewMode) (blocks : List BlockInfo) : Nat :=
+  prefixRows mode blocks
+
+def lookupVirtualRowAux (mode : ViewMode) (idx : Nat) :
+    List BlockInfo → Nat → Option (Nat × Nat)
+  | [], _ => none
+  | b :: rest, rem =>
+    let r := blockRows mode b
+    if rem < r then
+      some (idx, rem)
+    else
+      lookupVirtualRowAux mode (idx + 1) rest (rem - r)
+
+/-- Resolve a virtual row coordinate into `(blockIdx, innerRowOffset)`. -/
+def lookupVirtualRow (mode : ViewMode) (blocks : List BlockInfo) (vRow : Nat) :
+    Option (Nat × Nat) :=
+  lookupVirtualRowAux mode 0 blocks vRow
+
+private theorem lookupVirtualRowAux_sound (mode : ViewMode) (base : Nat)
+    (blocks : List BlockInfo) (rem : Nat) (h : rem < prefixRows mode blocks) :
+    ∃ off inner,
+      lookupVirtualRowAux mode base blocks rem = some (base + off, inner) ∧
+      off < blocks.length ∧
+      (match blocks[off]? with
+       | some b => inner < blockRows mode b
+       | none => False) ∧
+      prefixRows mode (blocks.take off) + inner = rem := by
+  induction blocks generalizing base rem with
+  | nil =>
+    simp [prefixRows] at h
+  | cons b rest ih =>
+    unfold lookupVirtualRowAux
+    simp only [prefixRows] at h
+    by_cases hlt : rem < blockRows mode b
+    · simp only [hlt, ↓reduceIte]
+      refine ⟨0, rem, by simp, by simp, by simpa using hlt, by simp [prefixRows]⟩
+    · simp only [hlt, ↓reduceIte]
+      have hrem' : rem - blockRows mode b < prefixRows mode rest := by omega
+      rcases ih (base + 1) (rem - blockRows mode b) hrem' with ⟨off', inner, hlook, hoff, hinner, hsum⟩
+      refine ⟨off' + 1, inner, ?_, by simp only [List.length_cons]; omega, ?_, ?_⟩
+      · have hidx : base + (off' + 1) = base + 1 + off' := by omega
+        rw [hidx]
+        exact hlook
+      · simpa using hinner
+      · simp only [List.take_succ_cons, prefixRows]
+        omega
+
+/-- Law V (Virtual Row Lookup Bijection): every `vRow < totalVirtualRows mode blocks`
+resolves to a valid `(idx, inner)` whose exact prefix sum plus `inner` equals `vRow`. -/
+theorem lookupVirtualRow_sound (mode : ViewMode) (blocks : List BlockInfo) (vRow : Nat)
+    (h : vRow < totalVirtualRows mode blocks) :
+    ∃ idx inner,
+      lookupVirtualRow mode blocks vRow = some (idx, inner) ∧
+      idx < blocks.length ∧
+      (match blocks[idx]? with
+       | some b => inner < blockRows mode b
+       | none => False) ∧
+      prefixRows mode (blocks.take idx) + inner = vRow := by
+  unfold lookupVirtualRow
+  simpa using lookupVirtualRowAux_sound mode 0 blocks vRow h
+
+/-- Toggle the `expanded` bit of block `idx` if it is a `CollapsedGap`. -/
+def toggleFold : List BlockInfo → Nat → List BlockInfo
+  | [], _ => []
+  | b :: rest, 0 =>
+    let b' := if b.isGap then { b with expanded := !b.expanded } else b
+    b' :: rest
+  | b :: rest, k + 1 => b :: toggleFold rest k
+
+/-- Aggregate document `(totalAdds, totalDels, hunkCount)` across blocks. -/
+def docTotals : List BlockInfo → Nat × Nat × Nat
+  | [] => (0, 0, 0)
+  | b :: rest =>
+    let (a, d, h) := docTotals rest
+    (b.adds + a, b.dels + d, (if b.isHunk then 1 else 0) + h)
+
+/-- Law V (Fold Invariance): expanding or collapsing any `CollapsedGap` leaves document
+`+adds`, `−dels`, and hunk count strictly invariant. -/
+theorem toggleFold_preserves_totals (blocks : List BlockInfo) (idx : Nat) :
+    docTotals (toggleFold blocks idx) = docTotals blocks := by
+  induction blocks generalizing idx with
+  | nil => rfl
+  | cons b rest ih =>
+    cases idx with
+    | zero =>
+      unfold toggleFold docTotals
+      cases hgap : b.isGap <;> simp
+    | succ k =>
+      unfold toggleFold docTotals
+      rw [ih k]
+
+/-! ### Law VI: Hunk Cursor Cycle & Viewport Clamping Bounds -/
+
+/-- Cyclic next-hunk cursor step (`none` iff `totalHunks == 0`). -/
+def nextHunk (totalHunks pos : Nat) : Option Nat :=
+  if totalHunks == 0 then
+    none
+  else
+    some (((pos % totalHunks) + 1) % totalHunks)
+
+/-- Cyclic previous-hunk cursor step (`none` iff `totalHunks == 0`). -/
+def prevHunk (totalHunks pos : Nat) : Option Nat :=
+  if totalHunks == 0 then
+    none
+  else
+    let norm := pos % totalHunks
+    some (if norm == 0 then totalHunks - 1 else norm - 1)
+
+/-- Law VI (Empty Safety): hunk navigation never traps on 0-hunk documents (binary/plain). -/
+theorem hunkNav_empty_safe (pos : Nat) :
+    nextHunk 0 pos = none ∧ prevHunk 0 pos = none := by
+  simp [nextHunk, prevHunk]
+
+/-- Law VI (Cyclic Inverse): `prevHunk` is the exact inverse of `nextHunk` on every valid
+hunk index `pos < totalHunks`. -/
+theorem nextHunk_prevHunk_inverse (totalHunks pos : Nat) (h : pos < totalHunks) :
+    match nextHunk totalHunks pos with
+    | some nxt => nxt < totalHunks ∧ prevHunk totalHunks nxt = some pos
+    | none => False := by
+  have hne : (totalHunks == 0) = false := by
+    cases totalHunks with
+    | zero => omega
+    | succ _ => rfl
+  unfold nextHunk prevHunk
+  simp only [hne, Bool.false_eq_true, ↓reduceIte]
+  have hmod : pos % totalHunks = pos := Nat.mod_eq_of_lt h
+  rw [hmod]
+  by_cases hlast : pos + 1 = totalHunks
+  · have hzero : (pos + 1) % totalHunks = 0 := by rw [hlast, Nat.mod_self]
+    rw [hzero]
+    have h0mod : 0 % totalHunks = 0 := Nat.zero_mod totalHunks
+    rw [h0mod]
+    refine ⟨by omega, ?_⟩
+    simp only [beq_self_eq_true, ↓reduceIte, Option.some.injEq]
+    omega
+  · have hlt : pos + 1 < totalHunks := by omega
+    have hmod1 : (pos + 1) % totalHunks = pos + 1 := Nat.mod_eq_of_lt hlt
+    rw [hmod1, hmod1]
+    have hne0 : ((pos + 1) == 0) = false := by simp
+    refine ⟨hlt, ?_⟩
+    simp only [hne0, Bool.false_eq_true, ↓reduceIte, Option.some.injEq]
+    omega
+
+/-- Clamp viewport scroll offset keeping `focus` visible inside `[scroll', scroll' + height)`. -/
+def clampScroll (total height focus scroll : Nat) : Nat :=
+  if total == 0 || height == 0 then
+    0
+  else
+    let maxScroll := total - height
+    let s0 := min scroll maxScroll
+    let f := min focus (total - 1)
+    let s1 :=
+      if f < s0 then f
+      else if f ≥ s0 + height then f + 1 - height
+      else s0
+    min s1 maxScroll
+
+/-- Law VI (Viewport Clamping Bounds): clamped scroll never over-scrolls past `total` and
+always keeps any valid `focus < total` inside `[scroll', scroll' + height)`. -/
+theorem clampScroll_bounds (total height focus scroll : Nat) :
+    let s' := clampScroll total height focus scroll
+    s' + min height total ≤ total ∧
+    (1 ≤ height → focus < total → s' ≤ focus ∧ focus < s' + height) := by
+  unfold clampScroll
+  by_cases hzero : (total == 0 || height == 0) = true
+  · simp only [hzero, ↓reduceIte]
+    have hcases : total = 0 ∨ height = 0 := by
+      simp only [Bool.or_eq_true, beq_iff_eq] at hzero
+      exact hzero
+    constructor
+    · omega
+    · intro hh hf
+      omega
+  · simp only [hzero, Bool.false_eq_true, ↓reduceIte]
+    have hpos : total ≠ 0 ∧ height ≠ 0 := by
+      simp only [Bool.or_eq_true, beq_iff_eq, not_or] at hzero
+      exact hzero
+    constructor
+    · omega
+    · intro hh hf
+      split
+      · omega
+      · split <;> omega
 
 end Collet.Diff

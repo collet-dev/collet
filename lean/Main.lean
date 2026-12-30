@@ -164,6 +164,33 @@ def parseEditOp (s : String) : Option Collet.Diff.EditOp :=
 def parseEditOps (s : String) : List Collet.Diff.EditOp :=
   if s.isEmpty || s == "-" then [] else (s.splitOn ",").filterMap parseEditOp
 
+def parseRawDiffLine (s : String) : Option Collet.Diff.RawDiffLine :=
+  match s.splitOn ":" with
+  | ["C", v] => some (.ctx (parseNat v))
+  | ["D", v] => some (.del (parseNat v))
+  | ["A", v] => some (.add (parseNat v))
+  | _ => none
+
+def formatSplitRow (r : Collet.Diff.SplitRow) : String :=
+  let l := match r.left with | some v => toString v | none => "-"
+  let ri := match r.right with | some v => toString v | none => "-"
+  s!"{l}:{ri}"
+
+def parseBlockInfo (s : String) : Option Collet.Diff.BlockInfo :=
+  match s.splitOn ":" with
+  | [u, sp, gap, isG, exp] =>
+    some {
+      unifiedRows := parseNat u,
+      splitRows := parseNat sp,
+      gapLines := parseNat gap,
+      isGap := parseBool01 isG,
+      expanded := parseBool01 exp,
+      adds := 0,
+      dels := 0,
+      isHunk := false,
+    }
+  | _ => none
+
 def main (args : List String) : IO UInt32 := do
   match args with
   | ["ping"] =>
@@ -271,6 +298,31 @@ def main (args : List String) : IO UInt32 := do
     let b := parseNatCsv bCsv
     let (ds, as_) := Collet.Diff.trimPrefixSuffix a b
     IO.println s!"{ds.lo}:{ds.hi}|{as_.lo}:{as_.hi}"
+    return 0
+  | ["diff", "split", colsS, maxLnS, linesCsv] =>
+    let cols := parseNat colsS
+    let maxLn := parseNat maxLnS
+    let geomStr := match Collet.Diff.splitGeom cols maxLn with
+      | none => "-"
+      | some g => s!"{g.leftGutter}:{g.leftCode}:{g.rightGutter}:{g.rightCode}"
+    let lines := if linesCsv == "-" then [] else (linesCsv.splitOn ",").filterMap parseRawDiffLine
+    let rows := Collet.Diff.splitPair lines
+    let rowsStr := if rows.isEmpty then "-" else String.intercalate ";" (rows.map formatSplitRow)
+    IO.println s!"{geomStr}|{rowsStr}"
+    return 0
+  | ["diff", "virtual-nav", modeS, blocksCsv, vRowS, totalHS, curHS, hS, focusS, scrollS] =>
+    let mode := if modeS == "split" then Collet.Diff.ViewMode.split else Collet.Diff.ViewMode.unified
+    let blocks := if blocksCsv == "-" then [] else (blocksCsv.splitOn ";").filterMap parseBlockInfo
+    let tot := Collet.Diff.totalVirtualRows mode blocks
+    let lookStr := match Collet.Diff.lookupVirtualRow mode blocks (parseNat vRowS) with
+      | none => "-"
+      | some (idx, inner) => s!"{idx}:{inner}"
+    let totalH := parseNat totalHS
+    let curH := parseNat curHS
+    let nxtStr := match Collet.Diff.nextHunk totalH curH with | some v => toString v | none => "-"
+    let prvStr := match Collet.Diff.prevHunk totalH curH with | some v => toString v | none => "-"
+    let cl := Collet.Diff.clampScroll tot (parseNat hS) (parseNat focusS) (parseNat scrollS)
+    IO.println s!"{tot}|{lookStr}|{nxtStr}:{prvStr}|{cl}"
     return 0
   | _ =>
     IO.eprintln "usage: collet-calc <ping|term|tui|proc|diff> ..."

@@ -74,6 +74,42 @@ impl SimilarityBps {
     }
 }
 
+/// Non-degenerate terminal pane width in columns (`4..=4096`).
+#[tauten::refined(value >= 4 && value <= 4096, serde)]
+#[tauten::persisted]
+pub struct PaneCols(u16);
+
+impl PaneCols {
+    /// Minimum valid pane column budget (`4` cols).
+    pub const MIN: Self = Self::lit::<4>();
+    /// Minimum pane width for Split diff projection (`80` cols).
+    pub const MIN_SPLIT: Self = Self::lit::<80>();
+    /// Maximum supported terminal width (`4096` cols).
+    pub const MAX: Self = Self::lit::<4096>();
+
+    /// Clamp any raw `u16` into `4..=4096`.
+    #[must_use]
+    pub const fn clamped(raw: u16) -> Self {
+        let bounded = if raw < 4 {
+            4
+        } else if raw > 4096 {
+            4096
+        } else {
+            raw
+        };
+        match Self::try_new(bounded) {
+            Some(v) => v,
+            None => Self::MIN,
+        }
+    }
+
+    /// Return underlying column count as `u16`.
+    #[must_use]
+    pub const fn as_u16(self) -> u16 {
+        self.0
+    }
+}
+
 /// Whitespace normalization mode applied during line interning.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum WhitespaceMode {

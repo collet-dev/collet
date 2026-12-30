@@ -1,0 +1,560 @@
+//! Two-level prefix-sum virtualized document index, Split/Unified row pairing,
+//! hunk navigation, and scroll clamping (RFC-0003 §2.4, §2.7, Laws III, V, VI).
+//!
+//! Pure (`effects = []`), `#![forbid(unsafe_code)]`, zero panics, zero unchecked indexing.
+
+use crate::model::{DiffLine, FileDiff, FilePayload, Hunk, LineOrigin};
+use crate::syntax::LexCheckpoints;
+use crate::syntax_tables::{LangId, detect_language};
+
+/// Minimum diff pane columns required for Split projection (below this, auto-Unified).
+pub const MIN_SPLIT_COLS: u16 = 80;
+
+/// Diff layout projection mode.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum ViewMode {
+    #[default]
+    Split,
+    Unified,
+}
+
+/// Exact column allocation for Split projection (`left_gutter + 1 + left_code + 1 + right_gutter + 1 + right_code == cols`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SplitGeom {
+    pub left_gutter: u16,
+    pub left_code: u16,
+    pub right_gutter: u16,
+    pub right_code: u16,
+}
+
+/// Compute exact Split-pane geometry for `cols` and `max_lineno`, returning `None` when `< 80` cols.
+#[must_use]
+pub const fn compute_split_geom(cols: u16, max_lineno: u32) -> Option<SplitGeom> {
+    if cols < MIN_SPLIT_COLS {
+        return None;
+    }
+    let ln_w = lineno_gutter_width(max_lineno);
+    let overhead = ln_w.saturating_mul(2).saturating_add(3);
+    let rem = cols.saturating_sub(overhead);
+    let left_code = rem / 2;
+    let right_code = rem.saturating_sub(left_code);
+    Some(SplitGeom {
+        left_gutter: ln_w,
+        left_code,
+        right_gutter: ln_w,
+        right_code,
+    })
+}
+
+/// Compute gutter width in columns (`4..=7`) for `max_lineno`.
+#[must_use]
+pub const fn lineno_gutter_width(max_lineno: u32) -> u16 {
+    if max_lineno >= 1_000_000 {
+        7
+    } else if max_lineno >= 100_000 {
+        6
+    } else if max_lineno >= 10_000 {
+        5
+    } else {
+        4
+    }
+}
+
+/// Synchronized left/right indices into `hunk.lines` for one Split-view row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SplitRow {
+    pub left: Option<u32>,
+    pub right: Option<u32>,
+}
+
+/// Pair lines of a hunk into Split rows preserving exact ordered old & new sequences (Law III).
+#[must_use]
+pub fn split_pair_hunk(lines: &[DiffLine]) -> Vec<SplitRow> {
+    let mut rows = Vec::with_capacity(lines.len());
+    let mut dels: Vec<u32> = Vec::new();
+    let mut adds: Vec<u32> = Vec::new();
+    for (idx, line) in lines.iter().enumerate() {
+        let idx32 = u32::try_from(idx).unwrap_or(u32::MAX);
+        match line.origin {
+            LineOrigin::Context => {
+                flush_split_run(&mut dels, &mut adds, &mut rows);
+                rows.push(SplitRow {
+                    left: Some(idx32),
+                    right: Some(idx32),
+                });
+            }
+            LineOrigin::Deletion => dels.push(idx32),
+            LineOrigin::Addition => adds.push(idx32),
+        }
+    }
+    flush_split_run(&mut dels, &mut adds, &mut rows);
+    rows
+}
+
+fn flush_split_run(dels: &mut Vec<u32>, adds: &mut Vec<u32>, out: &mut Vec<SplitRow>) {
+    let count = dels.len().max(adds.len());
+    for k in 0..count {
+        out.push(SplitRow {
+            left: dels.get(k).copied(),
+            right: adds.get(k).copied(),
+        });
+    }
+    dels.clear();
+    adds.clear();
+}
+
+/// Logical block type inside [`VirtualDocIndex`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BlockKind {
+    FileHeader,
+    FileNotice,
+    HunkHeader {
+        hunk_idx: u32,
+    },
+    HunkContextRun {
+        hunk_idx: u32,
+        line_start: u32,
+        line_count: u32,
+    },
+    HunkChangeRun {
+        hunk_idx: u32,
+        del_start: u32,
+        del_count: u32,
+        add_start: u32,
+        add_count: u32,
+    },
+    CollapsedGap {
+        old_start: u32,
+        new_start: u32,
+        line_count: u32,
+        expanded: bool,
+    },
+    PlainLines {
+        line_start: u32,
+        line_count: u32,
+    },
+}
+
+/// Compact prefix-sum block record enabling $O(\log B)$ row lookup in both Unified and Split modes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BlockSummary {
+    pub file_idx: u32,
+    pub kind: BlockKind,
+    pub unified_rows: u32,
+    pub split_rows: u32,
+    pub cum_unified_top: u32,
+    pub cum_split_top: u32,
+}
+
+impl BlockSummary {
+    /// Row count of this block under `mode`.
+    #[must_use]
+    pub const fn rows(self, mode: ViewMode) -> u32 {
+        match mode {
+            ViewMode::Split => self.split_rows,
+            ViewMode::Unified => self.unified_rows,
+        }
+    }
+
+    /// Exclusive prefix-sum top row of this block under `mode`.
+    #[must_use]
+    pub const fn cum_top(self, mode: ViewMode) -> u32 {
+        match mode {
+            ViewMode::Split => self.cum_split_top,
+            ViewMode::Unified => self.cum_unified_top,
+        }
+    }
+}
+
+/// Global hunk coordinate linking `(file_idx, hunk_idx)` to its header block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HunkEntry {
+    pub file_idx: u32,
+    pub hunk_idx: u32,
+    pub block_idx: u32,
+}
+
+/// Multi-file diff payload for `DocumentKind::Diff`.
+#[derive(Debug, Clone)]
+pub struct DiffDocument {
+    pub source_label: String,
+    pub files: Vec<FileDiff>,
+    pub langs: Vec<LangId>,
+}
+
+impl DiffDocument {
+    /// Construct a diff document, detecting each file's lexical language once.
+    #[must_use]
+    pub fn new(source_label: impl Into<String>, files: Vec<FileDiff>) -> Self {
+        let langs = files.iter().map(detect_file_lang).collect();
+        Self {
+            source_label: source_label.into(),
+            files,
+            langs,
+        }
+    }
+
+    /// Append newly streamed files while keeping language table synchronized.
+    pub fn push_files(&mut self, more: Vec<FileDiff>) {
+        for f in more {
+            self.langs.push(detect_file_lang(&f));
+            self.files.push(f);
+        }
+    }
+}
+
+fn detect_file_lang(f: &FileDiff) -> LangId {
+    let first_line = match &f.payload {
+        FilePayload::Text(t) => t
+            .new_lines
+            .first()
+            .or_else(|| t.old_lines.first())
+            .or_else(|| {
+                t.hunks
+                    .first()
+                    .and_then(|h| h.lines.first())
+                    .map(|l| &l.content)
+            })
+            .map(Vec::as_slice),
+        _ => None,
+    };
+    detect_language(Some(f.effective_path()), first_line)
+}
+
+/// Flat byte-arena plain-text / code pager payload for `DocumentKind::PlainText`.
+#[derive(Debug, Clone)]
+pub struct PlainDocument {
+    pub title: String,
+    pub lines: Vec<Vec<u8>>,
+    pub lang: LangId,
+    pub checkpoints: LexCheckpoints,
+    pub eof_newline: bool,
+}
+
+impl PlainDocument {
+    /// Construct a plain-text pager document with 64-line syntax checkpoints.
+    #[must_use]
+    pub fn new(title: impl Into<String>, lines: Vec<Vec<u8>>, eof_newline: bool) -> Self {
+        let title_str = title.into();
+        let first = lines.first().map(Vec::as_slice);
+        let lang = detect_language(Some(&title_str), first);
+        let refs: Vec<&[u8]> = lines.iter().map(Vec::as_slice).collect();
+        let checkpoints = LexCheckpoints::build(lang, &refs);
+        Self {
+            title: title_str,
+            lines,
+            lang,
+            checkpoints,
+            eof_newline,
+        }
+    }
+
+    /// Append streamed plain-text lines and refresh checkpoints incrementally.
+    pub fn push_lines(&mut self, more: Vec<Vec<u8>>) {
+        if more.is_empty() {
+            return;
+        }
+        self.lines.extend(more);
+        let refs: Vec<&[u8]> = self.lines.iter().map(Vec::as_slice).collect();
+        self.checkpoints = LexCheckpoints::build(self.lang, &refs);
+    }
+}
+
+/// Closed sum type unifying M2 diff & plain-text paging (and future post-M2 `JsonStream`).
+#[derive(Debug, Clone)]
+pub enum DocumentKind {
+    Diff(DiffDocument),
+    PlainText(PlainDocument),
+}
+
+/// Prefix-sum virtualized row index over a [`DocumentKind`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct VirtualDocIndex {
+    pub blocks: Vec<BlockSummary>,
+    pub total_unified_rows: u32,
+    pub total_split_rows: u32,
+    pub hunk_table: Vec<HunkEntry>,
+    pub file_start_blocks: Vec<u32>,
+    pub total_adds: u64,
+    pub total_dels: u64,
+    pub max_lineno: u32,
+}
+
+impl VirtualDocIndex {
+    /// Build a prefix-sum virtual index for `doc`.
+    #[must_use]
+    pub fn build(doc: &DocumentKind) -> Self {
+        match doc {
+            DocumentKind::Diff(d) => Self::build_diff(&d.files),
+            DocumentKind::PlainText(p) => Self::build_plain(p.lines.len()),
+        }
+    }
+
+    /// Build a prefix-sum virtual index over multi-file diffs.
+    #[must_use]
+    pub fn build_diff(files: &[FileDiff]) -> Self {
+        let mut idx = Self::default();
+        for (f_i, file) in files.iter().enumerate() {
+            let file_idx = u32::try_from(f_i).unwrap_or(u32::MAX);
+            idx.file_start_blocks
+                .push(u32::try_from(idx.blocks.len()).unwrap_or(u32::MAX));
+            idx.total_adds = idx.total_adds.saturating_add(u64::from(file.lines_added));
+            idx.total_dels = idx.total_dels.saturating_add(u64::from(file.lines_deleted));
+            idx.push_block(file_idx, BlockKind::FileHeader, 1, 1);
+            idx.append_file_blocks(file_idx, file);
+        }
+        idx
+    }
+
+    /// Build a prefix-sum virtual index for a plain-text pager document.
+    #[must_use]
+    pub fn build_plain(line_count: usize) -> Self {
+        let mut idx = Self::default();
+        let n = u32::try_from(line_count).unwrap_or(u32::MAX);
+        idx.max_lineno = n;
+        if n > 0 {
+            idx.push_block(
+                0,
+                BlockKind::PlainLines {
+                    line_start: 0,
+                    line_count: n,
+                },
+                n,
+                n,
+            );
+        }
+        idx
+    }
+
+    /// Total virtual rows under `mode`.
+    #[must_use]
+    pub const fn total_rows(&self, mode: ViewMode) -> u32 {
+        match mode {
+            ViewMode::Split => self.total_split_rows,
+            ViewMode::Unified => self.total_unified_rows,
+        }
+    }
+
+    /// $O(\log B)$ lookup resolving `v_row` into `(block_idx, inner_row_offset)` (Law V).
+    #[must_use]
+    pub fn lookup_row(&self, mode: ViewMode, v_row: u32) -> Option<(usize, u32)> {
+        if v_row >= self.total_rows(mode) {
+            return None;
+        }
+        let b_idx = self
+            .blocks
+            .partition_point(|b| b.cum_top(mode).saturating_add(b.rows(mode)) <= v_row);
+        let blk = self.blocks.get(b_idx)?;
+        let inner = v_row.saturating_sub(blk.cum_top(mode));
+        if inner < blk.rows(mode) {
+            Some((b_idx, inner))
+        } else {
+            None
+        }
+    }
+
+    /// Toggle expansion of a `CollapsedGap` block and recompute prefix sums in $O(B)$ (Law V).
+    pub fn toggle_fold(&mut self, block_idx: usize) -> bool {
+        let Some(blk) = self.blocks.get_mut(block_idx) else {
+            return false;
+        };
+        let BlockKind::CollapsedGap {
+            line_count,
+            ref mut expanded,
+            ..
+        } = blk.kind
+        else {
+            return false;
+        };
+        *expanded = !*expanded;
+        let rows = if *expanded { line_count.max(1) } else { 1 };
+        blk.unified_rows = rows;
+        blk.split_rows = rows;
+        self.recompute_prefix_sums();
+        true
+    }
+
+    /// Top virtual row of hunk `hunk_pos` under `mode`.
+    #[must_use]
+    pub fn hunk_top_row(&self, mode: ViewMode, hunk_pos: usize) -> Option<u32> {
+        let entry = self.hunk_table.get(hunk_pos)?;
+        let blk = self.blocks.get(entry.block_idx as usize)?;
+        Some(blk.cum_top(mode))
+    }
+
+    /// Top virtual row of file `file_idx` under `mode`.
+    #[must_use]
+    pub fn file_top_row(&self, mode: ViewMode, file_idx: usize) -> Option<u32> {
+        let b_idx = self.file_start_blocks.get(file_idx).copied()?;
+        let blk = self.blocks.get(b_idx as usize)?;
+        Some(blk.cum_top(mode))
+    }
+
+    fn push_block(&mut self, file_idx: u32, kind: BlockKind, u_rows: u32, s_rows: u32) {
+        let blk = BlockSummary {
+            file_idx,
+            kind,
+            unified_rows: u_rows,
+            split_rows: s_rows,
+            cum_unified_top: self.total_unified_rows,
+            cum_split_top: self.total_split_rows,
+        };
+        self.total_unified_rows = self.total_unified_rows.saturating_add(u_rows);
+        self.total_split_rows = self.total_split_rows.saturating_add(s_rows);
+        self.blocks.push(blk);
+    }
+
+    fn recompute_prefix_sums(&mut self) {
+        let mut u_sum = 0u32;
+        let mut s_sum = 0u32;
+        for blk in &mut self.blocks {
+            blk.cum_unified_top = u_sum;
+            blk.cum_split_top = s_sum;
+            u_sum = u_sum.saturating_add(blk.unified_rows);
+            s_sum = s_sum.saturating_add(blk.split_rows);
+        }
+        self.total_unified_rows = u_sum;
+        self.total_split_rows = s_sum;
+    }
+
+    fn append_file_blocks(&mut self, file_idx: u32, file: &FileDiff) {
+        let FilePayload::Text(ref txt) = file.payload else {
+            self.push_block(file_idx, BlockKind::FileNotice, 1, 1);
+            return;
+        };
+        if txt.hunks.is_empty() {
+            self.push_block(file_idx, BlockKind::FileNotice, 1, 1);
+            return;
+        }
+        let has_full = !txt.old_lines.is_empty() && !txt.new_lines.is_empty();
+        let mut prev_old_end = 0u32;
+        let mut prev_new_end = 0u32;
+        for (h_i, hunk) in txt.hunks.iter().enumerate() {
+            let h_old_lo = hunk.old_start.saturating_sub(1);
+            let h_new_lo = hunk.new_start.saturating_sub(1);
+            if has_full && h_i > 0 && h_old_lo > prev_old_end && h_new_lo > prev_new_end {
+                let gap = h_old_lo.saturating_sub(prev_old_end);
+                self.push_block(
+                    file_idx,
+                    BlockKind::CollapsedGap {
+                        old_start: prev_old_end,
+                        new_start: prev_new_end,
+                        line_count: gap,
+                        expanded: false,
+                    },
+                    1,
+                    1,
+                );
+            }
+            let hunk_idx = u32::try_from(h_i).unwrap_or(u32::MAX);
+            let block_idx = u32::try_from(self.blocks.len()).unwrap_or(u32::MAX);
+            self.hunk_table.push(HunkEntry {
+                file_idx,
+                hunk_idx,
+                block_idx,
+            });
+            self.push_block(file_idx, BlockKind::HunkHeader { hunk_idx }, 1, 1);
+            self.append_hunk_line_blocks(file_idx, hunk_idx, hunk);
+            prev_old_end = h_old_lo.saturating_add(hunk.old_count);
+            prev_new_end = h_new_lo.saturating_add(hunk.new_count);
+            self.max_lineno = self.max_lineno.max(prev_old_end).max(prev_new_end);
+        }
+    }
+
+    fn append_hunk_line_blocks(&mut self, file_idx: u32, hunk_idx: u32, hunk: &Hunk) {
+        let lines = &hunk.lines;
+        let mut i = 0usize;
+        while i < lines.len() {
+            let ctx_n = count_origin_run(lines, i, LineOrigin::Context);
+            if ctx_n > 0 {
+                let cnt = u32::try_from(ctx_n).unwrap_or(u32::MAX);
+                let kind = BlockKind::HunkContextRun {
+                    hunk_idx,
+                    line_start: u32::try_from(i).unwrap_or(u32::MAX),
+                    line_count: cnt,
+                };
+                self.push_block(file_idx, kind, cnt, cnt);
+                i = i.saturating_add(ctx_n);
+                continue;
+            }
+            let del_start = i;
+            let del_n = count_origin_run(lines, i, LineOrigin::Deletion);
+            i = i.saturating_add(del_n);
+            let add_start = i;
+            let add_n = count_origin_run(lines, i, LineOrigin::Addition);
+            i = i.saturating_add(add_n);
+            let del_count = u32::try_from(del_n).unwrap_or(u32::MAX);
+            let add_count = u32::try_from(add_n).unwrap_or(u32::MAX);
+            let u_rows = del_count.saturating_add(add_count);
+            if u_rows > 0 {
+                let kind = BlockKind::HunkChangeRun {
+                    hunk_idx,
+                    del_start: u32::try_from(del_start).unwrap_or(u32::MAX),
+                    del_count,
+                    add_start: u32::try_from(add_start).unwrap_or(u32::MAX),
+                    add_count,
+                };
+                self.push_block(file_idx, kind, u_rows, del_count.max(add_count));
+            }
+        }
+    }
+}
+
+fn count_origin_run(lines: &[DiffLine], start: usize, origin: LineOrigin) -> usize {
+    let mut n = 0usize;
+    while lines
+        .get(start.saturating_add(n))
+        .is_some_and(|l| l.origin == origin)
+    {
+        n = n.saturating_add(1);
+    }
+    n
+}
+
+/// Cyclic next-hunk cursor step returning `None` when `total_hunks == 0` (Law VI).
+#[must_use]
+pub const fn next_hunk_index(total_hunks: usize, cur: usize) -> Option<usize> {
+    if total_hunks == 0 {
+        None
+    } else {
+        let norm = cur % total_hunks;
+        Some((norm + 1) % total_hunks)
+    }
+}
+
+/// Cyclic previous-hunk cursor step returning `None` when `total_hunks == 0` (Law VI).
+#[must_use]
+pub const fn prev_hunk_index(total_hunks: usize, cur: usize) -> Option<usize> {
+    if total_hunks == 0 {
+        None
+    } else {
+        let norm = cur % total_hunks;
+        if norm == 0 {
+            Some(total_hunks - 1)
+        } else {
+            Some(norm - 1)
+        }
+    }
+}
+
+/// Clamp viewport scroll offset so `scroll' + min(height, total) <= total` and
+/// `focus` stays inside `[scroll', scroll' + height)` (Law VI).
+#[must_use]
+pub const fn clamp_viewport_scroll(total: u32, height: u32, focus: u32, scroll: u32) -> u32 {
+    if total == 0 || height == 0 {
+        return 0;
+    }
+    let max_scroll = total.saturating_sub(height);
+    let mut s = if scroll > max_scroll {
+        max_scroll
+    } else {
+        scroll
+    };
+    let clamped_focus = if focus >= total { total - 1 } else { focus };
+    if clamped_focus < s {
+        s = clamped_focus;
+    } else if clamped_focus >= s.saturating_add(height) {
+        s = clamped_focus.saturating_add(1).saturating_sub(height);
+    }
+    if s > max_scroll { max_scroll } else { s }
+}

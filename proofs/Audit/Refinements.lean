@@ -28,6 +28,9 @@ def types_ValidPid_check (value : Nat) : Bool :=
 def model_ContextRadius_check (value : Nat) : Bool :=
   (let v := value; let _ := v; (value <= 10000))
 
+def model_PaneCols_check (value : Nat) : Bool :=
+  (let v := value; let _ := v; ((value >= 4) && (value <= 4096)))
+
 def model_SimilarityBps_check (value : Nat) : Bool :=
   (let v := value; let _ := v; (value <= 10000))
 

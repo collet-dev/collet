@@ -6,8 +6,10 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use collet_diff::{
-    ContextRadius, EditOp, LineId, LineInterner, WhitespaceMode, apply_edit_script, coalesce_hunks,
-    diff_ids, slide_ambiguous_clusters, split_lines, trim_prefix_suffix_bytes,
+    BlockKind, BlockSummary, ContextRadius, DiffLine, EditOp, LineId, LineInterner, LineOrigin,
+    ViewMode, VirtualDocIndex, WhitespaceMode, apply_edit_script, clamp_viewport_scroll,
+    coalesce_hunks, compute_split_geom, diff_ids, next_hunk_index, prev_hunk_index,
+    slide_ambiguous_clusters, split_lines, split_pair_hunk, trim_prefix_suffix_bytes,
 };
 use collet_proc::{
     AttrProc, CgroupPath, ContainerRuntime, CoreCount, CoreTicks, GroupKey, GroveHint,
@@ -983,5 +985,172 @@ fn diff_intraline_overlap_corpus_matches_lean() {
             format!("{}:{}|{}:{}", ds.start, ds.end, as_.start, as_.end),
             lean_out
         );
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(512))]
+
+    #[test]
+    fn proptest_diff_split_matches_lean(
+        cols in 40u16..240,
+        max_ln in 0u32..2_000_000,
+        raw_lines in prop::collection::vec(0u8..3, 0..24),
+    ) {
+        let lines: Vec<DiffLine> = raw_lines
+            .iter()
+            .enumerate()
+            .map(|(i, &k)| DiffLine {
+                origin: match k {
+                    0 => LineOrigin::Context,
+                    1 => LineOrigin::Deletion,
+                    _ => LineOrigin::Addition,
+                },
+                old_lineno: Some((i + 1) as u32),
+                new_lineno: Some((i + 1) as u32),
+                content: Vec::new(),
+                eof_newline: true,
+                emphasis: Vec::new(),
+            })
+            .collect();
+        let geom_str = match compute_split_geom(cols, max_ln) {
+            None => "-".to_string(),
+            Some(g) => {
+                prop_assert_eq!(
+                    g.left_gutter + 1 + g.left_code + 1 + g.right_gutter + 1 + g.right_code,
+                    cols
+                );
+                format!("{}:{}:{}:{}", g.left_gutter, g.left_code, g.right_gutter, g.right_code)
+            }
+        };
+        let rows = split_pair_hunk(&lines);
+        let rows_str = if rows.is_empty() {
+            "-".to_string()
+        } else {
+            rows.iter()
+                .map(|r| {
+                    let l = r.left.map_or("-".to_string(), |v| v.to_string());
+                    let ri = r.right.map_or("-".to_string(), |v| v.to_string());
+                    format!("{l}:{ri}")
+                })
+                .collect::<Vec<_>>()
+                .join(";")
+        };
+        let lines_csv = if raw_lines.is_empty() {
+            "-".to_string()
+        } else {
+            raw_lines
+                .iter()
+                .enumerate()
+                .map(|(i, &k)| {
+                    let tag = match k {
+                        0 => "C",
+                        1 => "D",
+                        _ => "A",
+                    };
+                    format!("{tag}:{i}")
+                })
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        let lean_out = run_oracle(&[
+            "diff".into(),
+            "split".into(),
+            cols.to_string(),
+            max_ln.to_string(),
+            lines_csv,
+        ]);
+        prop_assert_eq!(format!("{geom_str}|{rows_str}"), lean_out);
+    }
+
+    #[test]
+    fn proptest_diff_virtual_nav_matches_lean(
+        is_split in any::<bool>(),
+        raw_blocks in prop::collection::vec((1u32..8, 1u32..8, any::<bool>(), any::<bool>()), 0..10),
+        v_row in 0u32..50,
+        total_h in 0usize..12,
+        cur_h in 0usize..16,
+        height in 0u32..20,
+        focus in 0u32..50,
+        scroll in 0u32..50,
+    ) {
+        let mode = if is_split { ViewMode::Split } else { ViewMode::Unified };
+        let mut blocks = Vec::new();
+        let mut u_sum = 0u32;
+        let mut s_sum = 0u32;
+        let mut blocks_spec = Vec::new();
+        for &(u, sp, is_gap, expanded) in &raw_blocks {
+            let (ur, sr, kind) = if is_gap {
+                let rows = if expanded { u.max(1) } else { 1 };
+                (
+                    rows,
+                    rows,
+                    BlockKind::CollapsedGap {
+                        old_start: 0,
+                        new_start: 0,
+                        line_count: u,
+                        expanded,
+                    },
+                )
+            } else {
+                (
+                    u,
+                    sp,
+                    BlockKind::HunkContextRun {
+                        hunk_idx: 0,
+                        line_start: 0,
+                        line_count: u,
+                    },
+                )
+            };
+            blocks.push(BlockSummary {
+                file_idx: 0,
+                kind,
+                unified_rows: ur,
+                split_rows: sr,
+                cum_unified_top: u_sum,
+                cum_split_top: s_sum,
+            });
+            u_sum += ur;
+            s_sum += sr;
+            blocks_spec.push(format!(
+                "{u}:{sp}:{u}:{}:{}",
+                if is_gap { 1 } else { 0 },
+                if expanded { 1 } else { 0 }
+            ));
+        }
+        let vidx = VirtualDocIndex {
+            blocks,
+            total_unified_rows: u_sum,
+            total_split_rows: s_sum,
+            ..VirtualDocIndex::default()
+        };
+        let tot = vidx.total_rows(mode);
+        let look_str = match vidx.lookup_row(mode, v_row) {
+            None => "-".to_string(),
+            Some((idx, inner)) => format!("{idx}:{inner}"),
+        };
+        let nxt_str = next_hunk_index(total_h, cur_h).map_or("-".to_string(), |v| v.to_string());
+        let prv_str = prev_hunk_index(total_h, cur_h).map_or("-".to_string(), |v| v.to_string());
+        let cl = clamp_viewport_scroll(tot, height, focus, scroll);
+
+        let blocks_csv = if blocks_spec.is_empty() {
+            "-".to_string()
+        } else {
+            blocks_spec.join(";")
+        };
+        let lean_out = run_oracle(&[
+            "diff".into(),
+            "virtual-nav".into(),
+            if is_split { "split" } else { "unified" }.into(),
+            blocks_csv,
+            v_row.to_string(),
+            total_h.to_string(),
+            cur_h.to_string(),
+            height.to_string(),
+            focus.to_string(),
+            scroll.to_string(),
+        ]);
+        prop_assert_eq!(format!("{tot}|{look_str}|{nxt_str}:{prv_str}|{cl}"), lean_out);
     }
 }

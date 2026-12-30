@@ -75,6 +75,12 @@ theorem similarityBps_accepted (raw : Nat) :
   unfold model_SimilarityBps_check
   simp [h]
 
+theorem paneCols_accepted (raw : Nat) :
+    model_PaneCols_check (Diff.clampPaneCols raw) = true := by
+  have h := Diff.clampPaneCols_bounds raw
+  unfold model_PaneCols_check
+  simp [h.1, h.2]
+
 -- Non-vacuity check: concrete out-of-range values must be rejected (`false`).
 theorem first_invalid_rejected :
     width_TabWidth_check 0 = false ∧
@@ -89,6 +95,8 @@ theorem first_invalid_rejected :
     types_ValidPid_check 0 = false ∧
     types_ValidPid_check 4194305 = false ∧
     model_ContextRadius_check 10001 = false ∧
-    model_SimilarityBps_check 10001 = false := by decide
+    model_SimilarityBps_check 10001 = false ∧
+    model_PaneCols_check 3 = false ∧
+    model_PaneCols_check 4097 = false := by decide
 
 end ColletAudit

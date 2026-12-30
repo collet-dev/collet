@@ -108,7 +108,9 @@ dependencies = [
 name = "collet-diff"
 version = "0.1.0"
 dependencies = [
+ "collet-schema",
  "collet-term",
+ "collet-tui",
  "memchr",
  "serde",
  "tauten",
