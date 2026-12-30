@@ -6,12 +6,14 @@
 
 pub mod bash_highlight;
 pub mod bash_lex;
+pub mod drawer;
 pub mod editor;
 mod editor_ops;
 mod editor_textobj;
 mod editor_vi;
 pub mod frecency;
 pub mod fuzzy;
+pub mod hash;
 pub mod prefix;
 pub mod prompt;
 mod prompt_path;
@@ -21,6 +23,7 @@ pub mod types;
 
 pub use bash_highlight::{HighlightRole, HighlightSpan, tokenize_for_highlight};
 pub use bash_lex::{Completeness, IncompleteReason, check_completeness, compute_auto_indent};
+pub use drawer::{DrawerAction, DrawerCandidate, DrawerKind, DrawerState, render_drawer_grid};
 pub use editor::{Cursor2D, EditorEffect, KeymapMode, LineEditor, ViOp, ViSubmode};
 pub use frecency::{
     CandidateRankKey, DECAY_LUT_16, F_MAX_Q16, HALF_LIFE_MS, LocalityCtx, ONE_Q16, RankInput,
@@ -31,6 +34,7 @@ pub use fuzzy::{
     B_CONSEC_MIN, B_EXACT_CASE, FuzzyMatch, P_EXT, P_OPEN, S_MATCH, boundary_bonus, eval_query,
     score_single, smart_case_byte_eq, subsequence_window,
 };
+pub use hash::{blake3_128_bytes, blake3_128_pair};
 pub use prefix::{
     IndexSnapshotView, PrefixEntry, PrefixEntryRef, SNAPSHOT_MAGIC, SNAPSHOT_VERSION, SnapshotIter,
     encode_snapshot, suggest_from_entries,

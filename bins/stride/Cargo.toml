@@ -15,5 +15,11 @@ workspace = true
 collet-index.workspace = true
 collet-schema.workspace = true
 collet-term.workspace = true
+collet-tty.workspace = true
+collet-tui.workspace = true
+rusqlite.workspace = true
 rustix.workspace = true
 tauten.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

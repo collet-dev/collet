@@ -1,0 +1,312 @@
+//! Command execution handlers for `stride` subcommands (RFC-0004 §6, Issue #20).
+
+use std::io::{self, Write};
+
+use collet_index::{
+    PromptBudgetCols, PromptContextWire, PromptInputs, PromptLayout, PromptStyleOpts,
+    PromptTelemetryWire, build_history_envelope, build_history_item_envelope, build_jump_envelope,
+    build_prompt_envelope, fit_prompt,
+};
+use collet_schema::{EXIT_OK, to_canonical_json};
+use collet_term::{ColorTier, PaletteId, SemanticTokens, TermCaps, TermEnv};
+use rustix::fs::{Access, AtFlags, CWD, accessat};
+
+use crate::cli_args::{HistoryArgs, HookArgs, ImportSource, JumpCmd, PromptArgs, parse_palette};
+use crate::git_probe::{monotonic_us, probe_git_prompt};
+use crate::tty_drawer::{DrawerRenderOpts, HistoryDrawerCtx, run_history_drawer, run_jump_drawer};
+use crate::wal::{HistoryQueryParams, RecordInput, StrideStore};
+use crate::wal_import::{import_atuin_sqlite, import_bash_history};
+use crate::{StartupEnv, StrideClock};
+
+pub fn resolve_theme(
+    env_snap: &StartupEnv,
+    palette_override: Option<PaletteId>,
+) -> (SemanticTokens, ColorTier) {
+    let term_env = TermEnv {
+        is_tty: true,
+        no_color: env_snap.term.no_color,
+        term: env_snap.term.term.as_deref(),
+        colorterm: env_snap.term.colorterm.as_deref(),
+        alder_theme: env_snap.term.alder_theme.as_deref(),
+    };
+    let caps = TermCaps::detect(&term_env);
+    let palette_id = palette_override
+        .or_else(|| {
+            env_snap
+                .term
+                .palette_hint
+                .as_deref()
+                .and_then(parse_palette)
+        })
+        .unwrap_or(caps.preferred_palette);
+    let tokens = SemanticTokens::for_palette(palette_id);
+    let tier = if env_snap.term.no_color {
+        ColorTier::NoColor
+    } else {
+        caps.color_tier
+    };
+    (tokens, tier)
+}
+
+pub fn run_prompt(
+    env_snap: &StartupEnv,
+    cfg: &PromptArgs,
+    clock: StrideClock,
+) -> Result<(), String> {
+    let t0 = monotonic_us();
+    let cwd_path = cfg.cwd_override.as_deref().unwrap_or(&env_snap.cwd);
+    let cwd_writable = accessat(CWD, cwd_path, Access::WRITE_OK, AtFlags::empty()).is_ok();
+    let git = probe_git_prompt(cwd_path, cfg.stat_budget_us, env_snap.host.cross_fs);
+    let probe_elapsed_us = monotonic_us().saturating_sub(t0);
+
+    let (tokens, tier) = resolve_theme(env_snap, cfg.palette);
+    let context = PromptContextWire {
+        gripsack_env: env_snap.host.gripsack_env.clone(),
+        grove_id: env_snap.host.grove_id.clone(),
+        container_runtime: env_snap.host.container_runtime.clone(),
+        ssh_host: env_snap.host.ssh_host.clone(),
+        vi_normal_mode: cfg.vi_normal,
+    };
+    let inputs = PromptInputs {
+        cwd: cwd_path.to_string_lossy().into_owned(),
+        home_dir: env_snap.home_dir.clone(),
+        cwd_writable,
+        exit_code: cfg.status,
+        duration_ms: cfg.duration_ms,
+        background_jobs: cfg.jobs,
+        git: git.clone(),
+        context: context.clone(),
+        style: PromptStyleOpts {
+            layout: if cfg.compact {
+                PromptLayout::Compact
+            } else {
+                PromptLayout::TwoLine
+            },
+            stamp_label: cfg.stamp_label.clone(),
+            min_duration_ms: 2_000,
+            clock_hhmm: cfg.clock_hhmm.clone(),
+        },
+    };
+    let budget = PromptBudgetCols::clamped(cfg.cols_override.unwrap_or(env_snap.host.cols));
+    let rendered = fit_prompt(budget, &inputs, tokens, tier);
+
+    let mut out = io::stdout().lock();
+    if cfg.json {
+        let telemetry = PromptTelemetryWire {
+            cwd: inputs.cwd,
+            cwd_writable,
+            last_exit_code: cfg.status,
+            last_duration_ms: cfg.duration_ms,
+            background_jobs: cfg.jobs,
+            visible_line1_cols: u16::try_from(rendered.line1.visible_width).unwrap_or(u16::MAX),
+            probe_elapsed_us,
+            git,
+            context,
+        };
+        let env_json = build_prompt_envelope(telemetry, clock.now_unix_ms());
+        let text = to_canonical_json(&env_json).map_err(|e| e.to_string())?;
+        writeln!(out, "{text}").map_err(|e| e.to_string())?;
+    } else {
+        out.write_all(rendered.rendered.as_bytes())
+            .map_err(|e| e.to_string())?;
+    }
+    out.flush().map_err(|e| e.to_string())
+}
+
+pub fn run_hook(
+    env_snap: &StartupEnv,
+    cfg: &HookArgs,
+    clock: StrideClock,
+    render_prompt: bool,
+) -> Result<(), String> {
+    let cwd_path = cfg.prompt.cwd_override.as_deref().unwrap_or(&env_snap.cwd);
+    let cwd_str = cwd_path.to_string_lossy().into_owned();
+    let now_ms = clock.now_unix_ms();
+    let git = probe_git_prompt(cwd_path, cfg.prompt.stat_budget_us, env_snap.host.cross_fs);
+    let repo_root = git.as_ref().map_or("", |g| g.repo_root.as_str());
+    let grove_id = env_snap.host.grove_id.as_deref().unwrap_or("");
+
+    if let Ok(mut store) = StrideStore::open(
+        &env_snap.db_path,
+        Some(env_snap.index_path.clone()),
+        env_snap.pid,
+    ) {
+        let _ = store.touch_directory(&cwd_str, now_ms);
+        if let Some(ref raw_cmd) = cfg.cmd
+            && !raw_cmd.is_empty()
+        {
+            let _ = store.record_command(&RecordInput {
+                raw_cmd,
+                exit_code: cfg.prompt.status,
+                duration_ms: cfg.prompt.duration_ms,
+                cwd: &cwd_str,
+                repo_root,
+                grove_id,
+                session_id: cfg.session_id,
+                now_ms,
+                env_skip: env_snap.stride_skip,
+                max_events: cfg.max_events,
+            });
+        }
+    }
+    if render_prompt {
+        run_prompt(env_snap, &cfg.prompt, clock)?;
+    }
+    Ok(())
+}
+
+pub fn run_history_or_search(
+    env_snap: &StartupEnv,
+    cfg: &HistoryArgs,
+    clock: StrideClock,
+) -> Result<i32, String> {
+    let store = StrideStore::open(&env_snap.db_path, None, env_snap.pid)?;
+    let now_ms = clock.now_unix_ms();
+    let cwd_str = env_snap.cwd.to_string_lossy().into_owned();
+    let git = probe_git_prompt(&env_snap.cwd, 800, env_snap.host.cross_fs);
+    let repo_root = git.as_ref().map_or(String::new(), |g| g.repo_root.clone());
+    let grove_id = env_snap.host.grove_id.clone().unwrap_or_default();
+
+    if cfg.inline {
+        let (tokens, tier) = resolve_theme(env_snap, None);
+        let ctx = HistoryDrawerCtx {
+            initial_query: cfg.query.clone(),
+            scope: cfg.scope,
+            exit_zero_only: cfg.exit_zero_only,
+            cwd: cwd_str,
+            repo_root,
+            grove_id,
+            session_id: cfg.session_id,
+            now_ms,
+        };
+        let outcome = run_history_drawer(
+            &store,
+            &ctx,
+            DrawerRenderOpts {
+                height: cfg.height,
+                tier,
+                tokens,
+            },
+        )?;
+        if outcome.cancelled {
+            return Ok(1);
+        }
+        if let Some(first) = outcome.selected.first() {
+            let mut out = io::stdout().lock();
+            writeln!(out, "{}", first.label).map_err(|e| e.to_string())?;
+        }
+        return Ok(EXIT_OK);
+    }
+
+    let (report, _) = store.query_history(&HistoryQueryParams {
+        query: &cfg.query,
+        scope: cfg.scope,
+        exit_zero_only: cfg.exit_zero_only,
+        cwd: &cwd_str,
+        repo_root: &repo_root,
+        grove_id: &grove_id,
+        session_id: cfg.session_id,
+        now_ms,
+        limit: cfg.limit,
+    })?;
+
+    let mut out = io::stdout().lock();
+    if cfg.jsonl {
+        for item in report.items {
+            let env_line = build_history_item_envelope(item, now_ms);
+            let line = to_canonical_json(&env_line).map_err(|e| e.to_string())?;
+            writeln!(out, "{line}").map_err(|e| e.to_string())?;
+        }
+    } else if cfg.json {
+        let env_json = build_history_envelope(report, now_ms);
+        let text = to_canonical_json(&env_json).map_err(|e| e.to_string())?;
+        writeln!(out, "{text}").map_err(|e| e.to_string())?;
+    } else {
+        for item in report.items {
+            writeln!(out, "{}", item.cmd_text).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn run_jump(env_snap: &StartupEnv, cmd: &JumpCmd, clock: StrideClock) -> Result<i32, String> {
+    let mut store = StrideStore::open(&env_snap.db_path, None, env_snap.pid)?;
+    let now_ms = clock.now_unix_ms();
+    match cmd {
+        JumpCmd::Add { path } => {
+            store.touch_directory(&path.to_string_lossy(), now_ms)?;
+            Ok(EXIT_OK)
+        }
+        JumpCmd::Query { terms, json } => {
+            let report = store.query_directories(terms, now_ms, 20, true)?;
+            let mut out = io::stdout().lock();
+            if *json {
+                let env_json = build_jump_envelope(report, now_ms);
+                let text = to_canonical_json(&env_json).map_err(|e| e.to_string())?;
+                writeln!(out, "{text}").map_err(|e| e.to_string())?;
+                return Ok(EXIT_OK);
+            }
+            if let Some(best) = report.items.first() {
+                writeln!(out, "{}", best.dir_path).map_err(|e| e.to_string())?;
+                Ok(EXIT_OK)
+            } else {
+                Ok(1)
+            }
+        }
+        JumpCmd::List { limit, json } => {
+            let report = store.query_directories(&[], now_ms, *limit, false)?;
+            let mut out = io::stdout().lock();
+            if *json {
+                let env_json = build_jump_envelope(report, now_ms);
+                let text = to_canonical_json(&env_json).map_err(|e| e.to_string())?;
+                writeln!(out, "{text}").map_err(|e| e.to_string())?;
+            } else {
+                for item in report.items {
+                    writeln!(out, "{}\t{}", item.visit_count, item.dir_path)
+                        .map_err(|e| e.to_string())?;
+                }
+            }
+            Ok(EXIT_OK)
+        }
+        JumpCmd::Interactive { query, height } => {
+            let (tokens, tier) = resolve_theme(env_snap, None);
+            let outcome = run_jump_drawer(
+                &mut store,
+                query,
+                now_ms,
+                DrawerRenderOpts {
+                    height: *height,
+                    tier,
+                    tokens,
+                },
+            )?;
+            if outcome.cancelled {
+                return Ok(1);
+            }
+            if let Some(first) = outcome.selected.first() {
+                let mut out = io::stdout().lock();
+                writeln!(out, "{}", first.label).map_err(|e| e.to_string())?;
+            }
+            Ok(EXIT_OK)
+        }
+    }
+}
+
+pub fn run_import(
+    env_snap: &StartupEnv,
+    src: &ImportSource,
+    clock: StrideClock,
+) -> Result<(), String> {
+    let mut store = StrideStore::open(
+        &env_snap.db_path,
+        Some(env_snap.index_path.clone()),
+        env_snap.pid,
+    )?;
+    let now_ms = clock.now_unix_ms();
+    let count = match src {
+        ImportSource::BashHistory(path) => import_bash_history(&mut store, path, now_ms)?,
+        ImportSource::AtuinSqlite(path) => import_atuin_sqlite(&mut store, path, now_ms)?,
+    };
+    let mut out = io::stdout().lock();
+    writeln!(out, "imported {count} commands").map_err(|e| e.to_string())
+}
