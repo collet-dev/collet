@@ -79,6 +79,18 @@ private def auditedTheorems : List Name := [
   `Collet.Diff.hunkNav_empty_safe,
   `Collet.Diff.nextHunk_prevHunk_inverse,
   `Collet.Diff.clampScroll_bounds,
+  -- Collet.Index (Clamps + Laws II–IV)
+  `Collet.Index.clampDecayShiftBits_le_31,
+  `Collet.Index.clampDecayLutFactor_bounds,
+  `Collet.Index.decidePersist_ignorespace,
+  `Collet.Index.redact_idempotent,
+  `Collet.Index.redact_eliminates_modeled_secrets,
+  `Collet.Index.prefixSuggest_sound_and_unredacted,
+  `Collet.Index.decayQ16_antitone_and_unit,
+  `Collet.Index.stepFrecency_monotone_and_bounded,
+  `Collet.Index.compareCandidate_strictWeakOrder,
+  `Collet.Index.fuzzyScore_some_iff_subseq,
+  `Collet.Index.fuzzyScore_prefix_dominates_gapped,
 ]
 
 private def refinementTheorems : List Name := [
@@ -94,6 +106,8 @@ private def refinementTheorems : List Name := [
   ``ColletAudit.contextRadius_accepted,
   ``ColletAudit.similarityBps_accepted,
   ``ColletAudit.paneCols_accepted,
+  ``ColletAudit.decayShiftBits_accepted,
+  ``ColletAudit.decayLutFactor_accepted,
   ``ColletAudit.first_invalid_rejected,
 ]
 
@@ -228,6 +242,28 @@ private def colletSpecs : List ClaimSpec := [
   { fn := `Collet.Diff.clampScroll,
     theorems := [`Collet.Diff.clampScroll_bounds],
     mutants := ["diff-clampScroll"] },
+  -- Collet.Index (Laws II–IV calibration: M_IDX_02, M_IDX_03, M_IDX_04 + fuzzy)
+  { fn := `Collet.Index.redactLexStream,
+    theorems := [
+      `Collet.Index.redact_idempotent,
+      `Collet.Index.redact_eliminates_modeled_secrets,
+    ],
+    mutants := ["M_IDX_02-redact-export-kv"] },
+  { fn := `Collet.Index.prefixSuggestStep,
+    theorems := [`Collet.Index.prefixSuggest_sound_and_unredacted],
+    mutants := ["M_IDX_03-prefix-redacted"] },
+  { fn := `Collet.Index.decayQ16,
+    theorems := [
+      `Collet.Index.decayQ16_antitone_and_unit,
+      `Collet.Index.stepFrecency_monotone_and_bounded,
+    ],
+    mutants := ["M_IDX_04-decay-lut-boundary"] },
+  { fn := `Collet.Index.stepNextCell,
+    theorems := [
+      `Collet.Index.fuzzyScore_some_iff_subseq,
+      `Collet.Index.fuzzyScore_prefix_dominates_gapped,
+    ],
+    mutants := ["index-fuzzy-step"] },
 ]
 
 run_cmd runCalibration `Collet `Collet colletSpecs

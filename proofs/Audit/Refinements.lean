@@ -34,4 +34,10 @@ def model_PaneCols_check (value : Nat) : Bool :=
 def model_SimilarityBps_check (value : Nat) : Bool :=
   (let v := value; let _ := v; (value <= 10000))
 
+def types_DecayLutFactorQ16_check (value : Nat) : Bool :=
+  (let v := value; let _ := v; ((value >= 32768) && (value <= 65536)))
+
+def types_DecayShiftBits_check (value : Nat) : Bool :=
+  (let v := value; let _ := v; (value <= 31))
+
 end ColletAudit

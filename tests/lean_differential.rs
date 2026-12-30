@@ -11,6 +11,10 @@ use collet_diff::{
     coalesce_hunks, compute_split_geom, diff_ids, next_hunk_index, prev_hunk_index,
     slide_ambiguous_clusters, split_lines, split_pair_hunk, trim_prefix_suffix_bytes,
 };
+use collet_index::{
+    F_MAX_Q16, HALF_LIFE_MS, PersistDecision, decay_frecency, decay_q16, decide_persist,
+    score_single, step_frecency,
+};
 use collet_proc::{
     AttrProc, CgroupPath, ContainerRuntime, CoreCount, CoreTicks, GroupKey, GroveHint,
     PositiveMicros, ProcTickEntry, ProcessRef, SignalDecision, StartTicks, TreeNode, ValidPid,
@@ -1152,5 +1156,123 @@ proptest! {
             scroll.to_string(),
         ]);
         prop_assert_eq!(format!("{tot}|{look_str}|{nxt_str}:{prv_str}|{cl}"), lean_out);
+    }
+}
+
+#[test]
+fn diff_index_redact_adversarial_corpus() {
+    let corpus = [
+        "",
+        "   ",
+        " export SECRET=abc",
+        "\techo hi",
+        "export OPENAI_API_KEY=sk-1234567890abcdefghijklmno",
+        "env GH_TOKEN=\"ghp_1234567890abcdef\" cargo test",
+        "curl -H Authorization: Bearer supersecret123 https://api.example.com",
+        "curl -u admin:pass1234 https://example.com",
+        "git clone https://alice:tok12345@github.com/org/repo.git",
+        "cli --api-key mysecret --token=tok999 --password 'p4ss'",
+        "echo AKIAIOSFODNN7EXAMPLE",
+        "echo eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV",
+        "export API_KEY=$MY_KEY && cargo test --workspace",
+        "printf '-----BEGIN RSA PRIVATE KEY-----\\nabc\\n-----END RSA PRIVATE KEY-----'",
+    ];
+    for sample in corpus {
+        for env_skip in [false, true] {
+            let rust = decide_persist(sample, env_skip);
+            let lean = run_oracle(&[
+                "index".into(),
+                "redact".into(),
+                if env_skip { "1" } else { "0" }.into(),
+                encode_codepoints(sample),
+            ]);
+            let rust_fmt = match rust {
+                PersistDecision::Drop => "drop".to_string(),
+                PersistDecision::Store {
+                    cmd_text,
+                    redaction_count,
+                } => format!("store|{redaction_count}|{}", encode_codepoints(&cmd_text)),
+            };
+            assert_eq!(rust_fmt, lean, "sample={sample:?} env_skip={env_skip}");
+        }
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(700))]
+
+    #[test]
+    fn diff_index_redact_proptest(
+        lead_space in any::<bool>(),
+        env_skip in any::<bool>(),
+        kind in 0u8..6,
+        payload in "[a-zA-Z0-9_]{12,24}",
+    ) {
+        let mut cmd = String::new();
+        if lead_space {
+            cmd.push(' ');
+        }
+        match kind {
+            0 => cmd.push_str(&format!("export API_TOKEN={payload}")),
+            1 => cmd.push_str(&format!("echo ghp_{payload}")),
+            2 => cmd.push_str(&format!("curl -H Authorization: Bearer {payload}")),
+            3 => cmd.push_str(&format!("git clone https://u:{payload}@example.com/r.git")),
+            4 => cmd.push_str(&format!("tool --password={payload} run")),
+            _ => cmd.push_str(&format!("cargo test -- {payload}")),
+        }
+        let rust = decide_persist(&cmd, env_skip);
+        let lean = run_oracle(&[
+            "index".into(),
+            "redact".into(),
+            if env_skip { "1" } else { "0" }.into(),
+            encode_codepoints(&cmd),
+        ]);
+        let rust_fmt = match rust {
+            PersistDecision::Drop => "drop".to_string(),
+            PersistDecision::Store {
+                cmd_text,
+                redaction_count,
+            } => format!("store|{redaction_count}|{}", encode_codepoints(&cmd_text)),
+        };
+        prop_assert_eq!(rust_fmt, lean);
+    }
+
+    #[test]
+    fn diff_index_frecency_proptest(
+        f_old in 0u64..=(F_MAX_Q16 + 100_000),
+        dt_ms in prop_oneof![
+            0u64..=(HALF_LIFE_MS * 4),
+            (HALF_LIFE_MS * 15)..=(HALF_LIFE_MS * 35),
+        ],
+    ) {
+        let d = decay_q16(dt_ms);
+        let df = decay_frecency(f_old, dt_ms);
+        let sf = step_frecency(f_old, dt_ms);
+        let lean = run_oracle(&[
+            "index".into(),
+            "frecency".into(),
+            f_old.to_string(),
+            dt_ms.to_string(),
+        ]);
+        prop_assert_eq!(format!("{d}|{df}|{sf}"), lean);
+    }
+
+    #[test]
+    fn diff_index_fuzzy_proptest(
+        q in "[a-zA-Z0-9/_-]{1,8}",
+        cand in "[a-zA-Z0-9 /_.:=-]{0,24}",
+    ) {
+        let rust = score_single(&q, &cand).map(|m| m.score);
+        let lean = run_oracle(&[
+            "index".into(),
+            "fuzzy".into(),
+            encode_codepoints(&q),
+            encode_codepoints(&cand),
+        ]);
+        let rust_fmt = match rust {
+            None => "none".to_string(),
+            Some(sc) => format!("some|{sc}"),
+        };
+        prop_assert_eq!(rust_fmt, lean);
     }
 }

@@ -146,6 +146,11 @@ dependencies = [
 [[package]]
 name = "collet-index"
 version = "0.1.0"
+dependencies = [
+ "collet-schema",
+ "serde",
+ "tauten",
+]
 
 [[package]]
 name = "collet-proc"

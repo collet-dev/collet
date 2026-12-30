@@ -4,6 +4,40 @@
 
 #![forbid(unsafe_code)]
 
+pub mod frecency;
+pub mod fuzzy;
+pub mod prefix;
+pub mod redact;
+pub mod schema;
+pub mod types;
+
+pub use frecency::{
+    CandidateRankKey, DECAY_LUT_16, F_MAX_Q16, HALF_LIFE_MS, LocalityCtx, ONE_Q16, RankInput,
+    compare_candidates, decay_frecency, decay_q16, ilog2_q8, locality_bonus, lut_factor,
+    rank_candidate_score, score_directory_jump, step_frecency,
+};
+pub use fuzzy::{
+    B_CONSEC_MIN, B_EXACT_CASE, FuzzyMatch, P_EXT, P_OPEN, S_MATCH, boundary_bonus, eval_query,
+    score_single, smart_case_byte_eq, subsequence_window,
+};
+pub use prefix::{
+    IndexSnapshotView, PrefixEntry, PrefixEntryRef, SNAPSHOT_MAGIC, SNAPSHOT_VERSION, SnapshotIter,
+    encode_snapshot, suggest_from_entries,
+};
+pub use redact::{
+    PersistDecision, REDACTED_MARKER, RedactOutcome, decide_persist, is_ignorespace_or_empty,
+    is_provider_secret_token, is_sensitive_key_name, redact_command,
+};
+pub use schema::{
+    CommandLocality, GitPromptWire, HistoryItemWire, HistoryQueryReport, HistoryScopeWire,
+    IndexSnapshotHeader, JumpItemWire, JumpQueryReport, KIND_HISTORY_ITEM_V1, KIND_HISTORY_V1,
+    KIND_JUMP_V1, KIND_PICK_V1, KIND_PROMPT_V1, PersistedCommandRow, PersistedDirectoryRow,
+    PersistedHistoryEvent, PickItemWire, PickReportWire, PromptContextWire, PromptTelemetryWire,
+    build_history_envelope, build_history_item_envelope, build_jump_envelope, build_pick_envelope,
+    build_prompt_envelope,
+};
+pub use types::{DecayLutFactorQ16, DecayShiftBits};
+
 /// Crate version marker for M0 workspace harness verification.
 #[must_use]
 pub const fn domain_name() -> &'static str {

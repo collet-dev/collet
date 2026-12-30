@@ -12,3 +12,6 @@ description = "Pure prompt layout, secret redaction, fuzzy/frecency ranking, and
 workspace = true
 
 [dependencies]
+collet-schema.workspace = true
+serde.workspace = true
+tauten.workspace = true

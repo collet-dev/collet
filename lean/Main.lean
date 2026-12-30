@@ -324,6 +324,28 @@ def main (args : List String) : IO UInt32 := do
     let cl := Collet.Diff.clampScroll tot (parseNat hS) (parseNat focusS) (parseNat scrollS)
     IO.println s!"{tot}|{lookStr}|{nxtStr}:{prvStr}|{cl}"
     return 0
+  | ["index", "redact", envSkipS, cmdCsv] =>
+    let rawCmd := String.ofList (parseCodepoints cmdCsv)
+    match Collet.Index.decidePersist rawCmd (parseBool01 envSkipS) with
+    | .drop => IO.println "drop"
+    | .store sanitized cnt =>
+      IO.println s!"store|{cnt}|{formatCodepoints sanitized.toList}"
+    return 0
+  | ["index", "frecency", fOldS, dtMsS] =>
+    let fOld := parseNat fOldS
+    let dt := parseNat dtMsS
+    let d := Collet.Index.decayQ16 dt
+    let df := Collet.Index.decayFrecency fOld dt
+    let sf := Collet.Index.stepFrecency fOld dt
+    IO.println s!"{d}|{df}|{sf}"
+    return 0
+  | ["index", "fuzzy", qCsv, candCsv] =>
+    let q := parseCodepoints qCsv
+    let cand := parseCodepoints candCsv
+    match Collet.Index.fuzzyScore q cand with
+    | none => IO.println "none"
+    | some sc => IO.println s!"some|{sc}"
+    return 0
   | _ =>
-    IO.eprintln "usage: collet-calc <ping|term|tui|proc|diff> ..."
+    IO.eprintln "usage: collet-calc <ping|term|tui|proc|diff|index> ..."
     return 2

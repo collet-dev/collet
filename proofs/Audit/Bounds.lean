@@ -81,6 +81,18 @@ theorem paneCols_accepted (raw : Nat) :
   unfold model_PaneCols_check
   simp [h.1, h.2]
 
+theorem decayShiftBits_accepted (raw : Nat) :
+    types_DecayShiftBits_check (Index.clampDecayShiftBits raw) = true := by
+  have h := Index.clampDecayShiftBits_le_31 raw
+  unfold types_DecayShiftBits_check
+  simp [h]
+
+theorem decayLutFactor_accepted (raw : Nat) :
+    types_DecayLutFactorQ16_check (Index.clampDecayLutFactor raw) = true := by
+  have h := Index.clampDecayLutFactor_bounds raw
+  unfold types_DecayLutFactorQ16_check
+  simp [h.1, h.2]
+
 -- Non-vacuity check: concrete out-of-range values must be rejected (`false`).
 theorem first_invalid_rejected :
     width_TabWidth_check 0 = false ∧
@@ -97,6 +109,9 @@ theorem first_invalid_rejected :
     model_ContextRadius_check 10001 = false ∧
     model_SimilarityBps_check 10001 = false ∧
     model_PaneCols_check 3 = false ∧
-    model_PaneCols_check 4097 = false := by decide
+    model_PaneCols_check 4097 = false ∧
+    types_DecayShiftBits_check 32 = false ∧
+    types_DecayLutFactorQ16_check 32767 = false ∧
+    types_DecayLutFactorQ16_check 65537 = false := by decide
 
 end ColletAudit

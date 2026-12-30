@@ -1,0 +1,416 @@
+//! Lock-free binary prefix snapshot (`stride-index.bin`) codec & `<5 µs` sorted
+//! prefix autosuggestion engine (RFC-0004 §2.2.1, §2.3.1, Law II).
+
+use crate::frecency::{LocalityCtx, ilog2_q8, locality_bonus};
+use crate::schema::IndexSnapshotHeader;
+
+/// Magic header bytes for `stride-index.bin` v1.
+pub const SNAPSHOT_MAGIC: [u8; 8] = *b"STRIDX01";
+/// Binary snapshot format version.
+pub const SNAPSHOT_VERSION: u32 = 1;
+
+const HEADER_BYTES: usize = 24;
+const RECORD_FIXED_BYTES: usize = 51;
+const MAX_PREFIX_SCAN: usize = 64;
+
+/// Owned entry stored inside or decoded from `stride-index.bin`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrefixEntry {
+    pub cmd_id: u64,
+    pub cmd_text: String,
+    pub has_redaction: bool,
+    pub frecency_q16: u64,
+    pub last_seen_unix_ms: u64,
+    pub last_duration_ms: u64,
+    pub last_exit_code: i32,
+    pub exec_count: u32,
+    pub last_cwd: String,
+    pub last_repo_root: String,
+    pub last_grove_id: String,
+}
+
+/// Zero-copy borrowed entry view over a validated `stride-index.bin` byte slice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PrefixEntryRef<'a> {
+    pub cmd_id: u64,
+    pub cmd_text: &'a str,
+    pub has_redaction: bool,
+    pub frecency_q16: u64,
+    pub last_seen_unix_ms: u64,
+    pub last_duration_ms: u64,
+    pub last_exit_code: i32,
+    pub exec_count: u32,
+    pub last_cwd: &'a str,
+    pub last_repo_root: &'a str,
+    pub last_grove_id: &'a str,
+}
+
+/// Encode `entries` into the sorted, read-only `stride-index.bin` binary layout.
+#[must_use]
+pub fn encode_snapshot(entries: &[PrefixEntry], generated_at_unix_ms: u64) -> Vec<u8> {
+    let mut order: Vec<usize> = (0..entries.len()).collect();
+    order.sort_by(|&a, &b| {
+        let ca = entries.get(a).map_or("", |e| e.cmd_text.as_str());
+        let cb = entries.get(b).map_or("", |e| e.cmd_text.as_str());
+        ca.as_bytes().cmp(cb.as_bytes())
+    });
+
+    let count = u32::try_from(order.len()).unwrap_or(u32::MAX);
+    let offset_table_bytes = order.len().saturating_mul(4);
+    let mut records = Vec::new();
+    let mut offsets: Vec<u32> = Vec::with_capacity(order.len());
+    let base_off = HEADER_BYTES.saturating_add(offset_table_bytes);
+
+    for idx in order {
+        let Some(entry) = entries.get(idx) else {
+            continue;
+        };
+        let off = u32::try_from(base_off.saturating_add(records.len())).unwrap_or(u32::MAX);
+        offsets.push(off);
+        encode_record(entry, &mut records);
+    }
+
+    let mut out = Vec::with_capacity(base_off.saturating_add(records.len()));
+    out.extend_from_slice(&SNAPSHOT_MAGIC);
+    out.extend_from_slice(&SNAPSHOT_VERSION.to_le_bytes());
+    out.extend_from_slice(&count.to_le_bytes());
+    out.extend_from_slice(&generated_at_unix_ms.to_le_bytes());
+    for off in offsets {
+        out.extend_from_slice(&off.to_le_bytes());
+    }
+    out.extend_from_slice(&records);
+    out
+}
+
+fn encode_record(entry: &PrefixEntry, out: &mut Vec<u8>) {
+    let cmd_bytes = entry.cmd_text.as_bytes();
+    let cwd_bytes = entry.last_cwd.as_bytes();
+    let repo_bytes = entry.last_repo_root.as_bytes();
+    let grove_bytes = entry.last_grove_id.as_bytes();
+
+    let cmd_len = u32::try_from(cmd_bytes.len()).unwrap_or(u32::MAX);
+    let cwd_len = u16::try_from(cwd_bytes.len()).unwrap_or(u16::MAX);
+    let repo_len = u16::try_from(repo_bytes.len()).unwrap_or(u16::MAX);
+    let grove_len = u16::try_from(grove_bytes.len()).unwrap_or(u16::MAX);
+    let flags: u8 = u8::from(entry.has_redaction);
+
+    out.extend_from_slice(&entry.cmd_id.to_le_bytes());
+    out.extend_from_slice(&entry.frecency_q16.to_le_bytes());
+    out.extend_from_slice(&entry.last_seen_unix_ms.to_le_bytes());
+    out.extend_from_slice(&entry.last_duration_ms.to_le_bytes());
+    out.extend_from_slice(&entry.last_exit_code.to_le_bytes());
+    out.extend_from_slice(&entry.exec_count.to_le_bytes());
+    out.push(flags);
+    out.extend_from_slice(&cmd_len.to_le_bytes());
+    out.extend_from_slice(&cwd_len.to_le_bytes());
+    out.extend_from_slice(&repo_len.to_le_bytes());
+    out.extend_from_slice(&grove_len.to_le_bytes());
+    out.extend_from_slice(cmd_bytes.get(..cmd_len as usize).unwrap_or(&[]));
+    out.extend_from_slice(cwd_bytes.get(..cwd_len as usize).unwrap_or(&[]));
+    out.extend_from_slice(repo_bytes.get(..repo_len as usize).unwrap_or(&[]));
+    out.extend_from_slice(grove_bytes.get(..grove_len as usize).unwrap_or(&[]));
+}
+
+/// Zero-copy validated view over a `stride-index.bin` buffer.
+#[derive(Debug, Clone, Copy)]
+pub struct IndexSnapshotView<'a> {
+    bytes: &'a [u8],
+    header: IndexSnapshotHeader,
+}
+
+impl<'a> IndexSnapshotView<'a> {
+    /// Validate header and offset-table bounds without allocating.
+    #[must_use]
+    pub fn parse(bytes: &'a [u8]) -> Option<Self> {
+        if bytes.len() < HEADER_BYTES {
+            return None;
+        }
+        let magic: [u8; 8] = bytes.get(0..8)?.try_into().ok()?;
+        if magic != SNAPSHOT_MAGIC {
+            return None;
+        }
+        let format_version = read_u32_le(bytes, 8)?;
+        if format_version != SNAPSHOT_VERSION {
+            return None;
+        }
+        let entry_count = read_u32_le(bytes, 12)?;
+        let generated_at_unix_ms = read_u64_le(bytes, 16)?;
+        let table_end = HEADER_BYTES.checked_add((entry_count as usize).checked_mul(4)?)?;
+        if bytes.len() < table_end {
+            return None;
+        }
+        Some(Self {
+            bytes,
+            header: IndexSnapshotHeader {
+                magic,
+                format_version,
+                entry_count,
+                generated_at_unix_ms,
+            },
+        })
+    }
+
+    /// Return the parsed snapshot header.
+    #[must_use]
+    pub const fn header(&self) -> IndexSnapshotHeader {
+        self.header
+    }
+
+    /// Return number of sorted command entries in this snapshot.
+    #[must_use]
+    pub const fn len(&self) -> usize {
+        self.header.entry_count as usize
+    }
+
+    /// Returns `true` when the snapshot holds zero entries.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.header.entry_count == 0
+    }
+
+    /// Decode entry at sorted index `idx` without heap allocation.
+    #[must_use]
+    pub fn get(&self, idx: usize) -> Option<PrefixEntryRef<'a>> {
+        if idx >= self.len() {
+            return None;
+        }
+        let off_pos = HEADER_BYTES.checked_add(idx.checked_mul(4)?)?;
+        let rec_off = read_u32_le(self.bytes, off_pos)? as usize;
+        decode_record(self.bytes, rec_off)
+    }
+
+    /// Binary-search for the best unredacted ghost-text suffix extending `buf`.
+    ///
+    /// Guarantees:
+    /// - Returns `None` when `buf` is empty.
+    /// - Never returns an empty suffix.
+    /// - Never originates from an entry with `has_redaction == true`.
+    #[must_use]
+    pub fn suggest(&self, buf: &str, ctx: &LocalityCtx) -> Option<&'a str> {
+        if buf.is_empty() || self.is_empty() {
+            return None;
+        }
+        let lo = self.lower_bound(buf.as_bytes());
+        let mut best: Option<(&'a str, u64, u64)> = None;
+        let end = lo.saturating_add(MAX_PREFIX_SCAN).min(self.len());
+        for idx in lo..end {
+            let Some(entry) = self.get(idx) else {
+                break;
+            };
+            let Some(suffix) = entry.cmd_text.strip_prefix(buf) else {
+                break;
+            };
+            if entry.has_redaction || suffix.is_empty() {
+                continue;
+            }
+            let score = suggest_score(entry, ctx);
+            let better = match best {
+                None => true,
+                Some((_, bs, bt)) => score > bs || (score == bs && entry.last_seen_unix_ms > bt),
+            };
+            if better {
+                best = Some((suffix, score, entry.last_seen_unix_ms));
+            }
+        }
+        best.map(|(s, _, _)| s)
+    }
+
+    /// Collect all decoded entries (used by in-process `Ctrl-R` fuzzy drawer).
+    #[must_use]
+    pub fn iter(&self) -> SnapshotIter<'a> {
+        SnapshotIter {
+            view: *self,
+            idx: 0,
+        }
+    }
+
+    fn lower_bound(&self, key: &[u8]) -> usize {
+        let mut lo: usize = 0;
+        let mut hi: usize = self.len();
+        while lo < hi {
+            let mid = lo.saturating_add(hi.saturating_sub(lo) / 2);
+            let mid_bytes = self
+                .get(mid)
+                .map_or(b"".as_slice(), |e| e.cmd_text.as_bytes());
+            if mid_bytes < key {
+                lo = mid.saturating_add(1);
+            } else {
+                hi = mid;
+            }
+        }
+        lo
+    }
+}
+
+/// Iterator over borrowed entries in an [`IndexSnapshotView`].
+pub struct SnapshotIter<'a> {
+    view: IndexSnapshotView<'a>,
+    idx: usize,
+}
+
+impl<'a> Iterator for SnapshotIter<'a> {
+    type Item = PrefixEntryRef<'a>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let item = self.view.get(self.idx)?;
+        self.idx = self.idx.saturating_add(1);
+        Some(item)
+    }
+}
+
+/// Pure slice-based prefix suggestion helper (matches Lean 4 `prefixSuggest`).
+#[must_use]
+pub fn suggest_from_entries<'a>(
+    entries: &'a [PrefixEntry],
+    buf: &str,
+    ctx: &LocalityCtx,
+) -> Option<&'a str> {
+    if buf.is_empty() {
+        return None;
+    }
+    let mut best: Option<(&'a str, u64, u64)> = None;
+    for entry in entries {
+        if entry.has_redaction {
+            continue;
+        }
+        let Some(suffix) = entry.cmd_text.strip_prefix(buf) else {
+            continue;
+        };
+        if suffix.is_empty() {
+            continue;
+        }
+        let score = locality_bonus(&entry.last_cwd, &entry.last_repo_root, ctx)
+            .saturating_add(ilog2_q8(entry.frecency_q16).saturating_mul(8));
+        let better = match best {
+            None => true,
+            Some((_, bs, bt)) => score > bs || (score == bs && entry.last_seen_unix_ms > bt),
+        };
+        if better {
+            best = Some((suffix, score, entry.last_seen_unix_ms));
+        }
+    }
+    best.map(|(s, _, _)| s)
+}
+
+fn suggest_score(entry: PrefixEntryRef<'_>, ctx: &LocalityCtx) -> u64 {
+    let w_loc = locality_bonus(entry.last_cwd, entry.last_repo_root, ctx);
+    let w_frec = ilog2_q8(entry.frecency_q16).saturating_mul(8);
+    let w_grove = if !ctx.grove_id.is_empty() && entry.last_grove_id == ctx.grove_id {
+        64
+    } else {
+        0
+    };
+    w_loc.saturating_add(w_frec).saturating_add(w_grove)
+}
+
+fn decode_record(bytes: &[u8], off: usize) -> Option<PrefixEntryRef<'_>> {
+    if bytes.len() < off.checked_add(RECORD_FIXED_BYTES)? {
+        return None;
+    }
+    let cmd_id = read_u64_le(bytes, off)?;
+    let frecency_q16 = read_u64_le(bytes, off + 8)?;
+    let last_seen_unix_ms = read_u64_le(bytes, off + 16)?;
+    let last_duration_ms = read_u64_le(bytes, off + 24)?;
+    let last_exit_code = read_i32_le(bytes, off + 32)?;
+    let exec_count = read_u32_le(bytes, off + 36)?;
+    let flags = bytes.get(off + 40).copied()?;
+    let cmd_len = read_u32_le(bytes, off + 41)? as usize;
+    let cwd_len = read_u16_le(bytes, off + 45)? as usize;
+    let repo_len = read_u16_le(bytes, off + 47)? as usize;
+    let grove_len = read_u16_le(bytes, off + 49)? as usize;
+
+    let p0 = off.checked_add(RECORD_FIXED_BYTES)?;
+    let p1 = p0.checked_add(cmd_len)?;
+    let p2 = p1.checked_add(cwd_len)?;
+    let p3 = p2.checked_add(repo_len)?;
+    let p4 = p3.checked_add(grove_len)?;
+
+    let cmd_text = core::str::from_utf8(bytes.get(p0..p1)?).ok()?;
+    let last_cwd = core::str::from_utf8(bytes.get(p1..p2)?).ok()?;
+    let last_repo_root = core::str::from_utf8(bytes.get(p2..p3)?).ok()?;
+    let last_grove_id = core::str::from_utf8(bytes.get(p3..p4)?).ok()?;
+
+    Some(PrefixEntryRef {
+        cmd_id,
+        cmd_text,
+        has_redaction: (flags & 1) != 0,
+        frecency_q16,
+        last_seen_unix_ms,
+        last_duration_ms,
+        last_exit_code,
+        exec_count,
+        last_cwd,
+        last_repo_root,
+        last_grove_id,
+    })
+}
+
+fn read_u16_le(bytes: &[u8], off: usize) -> Option<u16> {
+    let arr: [u8; 2] = bytes.get(off..off.checked_add(2)?)?.try_into().ok()?;
+    Some(u16::from_le_bytes(arr))
+}
+
+fn read_u32_le(bytes: &[u8], off: usize) -> Option<u32> {
+    let arr: [u8; 4] = bytes.get(off..off.checked_add(4)?)?.try_into().ok()?;
+    Some(u32::from_le_bytes(arr))
+}
+
+fn read_i32_le(bytes: &[u8], off: usize) -> Option<i32> {
+    let arr: [u8; 4] = bytes.get(off..off.checked_add(4)?)?.try_into().ok()?;
+    Some(i32::from_le_bytes(arr))
+}
+
+fn read_u64_le(bytes: &[u8], off: usize) -> Option<u64> {
+    let arr: [u8; 8] = bytes.get(off..off.checked_add(8)?)?.try_into().ok()?;
+    Some(u64::from_le_bytes(arr))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::frecency::ONE_Q16;
+
+    fn mk_entry(id: u64, cmd: &str, redacted: bool, frec: u64, cwd: &str) -> PrefixEntry {
+        PrefixEntry {
+            cmd_id: id,
+            cmd_text: cmd.to_string(),
+            has_redaction: redacted,
+            frecency_q16: frec,
+            last_seen_unix_ms: 1_700_000_000_000 + id,
+            last_duration_ms: 50,
+            last_exit_code: 0,
+            exec_count: 1,
+            last_cwd: cwd.to_string(),
+            last_repo_root: "/ws/collet".to_string(),
+            last_grove_id: String::new(),
+        }
+    }
+
+    #[test]
+    fn snapshot_roundtrip_and_redacted_exclusion() {
+        let entries = vec![
+            mk_entry(1, "cargo test --workspace", false, ONE_Q16, "/ws/collet"),
+            mk_entry(2, "cargo tauten check", false, ONE_Q16, "/ws/other"),
+            mk_entry(
+                3,
+                "cargo publish --token <REDACTED>",
+                true,
+                ONE_Q16 * 100,
+                "/ws/collet",
+            ),
+        ];
+        let blob = encode_snapshot(&entries, 1_700_000_000_000);
+        let view = IndexSnapshotView::parse(&blob).expect("valid snapshot");
+        assert_eq!(view.len(), 3);
+
+        let ctx = LocalityCtx {
+            cwd: "/ws/collet".to_string(),
+            repo_root: "/ws/collet".to_string(),
+            grove_id: String::new(),
+        };
+        assert_eq!(view.suggest("cargo p", &ctx), None);
+        assert_eq!(view.suggest("cargo t", &ctx), Some("est --workspace"));
+        assert_eq!(view.suggest("", &ctx), None);
+        assert_eq!(view.suggest("cargo test --workspace", &ctx), None);
+    }
+}
