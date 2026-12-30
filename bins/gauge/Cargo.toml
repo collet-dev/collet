@@ -13,7 +13,10 @@ workspace = true
 
 [dependencies]
 collet-proc.workspace = true
+collet-schema.workspace = true
 collet-term.workspace = true
+collet-tty.workspace = true
+collet-tui.workspace = true
 rustix.workspace = true
 tauten.workspace = true
 

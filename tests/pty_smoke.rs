@@ -272,3 +272,266 @@ fn inline_drawer_with_piped_stdin_and_captured_stdout() {
         "missing piped payload in captured stdout: {stdout:?}"
     );
 }
+
+fn gauge_bin_path() -> std::path::PathBuf {
+    static BUILT: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    BUILT
+        .get_or_init(|| {
+            let mut exe = std::env::current_exe().expect("current_exe");
+            exe.pop();
+            if exe.file_name().is_some_and(|n| n == "deps") {
+                exe.pop();
+            }
+            let bin = exe.join("gauge");
+            if !bin.exists() {
+                let status = std::process::Command::new(env!("CARGO"))
+                    .args(["build", "--locked", "-p", "gauge", "--bin", "gauge"])
+                    .status()
+                    .expect("invoke cargo build -p gauge");
+                assert!(status.success(), "cargo build -p gauge failed");
+            }
+            bin
+        })
+        .clone()
+}
+
+fn assert_no_json_floats(val: &serde_json::Value) {
+    match val {
+        serde_json::Value::Number(n) => {
+            assert!(
+                !n.is_f64(),
+                "wire schema must never contain IEEE-754 floats: {n}"
+            );
+        }
+        serde_json::Value::Array(arr) => {
+            for item in arr {
+                assert_no_json_floats(item);
+            }
+        }
+        serde_json::Value::Object(map) => {
+            for v in map.values() {
+                assert_no_json_floats(v);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn gauge_cli_summary_json_jsonl_and_epipe() {
+    let bin = gauge_bin_path();
+    assert!(
+        bin.exists(),
+        "gauge binary not built at {}; run cargo build --workspace",
+        bin.display()
+    );
+
+    // 1. --summary with NO_COLOR=1 and --sample-ms 0
+    let sum0 = std::process::Command::new(&bin)
+        .args(["--summary", "--sample-ms", "0"])
+        .env("NO_COLOR", "1")
+        .output()
+        .expect("run gauge --summary");
+    assert!(
+        sum0.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&sum0.stderr)
+    );
+    let sum0_txt = String::from_utf8(sum0.stdout).expect("utf8");
+    assert!(
+        !sum0_txt.contains('\x1b'),
+        "NO_COLOR summary leaked ANSI escapes"
+    );
+    assert!(sum0_txt.contains("host    "));
+    assert!(sum0_txt.contains("cpu     "));
+    assert!(sum0_txt.contains("mem     "));
+
+    // 2. --summary with default 25ms micro-delta window reports instantaneous CPU%
+    let sum_live = std::process::Command::new(&bin)
+        .args(["--summary", "--no-color"])
+        .output()
+        .expect("run gauge --summary live");
+    assert!(sum_live.status.success());
+    let sum_live_txt = String::from_utf8(sum_live.stdout).expect("utf8");
+    assert!(
+        sum_live_txt.contains("% avg"),
+        "missing CPU% avg in {sum_live_txt:?}"
+    );
+
+    // 3. --json snapshot schema & zero floats
+    let snap_out = std::process::Command::new(&bin)
+        .args(["--json", "--sample-ms", "0"])
+        .output()
+        .expect("run gauge --json");
+    assert!(snap_out.status.success());
+    let snap_val: serde_json::Value =
+        serde_json::from_slice(&snap_out.stdout).expect("valid snapshot json");
+    assert_eq!(snap_val["schema_version"], 1);
+    assert_eq!(snap_val["tool"], "gauge");
+    assert_eq!(snap_val["kind"], "gauge.snapshot.v1");
+    assert!(
+        !snap_val["data"]["processes"]
+            .as_array()
+            .expect("procs")
+            .is_empty()
+    );
+    assert_no_json_floats(&snap_val);
+
+    // 4. --summary --json summary schema
+    let sum_json_out = std::process::Command::new(&bin)
+        .args(["--summary", "--json", "--sample-ms", "0"])
+        .output()
+        .expect("run gauge --summary --json");
+    assert!(sum_json_out.status.success());
+    let sum_val: serde_json::Value =
+        serde_json::from_slice(&sum_json_out.stdout).expect("valid summary json");
+    assert_eq!(sum_val["kind"], "gauge.summary.v1");
+    assert_no_json_floats(&sum_val);
+
+    // 5. --jsonl -i 20 -n 2 emits exactly 2 newline-delimited envelopes
+    let jsonl_out = std::process::Command::new(&bin)
+        .args(["--jsonl", "-i", "20", "-n", "2"])
+        .output()
+        .expect("run gauge --jsonl");
+    assert!(jsonl_out.status.success());
+    let lines: Vec<&str> = std::str::from_utf8(&jsonl_out.stdout)
+        .expect("utf8")
+        .lines()
+        .collect();
+    assert_eq!(
+        lines.len(),
+        2,
+        "expected 2 jsonl lines, got {}",
+        lines.len()
+    );
+    for line in lines {
+        let v: serde_json::Value = serde_json::from_str(line).expect("valid jsonl line");
+        assert_eq!(v["kind"], "gauge.snapshot.v1");
+        assert_no_json_floats(&v);
+    }
+
+    // 6. Clean EPIPE handling (`gauge --jsonl | head -n 1`)
+    let epipe_out = std::process::Command::new("sh")
+        .args([
+            "-c",
+            r#""$1" --jsonl -i 10 | head -n 1"#,
+            "sh",
+            bin.to_str().expect("utf8 bin"),
+        ])
+        .output()
+        .expect("run epipe pipeline");
+    assert!(epipe_out.status.success());
+    let first_line = String::from_utf8(epipe_out.stdout).expect("utf8");
+    let v: serde_json::Value = serde_json::from_str(first_line.trim()).expect("valid json");
+    assert_eq!(v["kind"], "gauge.snapshot.v1");
+}
+
+#[test]
+fn gauge_interactive_pty_alt_screen_keys_resize_and_termios_restore() {
+    let bin = gauge_bin_path();
+    assert!(bin.exists(), "missing gauge binary at {}", bin.display());
+
+    let pty_system = native_pty_system();
+    let pair = pty_system
+        .openpty(PtySize {
+            rows: 30,
+            cols: 100,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .expect("openpty");
+
+    let mut cmd = CommandBuilder::new("sh");
+    cmd.args([
+        "-c",
+        r#"pre=$(stty -g); "$1"; rc=$?; post=$(stty -g); if [ "$pre" != "$post" ]; then echo "TERMIOS_MISMATCH"; exit 99; fi; echo "TERMIOS_OK"; exit $rc"#,
+        "sh",
+        bin.to_str().expect("utf8 bin"),
+    ]);
+    cmd.env("TERM", "xterm-256color");
+    cmd.env("NO_COLOR", "1");
+
+    let mut reader = pair.master.try_clone_reader().expect("clone master reader");
+    let mut writer = pair.master.take_writer().expect("take master writer");
+    let mut child = pair.slave.spawn_command(cmd).expect("spawn gauge in pty");
+    drop(pair.slave);
+
+    let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(64);
+    let reader_thread = std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        while let Ok(n @ 1..) = reader.read(&mut buf) {
+            if tx.send(buf[..n].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut pty_bytes = Vec::new();
+    let wait_for_marker = |marker: &[u8], buf: &mut Vec<u8>| {
+        while !buf.windows(marker.len()).any(|w| w == marker) {
+            let left = deadline
+                .checked_duration_since(Instant::now())
+                .expect("deadline before marker");
+            let chunk = rx.recv_timeout(left).unwrap_or_else(|e| {
+                panic!("{e} waiting for {:?}", String::from_utf8_lossy(marker))
+            });
+            buf.extend_from_slice(&chunk);
+        }
+    };
+
+    // Wait for initial AltScreen render.
+    wait_for_marker(b"gauge", &mut pty_bytes);
+
+    // Exercise interactive keys: / filter + Esc, F5 tree, G groves, G back, Enter inspect, k signal + Esc cancel, Space freeze
+    writer.write_all(b"/gauge\r").expect("filter");
+    writer.flush().expect("flush filter");
+    std::thread::sleep(Duration::from_millis(80));
+    writer.write_all(b"/\x1b").expect("clear filter");
+    writer.flush().expect("flush clear filter");
+    std::thread::sleep(Duration::from_millis(80));
+    writer
+        .write_all(b"\x1b[15~GG\r")
+        .expect("F5 tree, G groves, Enter inspector");
+    writer.flush().expect("flush views");
+    std::thread::sleep(Duration::from_millis(80));
+    writer.write_all(b"k").expect("k signal bar");
+    writer.flush().expect("flush k");
+    std::thread::sleep(Duration::from_millis(80));
+    writer.write_all(b"\x1b").expect("Esc cancel signal bar");
+    writer.flush().expect("flush Esc");
+    std::thread::sleep(Duration::from_millis(80));
+    writer.write_all(b" ").expect("Space freeze");
+    writer.flush().expect("flush freeze");
+
+    // Wait for [FROZEN] badge to appear, then resize (SIGWINCH) and quit with 'q'.
+    wait_for_marker(b"[FROZEN]", &mut pty_bytes);
+    pair.master
+        .resize(PtySize {
+            rows: 24,
+            cols: 80,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .expect("resize pty");
+    writer.write_all(b"q").expect("send q");
+    writer.flush().expect("flush q");
+
+    let status = wait_for_exit(&mut *child, &rx, &mut pty_bytes, deadline).unwrap_or_else(|err| {
+        let _ = child.kill();
+        panic!("{err}");
+    });
+    drop(rx);
+    let _ = reader_thread.join();
+
+    let out_str = String::from_utf8_lossy(&pty_bytes);
+    assert!(status.success(), "gauge PTY failed ({status:?})");
+    assert!(out_str.contains("\x1b[?1049h"), "missing alt-screen enter");
+    assert!(out_str.contains("\x1b[?2026h"), "missing DECSET 2026 start");
+    assert!(out_str.contains("\x1b[?1049l"), "missing alt-screen leave");
+    assert!(out_str.contains("\x1b[?25h"), "missing cursor restore");
+    assert!(
+        out_str.contains("TERMIOS_OK"),
+        "termios was not restored cleanly"
+    );
+}

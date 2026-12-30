@@ -23,6 +23,7 @@ collet-tui.workspace = true
 portable-pty.workspace = true
 proptest.workspace = true
 rustix.workspace = true
+serde_json.workspace = true
 tempfile.workspace = true
 
 [[test]]

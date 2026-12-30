@@ -8,7 +8,9 @@
     "collet_term": [],
     "collet_tty": [],
     "collet_tui": [],
-    "gauge": [],
+    "gauge": [
+      "env"
+    ],
     "seam": [],
     "stride": [],
     "stride_builtin": [
@@ -23,7 +25,9 @@
     "collet_term": [],
     "collet_tty": [],
     "collet_tui": [],
-    "gauge": [],
+    "gauge": [
+      "env"
+    ],
     "seam": [],
     "stride": [],
     "stride_builtin": [

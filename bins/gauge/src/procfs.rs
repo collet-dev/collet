@@ -165,6 +165,36 @@ impl ProcScanner {
         self.user_hz
     }
 
+    /// Lightweight `/proc/stat`-only baseline read for `--summary` 25 ms micro-delta windows.
+    pub fn scan_cpu_baseline(&mut self, captured_at_unix_ms: u64) -> io::Result<SystemSnapshot> {
+        let pfd = self.caps.proc_dir.as_fd();
+        let stat_text = read_text_at(pfd, "stat", &mut self.scratch, 65_536)?;
+        let stat = parse_proc_stat(stat_text)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "malformed /proc/stat"))?;
+        let logical_cpus = u32::try_from(stat.per_core.len().max(1)).unwrap_or(1);
+        Ok(SystemSnapshot {
+            captured_at_unix_ms,
+            sample_window_us: 1,
+            scan_duration_us: 0,
+            host: HostInfo {
+                hostname: self.host_uname.0.clone(),
+                kernel_release: self.host_uname.1.clone(),
+                arch: self.host_uname.2.clone(),
+                uptime_ms: 0,
+                logical_cpus,
+                active_grove: self.active_grove.clone(),
+            },
+            stat,
+            loadavg: collet_proc::LoadAvg::default(),
+            mem: collet_proc::MemInfo::default(),
+            zram: None,
+            disk_io: None,
+            psi: collet_proc::PsiReading::default(),
+            mounts: Vec::new(),
+            tasks: SnapshotTasks::default(),
+        })
+    }
+
     /// Read a single `/proc/<pid>` directory fd into a normalized [`TaskReadOutcome`].
     pub fn read_task_fd(&mut self, task_dir: BorrowedFd<'_>, include_io: bool) -> TaskReadOutcome {
         let Ok(stat_text) = read_text_at(task_dir, "stat", &mut self.scratch, 4096) else {
