@@ -1,6 +1,1927 @@
 {
   "format_version": 1,
   "shapes": {
+    "collet_proc::schema::DiskIoWireV1": {
+      "sha256": "120eef889a0d9a31272ae921f8df425dbc4a76bd3527317057991a1123d1396a",
+      "covered_adts": {
+        "collet_proc::schema::DiskIoWireV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "DiskIoWireV1",
+              "fields": [
+                {
+                  "name": "read_bytes_total",
+                  "ty": "u64"
+                },
+                {
+                  "name": "write_bytes_total",
+                  "ty": "u64"
+                },
+                {
+                  "name": "read_bytes_per_sec",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "write_bytes_per_sec",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::option::Option"
+      ]
+    },
+    "collet_proc::schema::GaugeSnapshotV1": {
+      "sha256": "b2303565fff85b4e615f5d70a56cacf91a16ba9df6fc7f5c1b29da582cf959ee",
+      "covered_adts": {
+        "collet_proc::schema::DiskIoWireV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "DiskIoWireV1",
+              "fields": [
+                {
+                  "name": "read_bytes_total",
+                  "ty": "u64"
+                },
+                {
+                  "name": "write_bytes_total",
+                  "ty": "u64"
+                },
+                {
+                  "name": "read_bytes_per_sec",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "write_bytes_per_sec",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_proc::schema::GaugeSnapshotV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "GaugeSnapshotV1",
+              "fields": [
+                {
+                  "name": "sample_window_ms",
+                  "ty": "u64"
+                },
+                {
+                  "name": "host",
+                  "ty": "schema::HostWireV1",
+                  "adt_paths": [
+                    "collet_proc::schema::HostWireV1"
+                  ]
+                },
+                {
+                  "name": "cpu",
+                  "ty": "schema::MachineCpuWireV1",
+                  "adt_paths": [
+                    "collet_proc::schema::MachineCpuWireV1"
+                  ]
+                },
+                {
+                  "name": "memory",
+                  "ty": "schema::MemoryWireV1",
+                  "adt_paths": [
+                    "collet_proc::schema::MemoryWireV1"
+                  ]
+                },
+                {
+                  "name": "disk_io",
+                  "ty": "std::option::Option<schema::DiskIoWireV1>",
+                  "adt_paths": [
+                    "collet_proc::schema::DiskIoWireV1",
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "psi",
+                  "ty": "std::option::Option<schema::PsiWireV1>",
+                  "adt_paths": [
+                    "collet_proc::schema::PsiWireV1",
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "groups",
+                  "ty": "std::vec::Vec<schema::GroupRollupWireV1>",
+                  "adt_paths": [
+                    "collet_proc::schema::GroupRollupWireV1",
+                    "std::alloc::Global",
+                    "std::vec::Vec"
+                  ]
+                },
+                {
+                  "name": "processes",
+                  "ty": "std::vec::Vec<schema::ProcessWireV1>",
+                  "adt_paths": [
+                    "collet_proc::schema::ProcessWireV1",
+                    "std::alloc::Global",
+                    "std::vec::Vec"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_proc::schema::GroupKindWireV1": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Grove",
+              "fields": []
+            },
+            {
+              "name": "Container",
+              "fields": []
+            },
+            {
+              "name": "App",
+              "fields": []
+            },
+            {
+              "name": "Unit",
+              "fields": []
+            },
+            {
+              "name": "Host",
+              "fields": []
+            }
+          ]
+        },
+        "collet_proc::schema::GroupRollupWireV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "GroupRollupWireV1",
+              "fields": [
+                {
+                  "name": "kind",
+                  "ty": "schema::GroupKindWireV1",
+                  "adt_paths": [
+                    "collet_proc::schema::GroupKindWireV1"
+                  ]
+                },
+                {
+                  "name": "name",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "cgroup_path",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "process_count",
+                  "ty": "u32"
+                },
+                {
+                  "name": "cpu_bps",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "rss_bytes",
+                  "ty": "u64"
+                },
+                {
+                  "name": "rss_kib",
+                  "ty": "u64"
+                },
+                {
+                  "name": "io_read_bytes_per_sec",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "io_write_bytes_per_sec",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "cgroup_memory_current_bytes",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "cgroup_memory_max_bytes",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_proc::schema::HostWireV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "HostWireV1",
+              "fields": [
+                {
+                  "name": "hostname",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "kernel_release",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "arch",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "uptime_ms",
+                  "ty": "u64"
+                },
+                {
+                  "name": "logical_cpus",
+                  "ty": "u32"
+                },
+                {
+                  "name": "active_grove",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_proc::schema::MachineCpuWireV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "MachineCpuWireV1",
+              "fields": [
+                {
+                  "name": "total_bps",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "user_bps",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "sys_bps",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "iowait_bps",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "per_core_bps",
+                  "ty": "std::vec::Vec<std::option::Option<u64>>",
+                  "adt_paths": [
+                    "std::alloc::Global",
+                    "std::option::Option",
+                    "std::vec::Vec"
+                  ]
+                },
+                {
+                  "name": "freq_mhz",
+                  "ty": "std::option::Option<u32>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "temp_mdeg_c",
+                  "ty": "std::option::Option<i32>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "loadavg_x100",
+                  "ty": "[u64; 3]"
+                }
+              ]
+            }
+          ]
+        },
+        "collet_proc::schema::MemoryWireV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "MemoryWireV1",
+              "fields": [
+                {
+                  "name": "total_bytes",
+                  "ty": "u64"
+                },
+                {
+                  "name": "available_bytes",
+                  "ty": "u64"
+                },
+                {
+                  "name": "used_bytes",
+                  "ty": "u64"
+                },
+                {
+                  "name": "used_kib",
+                  "ty": "u64"
+                },
+                {
+                  "name": "used_bps",
+                  "ty": "u64"
+                },
+                {
+                  "name": "cache_bytes",
+                  "ty": "u64"
+                },
+                {
+                  "name": "swap_total_bytes",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "swap_used_bytes",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "zram_stored_bytes",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "zram_compressed_bytes",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_proc::schema::ProcessMetricsWireV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "ProcessMetricsWireV1",
+              "fields": [
+                {
+                  "name": "cpu_bps",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "cpu_time_ms",
+                  "ty": "u64"
+                },
+                {
+                  "name": "rss_bytes",
+                  "ty": "u64"
+                },
+                {
+                  "name": "rss_kib",
+                  "ty": "u64"
+                },
+                {
+                  "name": "shared_bytes",
+                  "ty": "u64"
+                },
+                {
+                  "name": "swap_bytes",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "io_read_bytes_per_sec",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "io_write_bytes_per_sec",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_proc::schema::ProcessWireV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "ProcessWireV1",
+              "fields": [
+                {
+                  "name": "pid",
+                  "ty": "u32"
+                },
+                {
+                  "name": "start_ticks",
+                  "ty": "u64"
+                },
+                {
+                  "name": "ppid",
+                  "ty": "std::option::Option<u32>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "pgid",
+                  "ty": "u32"
+                },
+                {
+                  "name": "uid",
+                  "ty": "u32"
+                },
+                {
+                  "name": "user",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "state",
+                  "ty": "schema::TaskStateWireV1",
+                  "adt_paths": [
+                    "collet_proc::schema::TaskStateWireV1"
+                  ]
+                },
+                {
+                  "name": "threads",
+                  "ty": "u32"
+                },
+                {
+                  "name": "group_kind",
+                  "ty": "schema::GroupKindWireV1",
+                  "adt_paths": [
+                    "collet_proc::schema::GroupKindWireV1"
+                  ]
+                },
+                {
+                  "name": "group_name",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "metrics",
+                  "ty": "schema::ProcessMetricsWireV1",
+                  "adt_paths": [
+                    "collet_proc::schema::ProcessMetricsWireV1"
+                  ]
+                },
+                {
+                  "name": "command",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_proc::schema::PsiResourceWireV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "PsiResourceWireV1",
+              "fields": [
+                {
+                  "name": "some_avg10_bps",
+                  "ty": "u64"
+                },
+                {
+                  "name": "some_avg60_bps",
+                  "ty": "u64"
+                },
+                {
+                  "name": "full_avg10_bps",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "some_total_ms",
+                  "ty": "u64"
+                }
+              ]
+            }
+          ]
+        },
+        "collet_proc::schema::PsiWireV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "PsiWireV1",
+              "fields": [
+                {
+                  "name": "cpu",
+                  "ty": "std::option::Option<schema::PsiResourceWireV1>",
+                  "adt_paths": [
+                    "collet_proc::schema::PsiResourceWireV1",
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "memory",
+                  "ty": "std::option::Option<schema::PsiResourceWireV1>",
+                  "adt_paths": [
+                    "collet_proc::schema::PsiResourceWireV1",
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "io",
+                  "ty": "std::option::Option<schema::PsiResourceWireV1>",
+                  "adt_paths": [
+                    "collet_proc::schema::PsiResourceWireV1",
+                    "std::option::Option"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_proc::schema::TaskStateWireV1": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Running",
+              "fields": []
+            },
+            {
+              "name": "Sleeping",
+              "fields": []
+            },
+            {
+              "name": "DiskSleep",
+              "fields": []
+            },
+            {
+              "name": "Stopped",
+              "fields": []
+            },
+            {
+              "name": "TracingStop",
+              "fields": []
+            },
+            {
+              "name": "Zombie",
+              "fields": []
+            },
+            {
+              "name": "Idle",
+              "fields": []
+            },
+            {
+              "name": "Other",
+              "fields": []
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::alloc::Global",
+        "std::option::Option",
+        "std::string::String",
+        "std::vec::Vec"
+      ]
+    },
+    "collet_proc::schema::GaugeSummaryV1": {
+      "sha256": "35374cb282d88982121a12a043085a5678b38113739a991ade651d263d6d04d9",
+      "covered_adts": {
+        "collet_proc::schema::GaugeSummaryV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "GaugeSummaryV1",
+              "fields": [
+                {
+                  "name": "sample_window_ms",
+                  "ty": "u64"
+                },
+                {
+                  "name": "host",
+                  "ty": "schema::HostWireV1",
+                  "adt_paths": [
+                    "collet_proc::schema::HostWireV1"
+                  ]
+                },
+                {
+                  "name": "cpu",
+                  "ty": "schema::MachineCpuWireV1",
+                  "adt_paths": [
+                    "collet_proc::schema::MachineCpuWireV1"
+                  ]
+                },
+                {
+                  "name": "memory",
+                  "ty": "schema::MemoryWireV1",
+                  "adt_paths": [
+                    "collet_proc::schema::MemoryWireV1"
+                  ]
+                },
+                {
+                  "name": "filesystems",
+                  "ty": "std::vec::Vec<schema::MountUsageWireV1>",
+                  "adt_paths": [
+                    "collet_proc::schema::MountUsageWireV1",
+                    "std::alloc::Global",
+                    "std::vec::Vec"
+                  ]
+                },
+                {
+                  "name": "psi",
+                  "ty": "std::option::Option<schema::PsiWireV1>",
+                  "adt_paths": [
+                    "collet_proc::schema::PsiWireV1",
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "groups",
+                  "ty": "std::vec::Vec<schema::GroupRollupWireV1>",
+                  "adt_paths": [
+                    "collet_proc::schema::GroupRollupWireV1",
+                    "std::alloc::Global",
+                    "std::vec::Vec"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_proc::schema::GroupKindWireV1": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Grove",
+              "fields": []
+            },
+            {
+              "name": "Container",
+              "fields": []
+            },
+            {
+              "name": "App",
+              "fields": []
+            },
+            {
+              "name": "Unit",
+              "fields": []
+            },
+            {
+              "name": "Host",
+              "fields": []
+            }
+          ]
+        },
+        "collet_proc::schema::GroupRollupWireV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "GroupRollupWireV1",
+              "fields": [
+                {
+                  "name": "kind",
+                  "ty": "schema::GroupKindWireV1",
+                  "adt_paths": [
+                    "collet_proc::schema::GroupKindWireV1"
+                  ]
+                },
+                {
+                  "name": "name",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "cgroup_path",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "process_count",
+                  "ty": "u32"
+                },
+                {
+                  "name": "cpu_bps",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "rss_bytes",
+                  "ty": "u64"
+                },
+                {
+                  "name": "rss_kib",
+                  "ty": "u64"
+                },
+                {
+                  "name": "io_read_bytes_per_sec",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "io_write_bytes_per_sec",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "cgroup_memory_current_bytes",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "cgroup_memory_max_bytes",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_proc::schema::HostWireV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "HostWireV1",
+              "fields": [
+                {
+                  "name": "hostname",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "kernel_release",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "arch",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "uptime_ms",
+                  "ty": "u64"
+                },
+                {
+                  "name": "logical_cpus",
+                  "ty": "u32"
+                },
+                {
+                  "name": "active_grove",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_proc::schema::MachineCpuWireV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "MachineCpuWireV1",
+              "fields": [
+                {
+                  "name": "total_bps",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "user_bps",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "sys_bps",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "iowait_bps",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "per_core_bps",
+                  "ty": "std::vec::Vec<std::option::Option<u64>>",
+                  "adt_paths": [
+                    "std::alloc::Global",
+                    "std::option::Option",
+                    "std::vec::Vec"
+                  ]
+                },
+                {
+                  "name": "freq_mhz",
+                  "ty": "std::option::Option<u32>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "temp_mdeg_c",
+                  "ty": "std::option::Option<i32>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "loadavg_x100",
+                  "ty": "[u64; 3]"
+                }
+              ]
+            }
+          ]
+        },
+        "collet_proc::schema::MemoryWireV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "MemoryWireV1",
+              "fields": [
+                {
+                  "name": "total_bytes",
+                  "ty": "u64"
+                },
+                {
+                  "name": "available_bytes",
+                  "ty": "u64"
+                },
+                {
+                  "name": "used_bytes",
+                  "ty": "u64"
+                },
+                {
+                  "name": "used_kib",
+                  "ty": "u64"
+                },
+                {
+                  "name": "used_bps",
+                  "ty": "u64"
+                },
+                {
+                  "name": "cache_bytes",
+                  "ty": "u64"
+                },
+                {
+                  "name": "swap_total_bytes",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "swap_used_bytes",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "zram_stored_bytes",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "zram_compressed_bytes",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_proc::schema::MountUsageWireV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "MountUsageWireV1",
+              "fields": [
+                {
+                  "name": "mount_point",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "fs_type",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "total_bytes",
+                  "ty": "u64"
+                },
+                {
+                  "name": "used_bytes",
+                  "ty": "u64"
+                },
+                {
+                  "name": "available_bytes",
+                  "ty": "u64"
+                },
+                {
+                  "name": "used_bps",
+                  "ty": "u64"
+                }
+              ]
+            }
+          ]
+        },
+        "collet_proc::schema::PsiResourceWireV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "PsiResourceWireV1",
+              "fields": [
+                {
+                  "name": "some_avg10_bps",
+                  "ty": "u64"
+                },
+                {
+                  "name": "some_avg60_bps",
+                  "ty": "u64"
+                },
+                {
+                  "name": "full_avg10_bps",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "some_total_ms",
+                  "ty": "u64"
+                }
+              ]
+            }
+          ]
+        },
+        "collet_proc::schema::PsiWireV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "PsiWireV1",
+              "fields": [
+                {
+                  "name": "cpu",
+                  "ty": "std::option::Option<schema::PsiResourceWireV1>",
+                  "adt_paths": [
+                    "collet_proc::schema::PsiResourceWireV1",
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "memory",
+                  "ty": "std::option::Option<schema::PsiResourceWireV1>",
+                  "adt_paths": [
+                    "collet_proc::schema::PsiResourceWireV1",
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "io",
+                  "ty": "std::option::Option<schema::PsiResourceWireV1>",
+                  "adt_paths": [
+                    "collet_proc::schema::PsiResourceWireV1",
+                    "std::option::Option"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::alloc::Global",
+        "std::option::Option",
+        "std::string::String",
+        "std::vec::Vec"
+      ]
+    },
+    "collet_proc::schema::GroupKindWireV1": {
+      "sha256": "e4d182afd9fbfafb6f666e8547268d01b8bdd80651a2ea06129d8e171cb0110d",
+      "covered_adts": {
+        "collet_proc::schema::GroupKindWireV1": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Grove",
+              "fields": []
+            },
+            {
+              "name": "Container",
+              "fields": []
+            },
+            {
+              "name": "App",
+              "fields": []
+            },
+            {
+              "name": "Unit",
+              "fields": []
+            },
+            {
+              "name": "Host",
+              "fields": []
+            }
+          ]
+        }
+      }
+    },
+    "collet_proc::schema::GroupRollupWireV1": {
+      "sha256": "370287c1117141ce9e92f58f78b7215bcd3e576943e7fa013e5598273317d889",
+      "covered_adts": {
+        "collet_proc::schema::GroupKindWireV1": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Grove",
+              "fields": []
+            },
+            {
+              "name": "Container",
+              "fields": []
+            },
+            {
+              "name": "App",
+              "fields": []
+            },
+            {
+              "name": "Unit",
+              "fields": []
+            },
+            {
+              "name": "Host",
+              "fields": []
+            }
+          ]
+        },
+        "collet_proc::schema::GroupRollupWireV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "GroupRollupWireV1",
+              "fields": [
+                {
+                  "name": "kind",
+                  "ty": "schema::GroupKindWireV1",
+                  "adt_paths": [
+                    "collet_proc::schema::GroupKindWireV1"
+                  ]
+                },
+                {
+                  "name": "name",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "cgroup_path",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "process_count",
+                  "ty": "u32"
+                },
+                {
+                  "name": "cpu_bps",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "rss_bytes",
+                  "ty": "u64"
+                },
+                {
+                  "name": "rss_kib",
+                  "ty": "u64"
+                },
+                {
+                  "name": "io_read_bytes_per_sec",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "io_write_bytes_per_sec",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "cgroup_memory_current_bytes",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "cgroup_memory_max_bytes",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::option::Option",
+        "std::string::String"
+      ]
+    },
+    "collet_proc::schema::HostWireV1": {
+      "sha256": "597f144752594a818c33bfeebc6e2e95565f5b2394c94bb041a0879cc4df40e3",
+      "covered_adts": {
+        "collet_proc::schema::HostWireV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "HostWireV1",
+              "fields": [
+                {
+                  "name": "hostname",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "kernel_release",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "arch",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "uptime_ms",
+                  "ty": "u64"
+                },
+                {
+                  "name": "logical_cpus",
+                  "ty": "u32"
+                },
+                {
+                  "name": "active_grove",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::option::Option",
+        "std::string::String"
+      ]
+    },
+    "collet_proc::schema::MachineCpuWireV1": {
+      "sha256": "b36c8d1b073c39bdaf5b819d68cefec7076f883b095f13d0a5a4c7f294b22dea",
+      "covered_adts": {
+        "collet_proc::schema::MachineCpuWireV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "MachineCpuWireV1",
+              "fields": [
+                {
+                  "name": "total_bps",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "user_bps",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "sys_bps",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "iowait_bps",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "per_core_bps",
+                  "ty": "std::vec::Vec<std::option::Option<u64>>",
+                  "adt_paths": [
+                    "std::alloc::Global",
+                    "std::option::Option",
+                    "std::vec::Vec"
+                  ]
+                },
+                {
+                  "name": "freq_mhz",
+                  "ty": "std::option::Option<u32>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "temp_mdeg_c",
+                  "ty": "std::option::Option<i32>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "loadavg_x100",
+                  "ty": "[u64; 3]"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::alloc::Global",
+        "std::option::Option",
+        "std::vec::Vec"
+      ]
+    },
+    "collet_proc::schema::MemoryWireV1": {
+      "sha256": "25c2a9cab8dd3787e3d97ab62fb2c452cb86a4bef1833429102f57fabf1576c9",
+      "covered_adts": {
+        "collet_proc::schema::MemoryWireV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "MemoryWireV1",
+              "fields": [
+                {
+                  "name": "total_bytes",
+                  "ty": "u64"
+                },
+                {
+                  "name": "available_bytes",
+                  "ty": "u64"
+                },
+                {
+                  "name": "used_bytes",
+                  "ty": "u64"
+                },
+                {
+                  "name": "used_kib",
+                  "ty": "u64"
+                },
+                {
+                  "name": "used_bps",
+                  "ty": "u64"
+                },
+                {
+                  "name": "cache_bytes",
+                  "ty": "u64"
+                },
+                {
+                  "name": "swap_total_bytes",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "swap_used_bytes",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "zram_stored_bytes",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "zram_compressed_bytes",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::option::Option"
+      ]
+    },
+    "collet_proc::schema::MountUsageWireV1": {
+      "sha256": "790c3a3b97b85648c996789088b777ec3efef2c1cc5a2cbb991c6cd484ee10a8",
+      "covered_adts": {
+        "collet_proc::schema::MountUsageWireV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "MountUsageWireV1",
+              "fields": [
+                {
+                  "name": "mount_point",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "fs_type",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "total_bytes",
+                  "ty": "u64"
+                },
+                {
+                  "name": "used_bytes",
+                  "ty": "u64"
+                },
+                {
+                  "name": "available_bytes",
+                  "ty": "u64"
+                },
+                {
+                  "name": "used_bps",
+                  "ty": "u64"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::string::String"
+      ]
+    },
+    "collet_proc::schema::ProcessMetricsWireV1": {
+      "sha256": "8e8e1554d5a7c8e701fc831bc38d51b3ec986a526040782fbc068c95394b8d1b",
+      "covered_adts": {
+        "collet_proc::schema::ProcessMetricsWireV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "ProcessMetricsWireV1",
+              "fields": [
+                {
+                  "name": "cpu_bps",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "cpu_time_ms",
+                  "ty": "u64"
+                },
+                {
+                  "name": "rss_bytes",
+                  "ty": "u64"
+                },
+                {
+                  "name": "rss_kib",
+                  "ty": "u64"
+                },
+                {
+                  "name": "shared_bytes",
+                  "ty": "u64"
+                },
+                {
+                  "name": "swap_bytes",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "io_read_bytes_per_sec",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "io_write_bytes_per_sec",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::option::Option"
+      ]
+    },
+    "collet_proc::schema::ProcessWireV1": {
+      "sha256": "f71572a079ac07e3dcad7880f673c8ca4b5ae1106b1ddd5ba90356aad689ea83",
+      "covered_adts": {
+        "collet_proc::schema::GroupKindWireV1": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Grove",
+              "fields": []
+            },
+            {
+              "name": "Container",
+              "fields": []
+            },
+            {
+              "name": "App",
+              "fields": []
+            },
+            {
+              "name": "Unit",
+              "fields": []
+            },
+            {
+              "name": "Host",
+              "fields": []
+            }
+          ]
+        },
+        "collet_proc::schema::ProcessMetricsWireV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "ProcessMetricsWireV1",
+              "fields": [
+                {
+                  "name": "cpu_bps",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "cpu_time_ms",
+                  "ty": "u64"
+                },
+                {
+                  "name": "rss_bytes",
+                  "ty": "u64"
+                },
+                {
+                  "name": "rss_kib",
+                  "ty": "u64"
+                },
+                {
+                  "name": "shared_bytes",
+                  "ty": "u64"
+                },
+                {
+                  "name": "swap_bytes",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "io_read_bytes_per_sec",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "io_write_bytes_per_sec",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_proc::schema::ProcessWireV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "ProcessWireV1",
+              "fields": [
+                {
+                  "name": "pid",
+                  "ty": "u32"
+                },
+                {
+                  "name": "start_ticks",
+                  "ty": "u64"
+                },
+                {
+                  "name": "ppid",
+                  "ty": "std::option::Option<u32>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "pgid",
+                  "ty": "u32"
+                },
+                {
+                  "name": "uid",
+                  "ty": "u32"
+                },
+                {
+                  "name": "user",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "state",
+                  "ty": "schema::TaskStateWireV1",
+                  "adt_paths": [
+                    "collet_proc::schema::TaskStateWireV1"
+                  ]
+                },
+                {
+                  "name": "threads",
+                  "ty": "u32"
+                },
+                {
+                  "name": "group_kind",
+                  "ty": "schema::GroupKindWireV1",
+                  "adt_paths": [
+                    "collet_proc::schema::GroupKindWireV1"
+                  ]
+                },
+                {
+                  "name": "group_name",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "metrics",
+                  "ty": "schema::ProcessMetricsWireV1",
+                  "adt_paths": [
+                    "collet_proc::schema::ProcessMetricsWireV1"
+                  ]
+                },
+                {
+                  "name": "command",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_proc::schema::TaskStateWireV1": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Running",
+              "fields": []
+            },
+            {
+              "name": "Sleeping",
+              "fields": []
+            },
+            {
+              "name": "DiskSleep",
+              "fields": []
+            },
+            {
+              "name": "Stopped",
+              "fields": []
+            },
+            {
+              "name": "TracingStop",
+              "fields": []
+            },
+            {
+              "name": "Zombie",
+              "fields": []
+            },
+            {
+              "name": "Idle",
+              "fields": []
+            },
+            {
+              "name": "Other",
+              "fields": []
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::option::Option",
+        "std::string::String"
+      ]
+    },
+    "collet_proc::schema::PsiResourceWireV1": {
+      "sha256": "ab9efec89efd8797c5f0d794ade6c62b10a8b537a076e8464f08ab75027da24c",
+      "covered_adts": {
+        "collet_proc::schema::PsiResourceWireV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "PsiResourceWireV1",
+              "fields": [
+                {
+                  "name": "some_avg10_bps",
+                  "ty": "u64"
+                },
+                {
+                  "name": "some_avg60_bps",
+                  "ty": "u64"
+                },
+                {
+                  "name": "full_avg10_bps",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "some_total_ms",
+                  "ty": "u64"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::option::Option"
+      ]
+    },
+    "collet_proc::schema::PsiWireV1": {
+      "sha256": "92bf33eb1258d10cde481623cdbe4e35a36c1336c84a3fec597c61a51965800b",
+      "covered_adts": {
+        "collet_proc::schema::PsiResourceWireV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "PsiResourceWireV1",
+              "fields": [
+                {
+                  "name": "some_avg10_bps",
+                  "ty": "u64"
+                },
+                {
+                  "name": "some_avg60_bps",
+                  "ty": "u64"
+                },
+                {
+                  "name": "full_avg10_bps",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "some_total_ms",
+                  "ty": "u64"
+                }
+              ]
+            }
+          ]
+        },
+        "collet_proc::schema::PsiWireV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "PsiWireV1",
+              "fields": [
+                {
+                  "name": "cpu",
+                  "ty": "std::option::Option<schema::PsiResourceWireV1>",
+                  "adt_paths": [
+                    "collet_proc::schema::PsiResourceWireV1",
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "memory",
+                  "ty": "std::option::Option<schema::PsiResourceWireV1>",
+                  "adt_paths": [
+                    "collet_proc::schema::PsiResourceWireV1",
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "io",
+                  "ty": "std::option::Option<schema::PsiResourceWireV1>",
+                  "adt_paths": [
+                    "collet_proc::schema::PsiResourceWireV1",
+                    "std::option::Option"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::option::Option"
+      ]
+    },
+    "collet_proc::schema::TaskStateWireV1": {
+      "sha256": "3843cf9bf1afb77b29094c3d46821c011f3156d8b68516018ac4ddad7cbb420c",
+      "covered_adts": {
+        "collet_proc::schema::TaskStateWireV1": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Running",
+              "fields": []
+            },
+            {
+              "name": "Sleeping",
+              "fields": []
+            },
+            {
+              "name": "DiskSleep",
+              "fields": []
+            },
+            {
+              "name": "Stopped",
+              "fields": []
+            },
+            {
+              "name": "TracingStop",
+              "fields": []
+            },
+            {
+              "name": "Zombie",
+              "fields": []
+            },
+            {
+              "name": "Idle",
+              "fields": []
+            },
+            {
+              "name": "Other",
+              "fields": []
+            }
+          ]
+        }
+      }
+    },
     "collet_proc::types::CoreCount": {
       "sha256": "f4d2b3047749c1451cf12f01da4a0fb5d6a8bcdc608b14c8b01a08bac1005a52",
       "covered_adts": {

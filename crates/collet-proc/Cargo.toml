@@ -12,7 +12,9 @@ description = "Pure Linux /proc, cgroups v2, PSI, and grove attribution domain c
 workspace = true
 
 [dependencies]
+collet-schema.workspace = true
 collet-term.workspace = true
+collet-tui.workspace = true
 serde.workspace = true
 tauten.workspace = true
 

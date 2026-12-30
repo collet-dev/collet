@@ -9,9 +9,16 @@ pub mod net;
 pub mod parse;
 pub mod parse_sys;
 pub mod rates;
+pub mod schema;
 pub mod signal;
+pub mod state;
+mod state_keys;
+mod state_project;
 pub mod tree;
 pub mod types;
+pub mod view;
+pub mod view_summary;
+mod view_table;
 
 pub use attribute::{
     AttrProc, ContainerRuntime, GroupKey, GroupRollup, GroveHint, assign_group,
@@ -24,9 +31,20 @@ pub use rates::{
     irix_to_solaris_bps, proc_cpu_bps, process_rates, process_tick_rates_sorted, ratio_bps,
     tri_segment_bps,
 };
+pub use schema::{
+    ComputedFrame, DiskIoWireV1, GaugeSnapshotV1, GaugeSummaryV1, GroupKindWireV1,
+    GroupRollupWireV1, HostInfo, HostWireV1, InspectorDetail, KIND_SNAPSHOT_V1, KIND_SUMMARY_V1,
+    MachineCpuWireV1, MemoryWireV1, MountUsage, MountUsageWireV1, ProcessMetricsWireV1,
+    ProcessWireV1, PsiResourceWireV1, PsiWireV1, SnapshotTasks, SystemSnapshot, TaskStateWireV1,
+    build_snapshot_envelope, build_summary_envelope,
+};
 pub use signal::{
     SignalBarMode, SignalBarState, SignalDecision, SignalKind, SignalOutcome, SignalScope,
     validate_cgroup_kill, verify_signal_target,
+};
+pub use state::{
+    GaugeEffect, GaugeEvent, GaugeReducer, GaugeState, SortColumn, UiState, ViewConfig, VisibleRow,
+    compute_frame,
 };
 pub use tree::{ForestEdge, TreeNode, TreeRow, build_forest, flatten_forest};
 pub use types::{
@@ -34,6 +52,11 @@ pub use types::{
     PositiveMicros, ProcStatSample, ProcessRecord, ProcessRef, PsiLine, PsiReading, PsiResource,
     SmapsRollup, StartTicks, TaskIo, TaskMemory, TaskStat, TaskState, TaskStatm, TaskStatus,
     TaskTiming, UnitBps, ValidPid, ZramStats,
+};
+pub use view::{GaugeView, render_alt_screen};
+pub use view_summary::{
+    format_bps_1dp, format_bytes_compact, format_bytes_iec, format_summary, format_uptime,
+    format_x100,
 };
 
 /// Crate version marker for workspace harness verification.
