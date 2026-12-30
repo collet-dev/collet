@@ -7,7 +7,7 @@ predicates, and `first_invalid_rejected` ensures no emitted predicate is trivial
 -/
 
 namespace ColletAudit
-open Collet
+open Collet ColletTerm ColletSchema ColletTui ColletProc ColletDiff ColletIndex
 
 theorem tabWidth_accepted (raw : Nat) :
     width_TabWidth_check (Term.clampTabWidth raw) = true := by

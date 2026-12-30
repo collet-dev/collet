@@ -1,4 +1,4 @@
-# Tauten v2.1.0 architectural boundary & structural budget policy for Collet.
+# Tauten v2.2.0 architectural boundary & structural budget policy for Collet.
 # Source attributes (#[tauten::startup], #[tauten::persisted], #[tauten::must_finish],
 # #[tauten::refined]) own entrypoints, persisted roots, linear protocols, and Sovel refinements.
 
@@ -90,6 +90,7 @@ deny_test_mocks_in_prod = true
 
 [persisted]
 lock_file = "tauten-persisted.lock"
+require_boundary_annotations = true
 
 [modules]
 cycle_warn_lines = 10000

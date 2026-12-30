@@ -10,13 +10,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     container:
-      image: ghcr.io/tauten-dev/tauten-cli:v2.1.0
+      image: ghcr.io/tauten-dev/tauten-cli:v2.2.0
     steps:
       - uses: actions/checkout@v4
-      - name: Check Tauten 2.1 boundaries, structure, locks, and emitted refinements
+      - name: Check Tauten 2.2 boundaries, structure, locks, and emitted refinements
         run: |
           cargo-tauten check -- --locked
           cargo-tauten effects --no-extract --lock
+          cargo-tauten persisted --lock
           bash proofs/emit.sh
 
   tauten-proofs:
@@ -35,7 +36,7 @@ jobs:
             -e HOST_GID="$(id -g)" \
             -v "$PWD:/workspace" \
             -w /workspace \
-            ghcr.io/tauten-dev/tauten-lean:v2.1.0 \
+            ghcr.io/tauten-dev/tauten-lean:v2.2.0 \
             bash proofs/gate.sh
 
   verify:
