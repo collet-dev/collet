@@ -112,6 +112,7 @@ dependencies = [
  "memchr",
  "serde",
  "tauten",
+ "unicode-segmentation",
 ]
 
 [[package]]

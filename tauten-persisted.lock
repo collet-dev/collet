@@ -20,6 +20,25 @@
         }
       }
     },
+    "collet_diff::model::SimilarityBps": {
+      "sha256": "3fab710dcdb8080eacb03ec2ec8ac3ab5adb2d7ac7dcc3ebdc44ffd6cbc2317e",
+      "covered_adts": {
+        "collet_diff::model::SimilarityBps": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "SimilarityBps",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "u16"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
     "collet_proc::schema::DiskIoWireV1": {
       "sha256": "120eef889a0d9a31272ae921f8df425dbc4a76bd3527317057991a1123d1396a",
       "covered_adts": {

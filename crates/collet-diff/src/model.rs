@@ -44,6 +44,36 @@ impl Default for ContextRadius {
     }
 }
 
+/// Bounded similarity ratio in basis points (`0..=10_000`, where `10_000 == 100.00%`).
+#[tauten::refined(value <= 10_000, serde)]
+#[tauten::persisted]
+pub struct SimilarityBps(u16);
+
+impl SimilarityBps {
+    /// `0.00%` (`0` bps).
+    pub const ZERO: Self = Self::lit::<0>();
+    /// Minimum intraline similarity gate (`30.00%` / `3000` bps).
+    pub const MIN_INTRALINE: Self = Self::lit::<3_000>();
+    /// `100.00%` (`10_000` bps).
+    pub const FULL: Self = Self::lit::<10_000>();
+
+    /// Clamp any raw `u16` into `0..=10_000`.
+    #[must_use]
+    pub const fn clamped(raw: u16) -> Self {
+        let bounded = if raw > 10_000 { 10_000 } else { raw };
+        match Self::try_new(bounded) {
+            Some(v) => v,
+            None => Self::FULL,
+        }
+    }
+
+    /// Return underlying basis points (`0..=10_000`).
+    #[must_use]
+    pub const fn as_u16(self) -> u16 {
+        self.0
+    }
+}
+
 /// Whitespace normalization mode applied during line interning.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum WhitespaceMode {

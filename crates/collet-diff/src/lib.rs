@@ -7,8 +7,10 @@
 pub mod histogram;
 pub mod hunks;
 pub mod intern;
+pub mod intraline;
 pub mod model;
 mod myers;
+pub mod patch;
 
 pub use histogram::{
     DiffScript, MAX_CHAIN_LEN, MAX_HIST_DEPTH, MYERS_D_CAP, apply_edit_script, diff_buffers,
@@ -19,10 +21,18 @@ pub use intern::{
     BINARY_SNIFF_LEN, FileLines, LineInterner, MAX_DIFF_BYTES, MAX_DIFF_LINES, hash_bytes,
     is_binary_blob, normalize_line, reconstruct_bytes, split_lines,
 };
+pub use intraline::{
+    LexToken, LexTokenKind, MAX_1TO1_RUN, MAX_ASYMMETRIC_DP_CELLS, MAX_INTRALINE_BYTES,
+    MAX_INTRALINE_TOKENS, MAX_WORD_EDIT_DIST, MIN_SIMILARITY_BPS, apply_intraline_to_hunk,
+    compute_intraline_pair, pair_modified_region, similarity_bps, tokenize_lexical,
+    trim_prefix_suffix, trim_prefix_suffix_bytes,
+};
 pub use model::{
     ByteSpan, ContextRadius, DiffAlgorithm, DiffLine, EditOp, FileDiff, FileMeta, FilePayload,
-    FileStatus, Hunk, LineId, LineOrigin, Region, TextDiffPayload, WhitespaceMode, git_hunk_start,
+    FileStatus, Hunk, LineId, LineOrigin, Region, SimilarityBps, TextDiffPayload, WhitespaceMode,
+    git_hunk_start,
 };
+pub use patch::{PatchParser, StreamKind, parse_unified_patch, sniff_stream_kind};
 
 /// Crate version marker for workspace harness verification.
 #[must_use]

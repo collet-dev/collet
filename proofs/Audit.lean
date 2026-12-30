@@ -59,13 +59,17 @@ private def auditedTheorems : List Name := [
   `Collet.Proc.attribute_rss_and_count_conserved,
   `Collet.Proc.forest_respects_temporal_causality,
   `Collet.Proc.flattenForest_exact_permutation_and_parent_precedes_child,
-  -- Collet.Diff (Clamps + Laws I–II)
+  -- Collet.Diff (Clamps + Laws I–II, IV)
   `Collet.Diff.clampContextRadius_le_10000,
+  `Collet.Diff.clampSimilarityBps_le_10000,
   `Collet.Diff.apply_diff_sound,
   `Collet.Diff.apply_invert_diff_sound,
   `Collet.Diff.diff_self_no_changes,
   `Collet.Diff.script_length_conservation,
   `Collet.Diff.coalesceHunks_coherent,
+  `Collet.Diff.trimPrefixSuffix_in_bounds,
+  `Collet.Diff.trimPrefixSuffix_self_empty,
+  `Collet.Diff.trimPrefixSuffix_reconstructs,
 ]
 
 private def refinementTheorems : List Name := [
@@ -79,6 +83,7 @@ private def refinementTheorems : List Name := [
   ``ColletAudit.positiveMicros_accepted,
   ``ColletAudit.validPid_accepted,
   ``ColletAudit.contextRadius_accepted,
+  ``ColletAudit.similarityBps_accepted,
   ``ColletAudit.first_invalid_rejected,
 ]
 
@@ -188,6 +193,13 @@ private def colletSpecs : List ClaimSpec := [
   { fn := `Collet.Diff.coalesceHunks,
     theorems := [`Collet.Diff.coalesceHunks_coherent],
     mutants := ["diff-coalesceHunks"] },
+  { fn := `Collet.Diff.trimPrefixSuffix,
+    theorems := [
+      `Collet.Diff.trimPrefixSuffix_in_bounds,
+      `Collet.Diff.trimPrefixSuffix_self_empty,
+      `Collet.Diff.trimPrefixSuffix_reconstructs,
+    ],
+    mutants := ["diff-prefix-suffix-overlap"] },
 ]
 
 run_cmd runCalibration `Collet `Collet colletSpecs

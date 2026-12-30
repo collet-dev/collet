@@ -16,3 +16,4 @@ collet-term.workspace = true
 memchr.workspace = true
 serde.workspace = true
 tauten.workspace = true
+unicode-segmentation.workspace = true

@@ -23,6 +23,15 @@ theorem clampContextRadius_le_10000 (raw : Nat) :
   unfold clampContextRadius
   split <;> omega
 
+/-- Clamp raw similarity ratio in basis points into `0..=10_000`. -/
+def clampSimilarityBps (raw : Nat) : Nat :=
+  if raw > 10000 then 10000 else raw
+
+theorem clampSimilarityBps_le_10000 (raw : Nat) :
+    clampSimilarityBps raw ≤ 10000 := by
+  unfold clampSimilarityBps
+  split <;> omega
+
 /-! ### Core Diff Data Types -/
 
 /-- Line-token file buffer with explicit EOF trailing-newline bit. -/
@@ -1010,5 +1019,153 @@ theorem coalesceHunks_coherent (ctx : Nat) (ops : List EditOp) :
     0 (countKeeps ops + countAdds ops) (extractChangeRunsAux ops 0 0 none) hb
   exact expandRun_coherent ctx 0 (countKeeps ops + countDels ops)
     0 (countKeeps ops + countAdds ops) _ hsep
+
+/-! ### Law IV: Minified Prefix/Suffix Fallback Non-Overlap & Reconstruction -/
+
+/-- Half-open index span `[lo, hi)`. -/
+structure Span where
+  lo : Nat
+  hi : Nat
+  deriving Repr, DecidableEq
+
+/-- Length of the longest common prefix of two token sequences. -/
+def commonPrefixLen : List Nat → List Nat → Nat
+  | x :: xs, y :: ys => if x == y then 1 + commonPrefixLen xs ys else 0
+  | _, _ => 0
+
+/-- O(min(|a|, |b|)) non-overlapping prefix/suffix trimming fallback (Law IV).
+Suffix length is strictly computed over `a.drop p` and `b.drop p` so repeated tokens
+(such as `"aa"` vs `"aaa"`) can never overlap or double-count. -/
+def trimPrefixSuffix (a b : List Nat) : Span × Span :=
+  if a == b then
+    ({ lo := a.length, hi := a.length }, { lo := b.length, hi := b.length })
+  else
+    let p := commonPrefixLen a b
+    let aRem := a.drop p
+    let bRem := b.drop p
+    let s := commonPrefixLen aRem.reverse bRem.reverse
+    ({ lo := p, hi := a.length - s }, { lo := p, hi := b.length - s })
+
+private theorem commonPrefixLen_le (a b : List Nat) :
+    commonPrefixLen a b ≤ a.length ∧ commonPrefixLen a b ≤ b.length := by
+  induction a generalizing b with
+  | nil => simp [commonPrefixLen]
+  | cons x xs ih =>
+    cases b with
+    | nil => simp [commonPrefixLen]
+    | cons y ys =>
+      unfold commonPrefixLen
+      split
+      · have h := ih ys
+        simp only [List.length_cons]
+        omega
+      · simp
+
+private theorem commonPrefixLen_self (a : List Nat) :
+    commonPrefixLen a a = a.length := by
+  induction a with
+  | nil => rfl
+  | cons x xs ih =>
+    simp [commonPrefixLen, ih, Nat.add_comm]
+
+private theorem commonPrefixLen_take_eq (a b : List Nat) :
+    a.take (commonPrefixLen a b) = b.take (commonPrefixLen a b) := by
+  induction a generalizing b with
+  | nil => simp [commonPrefixLen]
+  | cons x xs ih =>
+    cases b with
+    | nil => simp [commonPrefixLen]
+    | cons y ys =>
+      unfold commonPrefixLen
+      split
+      · rename_i heq
+        have hxy : x = y := beq_iff_eq.mp heq
+        subst hxy
+        simp only [Nat.add_comm 1, List.take_succ_cons]
+        exact congrArg (x :: ·) (ih ys)
+      · rfl
+
+private theorem reverse_take_reverse (xs : List Nat) (s : Nat) :
+    (xs.reverse.take s).reverse = xs.drop (xs.length - s) := by
+  have h1 : xs.reverse = xs.reverse.take s ++ xs.reverse.drop s :=
+    (List.take_append_drop s xs.reverse).symm
+  have h2 := congrArg List.reverse h1
+  simp only [List.reverse_reverse, List.reverse_append] at h2
+  have hlen : (xs.reverse.drop s).reverse.length = xs.length - s := by
+    simp
+  have h3 := congrArg (List.drop (xs.length - s)) h2
+  rw [← hlen, List.drop_left] at h3
+  rw [hlen] at h3
+  exact h3.symm
+
+/-- Law IV (Bounds & Non-Overlap): `trimPrefixSuffix a b` always produces valid
+non-overlapping half-open spans sharing the same common prefix `lo`. -/
+theorem trimPrefixSuffix_in_bounds (a b : List Nat) :
+    let (delSpan, addSpan) := trimPrefixSuffix a b
+    delSpan.lo ≤ delSpan.hi ∧ delSpan.hi ≤ a.length ∧
+    addSpan.lo ≤ addSpan.hi ∧ addSpan.hi ≤ b.length ∧
+    delSpan.lo = addSpan.lo := by
+  unfold trimPrefixSuffix
+  by_cases hab : (a == b) = true
+  · have hEq : a = b := beq_iff_eq.mp hab
+    subst hEq
+    simp
+  · simp only [hab, Bool.false_eq_true, ↓reduceIte]
+    have hp := commonPrefixLen_le a b
+    have hs := commonPrefixLen_le (a.drop (commonPrefixLen a b)).reverse
+      (b.drop (commonPrefixLen a b)).reverse
+    simp only [List.length_reverse, List.length_drop] at hs
+    refine ⟨by omega, by omega, by omega, by omega, trivial⟩
+
+/-- Law IV (Identity Minimality): identical lines produce empty intraline diff spans. -/
+theorem trimPrefixSuffix_self_empty (a : List Nat) :
+    let (delSpan, addSpan) := trimPrefixSuffix a a
+    delSpan.lo = delSpan.hi ∧ addSpan.lo = addSpan.hi := by
+  unfold trimPrefixSuffix
+  simp
+
+/-- Law IV (Exact Reconstruction): splicing `b[addSpan.lo..addSpan.hi]` into `a`
+between `a[0..delSpan.lo]` and `a[delSpan.hi..]` always reconstructs `b` identically. -/
+theorem trimPrefixSuffix_reconstructs (a b : List Nat) :
+    let (delSpan, addSpan) := trimPrefixSuffix a b
+    a.take delSpan.lo ++ (b.drop addSpan.lo).take (addSpan.hi - addSpan.lo) ++ a.drop delSpan.hi = b := by
+  unfold trimPrefixSuffix
+  by_cases hab : (a == b) = true
+  · have hEq : a = b := beq_iff_eq.mp hab
+    subst hEq
+    simp
+  · simp only [hab, Bool.false_eq_true, ↓reduceIte]
+    have hp := commonPrefixLen_le a b
+    have hpre : a.take (commonPrefixLen a b) = b.take (commonPrefixLen a b) :=
+      commonPrefixLen_take_eq a b
+    have hs := commonPrefixLen_le (a.drop (commonPrefixLen a b)).reverse
+      (b.drop (commonPrefixLen a b)).reverse
+    simp only [List.length_reverse, List.length_drop] at hs
+    have hsufRev : (a.drop (commonPrefixLen a b)).reverse.take
+        (commonPrefixLen (a.drop (commonPrefixLen a b)).reverse (b.drop (commonPrefixLen a b)).reverse) =
+        (b.drop (commonPrefixLen a b)).reverse.take
+        (commonPrefixLen (a.drop (commonPrefixLen a b)).reverse (b.drop (commonPrefixLen a b)).reverse) :=
+      commonPrefixLen_take_eq (a.drop (commonPrefixLen a b)).reverse (b.drop (commonPrefixLen a b)).reverse
+    have hsuf0 := congrArg List.reverse hsufRev
+    rw [reverse_take_reverse, reverse_take_reverse] at hsuf0
+    simp only [List.length_drop, List.drop_drop] at hsuf0
+    generalize commonPrefixLen a b = p at hp hpre hs hsuf0 ⊢
+    generalize commonPrefixLen (a.drop p).reverse (b.drop p).reverse = s at hs hsuf0 ⊢
+    have haIdx : p + (a.length - p - s) = a.length - s := by omega
+    have hbIdx : p + (b.length - p - s) = b.length - s := by omega
+    rw [haIdx, hbIdx] at hsuf0
+    rw [hpre, hsuf0]
+    have hsplit : b = b.take p ++ (b.drop p).take (b.length - s - p) ++ b.drop (p + (b.length - s - p)) := by
+      have h1 : b = b.take p ++ b.drop p := (List.take_append_drop p b).symm
+      have h2 : b.drop p = (b.drop p).take (b.length - s - p) ++ (b.drop p).drop (b.length - s - p) :=
+        (List.take_append_drop (b.length - s - p) (b.drop p)).symm
+      have h3 : (b.drop p).drop (b.length - s - p) = b.drop (p + (b.length - s - p)) := by
+        rw [List.drop_drop, Nat.add_comm]
+      rw [h3] at h2
+      rw [List.append_assoc, ← h2]
+      exact h1
+    have hsum : p + (b.length - s - p) = b.length - s := by omega
+    rw [hsum] at hsplit
+    exact hsplit.symm
 
 end Collet.Diff

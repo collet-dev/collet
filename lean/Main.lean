@@ -266,6 +266,12 @@ def main (args : List String) : IO UInt32 := do
     let hunksStr := if hunks.isEmpty then "-" else String.intercalate ";" (hunks.map formatHunkSpan)
     IO.println s!"{coh}|{hunksStr}"
     return 0
+  | ["diff", "intraline", aCsv, bCsv] =>
+    let a := parseNatCsv aCsv
+    let b := parseNatCsv bCsv
+    let (ds, as_) := Collet.Diff.trimPrefixSuffix a b
+    IO.println s!"{ds.lo}:{ds.hi}|{as_.lo}:{as_.hi}"
+    return 0
   | _ =>
     IO.eprintln "usage: collet-calc <ping|term|tui|proc|diff> ..."
     return 2

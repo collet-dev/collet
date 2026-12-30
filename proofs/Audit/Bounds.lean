@@ -69,6 +69,12 @@ theorem contextRadius_accepted (raw : Nat) :
   unfold model_ContextRadius_check
   simp [h]
 
+theorem similarityBps_accepted (raw : Nat) :
+    model_SimilarityBps_check (Diff.clampSimilarityBps raw) = true := by
+  have h := Diff.clampSimilarityBps_le_10000 raw
+  unfold model_SimilarityBps_check
+  simp [h]
+
 -- Non-vacuity check: concrete out-of-range values must be rejected (`false`).
 theorem first_invalid_rejected :
     width_TabWidth_check 0 = false ∧
@@ -82,6 +88,7 @@ theorem first_invalid_rejected :
     types_PositiveMicros_check 0 = false ∧
     types_ValidPid_check 0 = false ∧
     types_ValidPid_check 4194305 = false ∧
-    model_ContextRadius_check 10001 = false := by decide
+    model_ContextRadius_check 10001 = false ∧
+    model_SimilarityBps_check 10001 = false := by decide
 
 end ColletAudit

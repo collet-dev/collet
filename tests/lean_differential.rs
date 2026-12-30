@@ -7,7 +7,7 @@ use std::process::Command;
 
 use collet_diff::{
     ContextRadius, EditOp, LineId, LineInterner, WhitespaceMode, apply_edit_script, coalesce_hunks,
-    diff_ids, slide_ambiguous_clusters, split_lines,
+    diff_ids, slide_ambiguous_clusters, split_lines, trim_prefix_suffix_bytes,
 };
 use collet_proc::{
     AttrProc, CgroupPath, ContainerRuntime, CoreCount, CoreTicks, GroupKey, GroveHint,
@@ -919,5 +919,69 @@ proptest! {
             encode_atomic_ops(&script.ops, &old_ids, &new_ids),
         ]);
         prop_assert_eq!(lean_coal, format!("1|{}", format_rust_hunks(&rust_hunks)));
+    }
+
+    #[test]
+    fn proptest_diff_intraline_trim_matches_lean(
+        a in prop::collection::vec(0u8..5, 0..24),
+        b in prop::collection::vec(0u8..5, 0..24),
+    ) {
+        let (ds, as_) = trim_prefix_suffix_bytes(&a, &b);
+        let a_csv = if a.is_empty() {
+            "-".to_string()
+        } else {
+            a.iter().map(ToString::to_string).collect::<Vec<_>>().join(",")
+        };
+        let b_csv = if b.is_empty() {
+            "-".to_string()
+        } else {
+            b.iter().map(ToString::to_string).collect::<Vec<_>>().join(",")
+        };
+        let lean_out = run_oracle(&["diff".into(), "intraline".into(), a_csv, b_csv]);
+        let rust_out = format!("{}:{}|{}:{}", ds.start, ds.end, as_.start, as_.end);
+        prop_assert_eq!(rust_out, lean_out);
+
+        // Verify exact reconstruction
+        let mut rebuilt = Vec::new();
+        rebuilt.extend_from_slice(&a[..ds.start as usize]);
+        rebuilt.extend_from_slice(&b[as_.start as usize..as_.end as usize]);
+        rebuilt.extend_from_slice(&a[ds.end as usize..]);
+        prop_assert_eq!(rebuilt, b);
+    }
+}
+
+#[test]
+fn diff_intraline_overlap_corpus_matches_lean() {
+    let pairs: &[(&[u8], &[u8])] = &[
+        (b"", b""),
+        (b"aa", b"aaa"),
+        (b"aaa", b"aa"),
+        (b"aaaa", b"a"),
+        (b"abab", b"ababab"),
+        (b"prefix_old_suffix", b"prefix_new_suffix"),
+    ];
+    for &(a, b) in pairs {
+        let (ds, as_) = trim_prefix_suffix_bytes(a, b);
+        let a_csv = if a.is_empty() {
+            "-".to_string()
+        } else {
+            a.iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        let b_csv = if b.is_empty() {
+            "-".to_string()
+        } else {
+            b.iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        let lean_out = run_oracle(&["diff".into(), "intraline".into(), a_csv, b_csv]);
+        assert_eq!(
+            format!("{}:{}|{}:{}", ds.start, ds.end, as_.start, as_.end),
+            lean_out
+        );
     }
 }
