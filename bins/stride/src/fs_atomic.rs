@@ -92,6 +92,36 @@ pub fn write_atomic_0600(target: &Path, bytes: &[u8], pid: u32) -> Result<(), St
     Ok(())
 }
 
+/// Atomically write `bytes` to `target` with `0644` permissions (for non-secret config files).
+pub fn write_atomic_0644(target: &Path, bytes: &[u8], pid: u32) -> Result<(), String> {
+    ensure_parent_dir_0700(target)?;
+    let tmp = PathBuf::from(format!("{}.tmp.{pid}", target.display()));
+    let mode = Mode::RUSR | Mode::WUSR | Mode::RGRP | Mode::ROTH;
+    let flags =
+        OFlags::WRONLY | OFlags::CREATE | OFlags::TRUNC | OFlags::CLOEXEC | OFlags::NOFOLLOW;
+    let fd = open(&tmp, flags, mode)
+        .map_err(|e| format!("open temp config {} failed: {e}", tmp.display()))?;
+    let mut rem = bytes;
+    while !rem.is_empty() {
+        match write(fd.as_fd(), rem) {
+            Ok(0) => return Err("short write to temp config".to_string()),
+            Ok(n) => rem = rem.get(n..).unwrap_or(b""),
+            Err(Errno::INTR) => continue,
+            Err(e) => return Err(format!("write temp config failed: {e}")),
+        }
+    }
+    drop(fd);
+    rename(&tmp, target).map_err(|e| {
+        format!(
+            "atomic rename {} -> {} failed: {e}",
+            tmp.display(),
+            target.display()
+        )
+    })?;
+    let _ = chmod(target, mode);
+    Ok(())
+}
+
 /// Format relative age for drawer metadata display.
 #[must_use]
 pub fn format_relative_age(now_ms: u64, then_ms: u64) -> String {

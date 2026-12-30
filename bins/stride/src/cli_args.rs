@@ -100,15 +100,7 @@ pub struct CompleteArgs {
 }
 
 pub fn parse_palette(name: &str) -> Option<PaletteId> {
-    match name {
-        "collet-dark" => Some(PaletteId::ColletDark),
-        "collet-light" => Some(PaletteId::ColletLight),
-        "alder-dark" => Some(PaletteId::AlderDark),
-        "alder-light" => Some(PaletteId::AlderLight),
-        "strop-copper" => Some(PaletteId::StropCopper),
-        "ansi-inherited" => Some(PaletteId::AnsiInherited),
-        _ => None,
-    }
+    PaletteId::from_name(name)
 }
 
 pub fn parse_scope(name: &str) -> Option<HistoryScopeWire> {

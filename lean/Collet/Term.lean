@@ -366,4 +366,136 @@ theorem renderPrompt_balanced_and_width (charWidth : Char → Nat) (ops : List P
             (filterPromptEscape_clean seq)]
         exact hstripRest
 
+/-! ### Integer WCAG 2.1 Contrast & ANSI-16 Palette Laws (RFC-0005 Law 3) -/
+
+/-- 8-bit sRGB color triple matching `collet_term::Rgb`. -/
+structure Rgb where
+  r : Nat
+  g : Nat
+  b : Nat
+  deriving Repr, DecidableEq
+
+/-- Fixed-fuel integer Newton iteration for fifth root used in sRGB linearization. -/
+def newtonFifthRoot (target : Nat) : Nat → Nat → Nat
+  | 0, r => r
+  | fuel + 1, r =>
+    let r4 := r * r * r * r
+    if r4 == 0 then r
+    else
+      let q := target / r4
+      let next := (4 * r + q) / 5
+      if next == r then r else newtonFifthRoot target fuel next
+
+/-- Linearize an 8-bit sRGB channel into millionths `[0..1_000_000]`,
+matching `collet_term::contrast::srgb_channel_linear_millionths`. -/
+def srgbChannelLinearMillionths (c : Nat) : Nat :=
+  let v := min c 255
+  if v ≤ 10 then
+    (v * 1000000) / 3295
+  else
+    let x := ((v * 10000 + 140250) * 1000) / 269025
+    let x2 := (x * x) / 10000
+    let target := x2 * 100000000000
+    let r := newtonFifthRoot target 16 500
+    (x2 * r) / 10
+
+/-- WCAG 2.1 relative luminance scaled to `[0..1_000_000]`. -/
+def relativeLuminanceMillionths (rgb : Rgb) : Nat :=
+  let r := srgbChannelLinearMillionths rgb.r
+  let g := srgbChannelLinearMillionths rgb.g
+  let b := srgbChannelLinearMillionths rgb.b
+  (2126 * r + 7152 * g + 722 * b) / 10000
+
+/-- Symmetric integer WCAG 2.1 contrast ratio from two relative luminances,
+scaled by 100 (`450 == 4.50:1`). -/
+def wcagContrastFromLum (la lb : Nat) : Nat :=
+  let hi := if lb ≤ la then la else lb
+  let lo := if lb ≤ la then lb else la
+  ((hi + 50000) * 100) / (lo + 50000)
+
+/-- Symmetric integer WCAG 2.1 contrast ratio over `Rgb` using `relativeLuminanceMillionths`. -/
+def wcagContrastX100 (a b : Rgb) : Nat :=
+  wcagContrastFromLum (relativeLuminanceMillionths a) (relativeLuminanceMillionths b)
+
+/-- Minimum required contrast (`x100`) for ANSI-16 slot index `idx`:
+slot `0` unconstrained (ground), slot `8` `>= 3.00:1` (`300`), foreground slots `>= 4.50:1` (`450`). -/
+def ansi16MinContrastX100 (idx : Nat) : Nat :=
+  if idx == 0 then 0
+  else if idx == 8 then 300
+  else 450
+
+def ansi16SlotsOkFrom (lum : Rgb → Nat) (bg : Rgb) (idx : Nat) : List Rgb → Bool
+  | [] => true
+  | c :: cs =>
+    decide (ansi16MinContrastX100 idx ≤ wcagContrastFromLum (lum bg) (lum c)) &&
+      ansi16SlotsOkFrom lum bg (idx + 1) cs
+
+/-- Verifies the RFC-0005 ANSI-16 contrast contract over `bg` for any luminance model `lum`. -/
+def ansi16PaletteContrastOk (lum : Rgb → Nat) (bg : Rgb) (slots : List Rgb) : Bool :=
+  ansi16SlotsOkFrom lum bg 0 slots
+
+/-- WCAG 2.1 contrast ratio is symmetric in its two luminance arguments. -/
+theorem wcagContrastFromLum_symm (la lb : Nat) :
+    wcagContrastFromLum la lb = wcagContrastFromLum lb la := by
+  unfold wcagContrastFromLum
+  by_cases h : lb ≤ la
+  · by_cases h2 : la ≤ lb
+    · have heq : la = lb := Nat.le_antisymm h2 h
+      subst heq
+      rfl
+    · simp [h, h2]
+  · have h2 : la ≤ lb := Nat.le_of_not_ge h
+    simp [h, h2]
+
+/-- WCAG 2.1 contrast ratio is always at least `1.00:1` (`100`). -/
+theorem wcagContrastFromLum_ge_100 (la lb : Nat) :
+    100 ≤ wcagContrastFromLum la lb := by
+  unfold wcagContrastFromLum
+  dsimp only
+  have hle : (if lb ≤ la then lb else la) ≤ (if lb ≤ la then la else lb) := by
+    by_cases h : lb ≤ la
+    · simp [h]
+    · simp [h, Nat.le_of_not_ge h]
+  have hadd : (if lb ≤ la then lb else la) + 50000 ≤ (if lb ≤ la then la else lb) + 50000 :=
+    Nat.add_le_add_right hle 50000
+  have hpos : 0 < (if lb ≤ la then lb else la) + 50000 :=
+    Nat.add_pos_right _ (Nat.succ_pos 49999)
+  have hmul :
+      100 * ((if lb ≤ la then lb else la) + 50000) ≤
+      ((if lb ≤ la then la else lb) + 50000) * 100 := by
+    rw [Nat.mul_comm]
+    exact Nat.mul_le_mul_right 100 hadd
+  exact (Nat.le_div_iff_mul_le hpos).mpr hmul
+
+private theorem ansi16SlotsOkFrom_sound (lum : Rgb → Nat) (bg : Rgb) (base : Nat)
+    (slots : List Rgb) (h : ansi16SlotsOkFrom lum bg base slots = true) :
+    ∀ (k : Nat) (hk : k < slots.length),
+      ansi16MinContrastX100 (base + k) ≤ wcagContrastFromLum (lum bg) (lum slots[k]) := by
+  induction slots generalizing base with
+  | nil =>
+    intro k hk
+    cases hk
+  | cons c cs ih =>
+    simp only [ansi16SlotsOkFrom, Bool.and_eq_true, decide_eq_true_eq] at h
+    intro k hk
+    cases k with
+    | zero =>
+      simpa using h.1
+    | succ k' =>
+      have hk' : k' < cs.length := Nat.lt_of_succ_lt_succ hk
+      have hrec := ih (base + 1) h.2 k' hk'
+      have hidx : base + (k' + 1) = base + 1 + k' := by omega
+      rw [hidx]
+      exact hrec
+
+/-- Soundness of the ANSI-16 contrast verifier: acceptance guarantees every foreground
+slot (`i ≥ 1, i ≠ 8`) achieves `≥ 4.50:1` (`450`) and muted slot `8` achieves `≥ 3.00:1` (`300`). -/
+theorem ansi16_contrast_sound (lum : Rgb → Nat) (bg : Rgb) (slots : List Rgb)
+    (h : ansi16PaletteContrastOk lum bg slots = true) :
+    ∀ (i : Nat) (hi : i < slots.length),
+      ansi16MinContrastX100 i ≤ wcagContrastFromLum (lum bg) (lum slots[i]) := by
+  intro i hi
+  have hsound := ansi16SlotsOkFrom_sound lum bg 0 slots h i hi
+  simpa using hsound
+
 end Collet.Term

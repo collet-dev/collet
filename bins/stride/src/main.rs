@@ -9,6 +9,7 @@
 mod cli_args;
 mod cli_init;
 mod cmd_run;
+mod cmd_theme;
 mod fs_atomic;
 mod git_probe;
 mod tier2_fs;
@@ -33,6 +34,7 @@ use crate::cli_init::{InitBashOpts, render_bash_init};
 use crate::cmd_run::{
     run_complete, run_history_or_search, run_hook, run_import, run_jump, run_pick, run_prompt,
 };
+use crate::cmd_theme::{parse_theme_args, run_theme};
 use crate::git_probe::read_string_bounded;
 
 /// Explicit wall + monotonic clock capability minted at `#[tauten::startup]`.
@@ -62,6 +64,7 @@ pub struct TermSnapshot {
     pub colorterm: Option<String>,
     pub alder_theme: Option<String>,
     pub palette_hint: Option<String>,
+    pub theme_dir: PathBuf,
 }
 
 /// Host & badge context captured at startup.
@@ -117,12 +120,25 @@ fn capture_startup_env() -> StartupEnv {
     let pid = std::process::id();
     let stride_skip = env::var("STRIDE_SKIP").ok().as_deref() == Some("1");
 
+    let theme_dir = if let Ok(cfg) = env::var("XDG_CONFIG_HOME")
+        && !cfg.is_empty()
+    {
+        PathBuf::from(cfg).join("collet").join("theme")
+    } else {
+        PathBuf::from(&home_dir)
+            .join(".config")
+            .join("collet")
+            .join("theme")
+    };
     let term = TermSnapshot {
         no_color: env::var_os("NO_COLOR").is_some(),
         term: env::var("TERM").ok(),
         colorterm: env::var("COLORTERM").ok(),
-        alder_theme: env::var("ALDER_THEME").ok(),
+        alder_theme: env::var("COLLET_THEME")
+            .ok()
+            .or_else(|| env::var("ALDER_THEME").ok()),
         palette_hint: env::var("COLLET_PALETTE").ok(),
+        theme_dir,
     };
     let cols = env::var("COLUMNS")
         .ok()
@@ -264,7 +280,7 @@ fn print_help() {
     let _ = writeln!(
         out,
         "stride {} — Collet zero-fork Bash shell companion\n\
-         Usage: stride <prompt|hook|record|history|search|jump|pick|complete|import|init> [options]",
+         Usage: stride <prompt|hook|record|history|search|jump|pick|complete|theme|import|init> [options]",
         env!("CARGO_PKG_VERSION")
     );
 }
@@ -294,6 +310,7 @@ fn dispatch(sub: &str, rest: &[String], env_snap: &StartupEnv, clock: StrideCloc
         "jump" => run_sub(parse_jump_args(rest), |c| run_jump(env_snap, &c, clock)),
         "pick" => run_sub(parse_pick_args(rest), |c| run_pick(env_snap, &c, clock)),
         "complete" => run_sub(parse_complete_args(rest), |c| run_complete(env_snap, &c)),
+        "theme" => run_sub(parse_theme_args(rest), |c| run_theme(env_snap, &c)),
         "import" => run_sub(parse_import_args(rest), |c| {
             run_import(env_snap, &c, clock).map(|()| EXIT_OK)
         }),

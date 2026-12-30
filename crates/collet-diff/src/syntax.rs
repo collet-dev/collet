@@ -535,6 +535,16 @@ mod tests {
         ];
         for pal in palettes {
             let tokens = SemanticTokens::for_palette(pal);
+            let type_st = role_style(
+                SyntaxRole::Type,
+                &tokens,
+                tokens.planes.ground,
+                ColorTier::TrueColor,
+            );
+            assert_ne!(
+                type_st.fg, tokens.accents.focus,
+                "palette {pal:?}: SyntaxRole::Type must never alias accents.focus"
+            );
             let bgs = [
                 tokens.planes.ground,
                 tokens.planes.surface,

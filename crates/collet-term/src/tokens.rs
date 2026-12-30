@@ -1,8 +1,13 @@
-//! Semantic design tokens, compiled palettes, and deterministic SGR styling (RFC-0001 §3.1).
+//! Semantic design tokens, compiled palettes, and deterministic SGR styling (RFC-0001 §3.1, RFC-0005).
 
 use core::fmt::Write as _;
 
 use crate::caps::ColorTier;
+use crate::contrast::Ansi16Palette;
+use crate::palettes::{
+    ALDER_DARK, ALDER_LIGHT, ANSI_INHERITED, COLLET_DARK, COLLET_LIGHT, STROP_COPPER,
+    ansi16_palette_for,
+};
 
 /// 24-bit sRGB color triple.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -41,6 +46,15 @@ impl TermColor {
         Self::Rgb(Rgb::new(r, g, b))
     }
 
+    /// Extract underlying [`Rgb`] when this color is truecolor.
+    #[must_use]
+    pub const fn as_rgb(self) -> Option<Rgb> {
+        match self {
+            Self::Rgb(rgb) => Some(rgb),
+            _ => None,
+        }
+    }
+
     /// Deterministically downgrade this color to fit `tier`.
     #[must_use]
     pub const fn downgrade(self, tier: ColorTier) -> Self {
@@ -69,6 +83,70 @@ pub enum PaletteId {
     AlderLight,
     StropCopper,
     AnsiInherited,
+}
+
+impl PaletteId {
+    /// All compiled palette identifiers in canonical order.
+    pub const ALL: [Self; 6] = [
+        Self::StropCopper,
+        Self::ColletDark,
+        Self::ColletLight,
+        Self::AlderDark,
+        Self::AlderLight,
+        Self::AnsiInherited,
+    ];
+
+    /// Resolve a palette name or alias case-insensitively (RFC-0005 Law 4).
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        let trimmed = name.trim();
+        if trimmed.eq_ignore_ascii_case("strop-copper")
+            || trimmed.eq_ignore_ascii_case("copper")
+            || trimmed.eq_ignore_ascii_case("strop")
+        {
+            Some(Self::StropCopper)
+        } else if trimmed.eq_ignore_ascii_case("alder-dark")
+            || trimmed.eq_ignore_ascii_case("alder")
+        {
+            Some(Self::AlderDark)
+        } else if trimmed.eq_ignore_ascii_case("alder-light")
+            || trimmed.eq_ignore_ascii_case("light")
+        {
+            Some(Self::AlderLight)
+        } else if trimmed.eq_ignore_ascii_case("collet-dark")
+            || trimmed.eq_ignore_ascii_case("carbide")
+        {
+            Some(Self::ColletDark)
+        } else if trimmed.eq_ignore_ascii_case("collet-light") {
+            Some(Self::ColletLight)
+        } else if trimmed.eq_ignore_ascii_case("ansi")
+            || trimmed.eq_ignore_ascii_case("ansi-inherited")
+            || trimmed.eq_ignore_ascii_case("inherited")
+        {
+            Some(Self::AnsiInherited)
+        } else {
+            None
+        }
+    }
+
+    /// Canonical kebab-case palette identifier.
+    #[must_use]
+    pub const fn canonical_name(self) -> &'static str {
+        match self {
+            Self::ColletDark => "collet-dark",
+            Self::ColletLight => "collet-light",
+            Self::AlderDark => "alder-dark",
+            Self::AlderLight => "alder-light",
+            Self::StropCopper => "strop-copper",
+            Self::AnsiInherited => "ansi-inherited",
+        }
+    }
+
+    /// Whether this palette uses a light ground plane.
+    #[must_use]
+    pub const fn is_light(self) -> bool {
+        matches!(self, Self::ColletLight | Self::AlderLight)
+    }
 }
 
 /// Background plane tokens (9 fields, within `max_struct_fields = 12`).
@@ -105,13 +183,26 @@ pub struct AccentTokens {
     pub danger: TermColor,
 }
 
-/// Complete semantic design token bundle shared across all Collet instruments.
+/// Semantic syntax highlighting tokens (RFC-0005 Law 2: `type_name` is strictly distinct from `focus`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SyntaxTokens {
+    pub keyword: TermColor,
+    pub string: TermColor,
+    pub type_name: TermColor,
+    pub function: TermColor,
+    pub constant: TermColor,
+    pub comment: TermColor,
+    pub operator: TermColor,
+}
+
+/// Complete semantic design token bundle shared across all Collet instruments (`5` fields).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SemanticTokens {
     pub id: PaletteId,
     pub planes: PlaneTokens,
     pub inks: InkTokens,
     pub accents: AccentTokens,
+    pub syntax: SyntaxTokens,
 }
 
 impl SemanticTokens {
@@ -126,6 +217,12 @@ impl SemanticTokens {
             PaletteId::StropCopper => STROP_COPPER,
             PaletteId::AnsiInherited => ANSI_INHERITED,
         }
+    }
+
+    /// Return the calibrated 16-slot ANSI palette associated with this token set.
+    #[must_use]
+    pub const fn ansi16_palette(&self) -> Ansi16Palette {
+        ansi16_palette_for(self.id)
     }
 }
 
@@ -257,14 +354,12 @@ pub const fn rgb_to_ansi256(rgb: Rgb) -> u8 {
     let g = rgb.g as u16;
     let b = rgb.b as u16;
 
-    // 6x6x6 cube candidate (indices 16..=231)
     let cr = cube_index(r);
     let cg = cube_index(g);
     let cb = cube_index(b);
     let cube_idx = 16 + 36 * cr + 6 * cg + cb;
     let cube_err = sq_dist(r, g, b, cube_level(cr), cube_level(cg), cube_level(cb));
 
-    // 24-step grayscale ramp candidate (indices 232..=255)
     let avg = (r + g + b) / 3;
     let gray_step = if avg < 8 {
         0
@@ -359,209 +454,54 @@ const fn ansi256_to_ansi16(idx: u8) -> u8 {
     rgb_to_ansi16(Rgb::new(r, g, b))
 }
 
-const COLLET_DARK: SemanticTokens = SemanticTokens {
-    id: PaletteId::ColletDark,
-    planes: PlaneTokens {
-        ground: TermColor::rgb(0x11, 0x18, 0x1F),
-        surface: TermColor::rgb(0x16, 0x20, 0x29),
-        raised: TermColor::rgb(0x1C, 0x28, 0x33),
-        selection: TermColor::rgb(0x24, 0x34, 0x43),
-        diff_add_bg: TermColor::rgb(0x14, 0x2C, 0x26),
-        diff_del_bg: TermColor::rgb(0x2F, 0x1A, 0x1C),
-        diff_add_word_bg: TermColor::rgb(0x1E, 0x44, 0x39),
-        diff_del_word_bg: TermColor::rgb(0x49, 0x25, 0x28),
-        hunk_bg: TermColor::rgb(0x19, 0x26, 0x34),
-    },
-    inks: InkTokens {
-        ink: TermColor::rgb(0xEA, 0xE5, 0xDB),
-        secondary: TermColor::rgb(0xC6, 0xCC, 0xD2),
-        muted: TermColor::rgb(0x84, 0x93, 0xA0),
-        faint: TermColor::rgb(0x5D, 0x6C, 0x78),
-        border: TermColor::rgb(0x28, 0x37, 0x45),
-    },
-    accents: AccentTokens {
-        focus: TermColor::rgb(0xE3, 0xA5, 0x4B),
-        ok: TermColor::rgb(0x57, 0xB8, 0x9F),
-        info: TermColor::rgb(0x6A, 0xA9, 0xD4),
-        warn: TermColor::rgb(0xE0, 0xB0, 0x4E),
-        danger: TermColor::rgb(0xE5, 0x7B, 0x73),
-    },
-};
-
-const COLLET_LIGHT: SemanticTokens = SemanticTokens {
-    id: PaletteId::ColletLight,
-    planes: PlaneTokens {
-        ground: TermColor::rgb(0xFD, 0xFB, 0xF6),
-        surface: TermColor::rgb(0xF3, 0xEF, 0xE6),
-        raised: TermColor::rgb(0xE9, 0xE3, 0xD6),
-        selection: TermColor::rgb(0xDF, 0xD7, 0xC6),
-        diff_add_bg: TermColor::rgb(0xE4, 0xF4, 0xEC),
-        diff_del_bg: TermColor::rgb(0xF9, 0xE5, 0xE4),
-        diff_add_word_bg: TermColor::rgb(0xC4, 0xE6, 0xD5),
-        diff_del_word_bg: TermColor::rgb(0xF0, 0xC6, 0xC3),
-        hunk_bg: TermColor::rgb(0xE7, 0xEE, 0xF6),
-    },
-    inks: InkTokens {
-        ink: TermColor::rgb(0x18, 0x22, 0x2B),
-        secondary: TermColor::rgb(0x36, 0x45, 0x52),
-        muted: TermColor::rgb(0x57, 0x65, 0x72),
-        faint: TermColor::rgb(0x7B, 0x87, 0x92),
-        border: TermColor::rgb(0xCE, 0xC6, 0xB8),
-    },
-    accents: AccentTokens {
-        focus: TermColor::rgb(0x8E, 0x55, 0x0A),
-        ok: TermColor::rgb(0x17, 0x6D, 0x57),
-        info: TermColor::rgb(0x1D, 0x5E, 0x8C),
-        warn: TermColor::rgb(0x8A, 0x5B, 0x06),
-        danger: TermColor::rgb(0xA6, 0x2E, 0x29),
-    },
-};
-
-const ALDER_DARK: SemanticTokens = SemanticTokens {
-    id: PaletteId::AlderDark,
-    planes: PlaneTokens {
-        ground: TermColor::rgb(0x18, 0x17, 0x15),
-        surface: TermColor::rgb(0x21, 0x1F, 0x1C),
-        raised: TermColor::rgb(0x2A, 0x27, 0x23),
-        selection: TermColor::rgb(0x34, 0x2F, 0x29),
-        diff_add_bg: TermColor::rgb(0x1B, 0x2B, 0x21),
-        diff_del_bg: TermColor::rgb(0x31, 0x1D, 0x1C),
-        diff_add_word_bg: TermColor::rgb(0x27, 0x41, 0x31),
-        diff_del_word_bg: TermColor::rgb(0x4B, 0x29, 0x27),
-        hunk_bg: TermColor::rgb(0x22, 0x28, 0x2F),
-    },
-    inks: InkTokens {
-        ink: TermColor::rgb(0xEF, 0xEB, 0xE3),
-        secondary: TermColor::rgb(0xCA, 0xC4, 0xB9),
-        muted: TermColor::rgb(0x94, 0x8E, 0x83),
-        faint: TermColor::rgb(0x6D, 0x67, 0x5E),
-        border: TermColor::rgb(0x3A, 0x35, 0x2F),
-    },
-    accents: AccentTokens {
-        focus: TermColor::rgb(0xED, 0xA0, 0x6E),
-        ok: TermColor::rgb(0x8C, 0xCB, 0xA6),
-        info: TermColor::rgb(0x74, 0xA9, 0xCC),
-        warn: TermColor::rgb(0xE6, 0xB8, 0x63),
-        danger: TermColor::rgb(0xEC, 0x81, 0x79),
-    },
-};
-
-const ALDER_LIGHT: SemanticTokens = SemanticTokens {
-    id: PaletteId::AlderLight,
-    planes: PlaneTokens {
-        ground: TermColor::rgb(0xFD, 0xFB, 0xF6),
-        surface: TermColor::rgb(0xF4, 0xF0, 0xE8),
-        raised: TermColor::rgb(0xEA, 0xE4, 0xD9),
-        selection: TermColor::rgb(0xDF, 0xD8, 0xCA),
-        diff_add_bg: TermColor::rgb(0xE6, 0xF3, 0xEA),
-        diff_del_bg: TermColor::rgb(0xF9, 0xE6, 0xE5),
-        diff_add_word_bg: TermColor::rgb(0xC9, 0xE5, 0xD2),
-        diff_del_word_bg: TermColor::rgb(0xF0, 0xC8, 0xC6),
-        hunk_bg: TermColor::rgb(0xE8, 0xEF, 0xF5),
-    },
-    inks: InkTokens {
-        ink: TermColor::rgb(0x1D, 0x1B, 0x18),
-        secondary: TermColor::rgb(0x41, 0x3D, 0x37),
-        muted: TermColor::rgb(0x63, 0x5E, 0x55),
-        faint: TermColor::rgb(0x84, 0x7E, 0x74),
-        border: TermColor::rgb(0xD3, 0xCB, 0xBE),
-    },
-    accents: AccentTokens {
-        focus: TermColor::rgb(0x96, 0x4E, 0x1E),
-        ok: TermColor::rgb(0x21, 0x6B, 0x43),
-        info: TermColor::rgb(0x22, 0x5D, 0x82),
-        warn: TermColor::rgb(0x8C, 0x5A, 0x0A),
-        danger: TermColor::rgb(0xA6, 0x31, 0x2A),
-    },
-};
-
-const STROP_COPPER: SemanticTokens = SemanticTokens {
-    id: PaletteId::StropCopper,
-    planes: PlaneTokens {
-        ground: TermColor::rgb(0x15, 0x14, 0x13),
-        surface: TermColor::rgb(0x1E, 0x1C, 0x1A),
-        raised: TermColor::rgb(0x27, 0x24, 0x21),
-        selection: TermColor::rgb(0x33, 0x2D, 0x27),
-        diff_add_bg: TermColor::rgb(0x18, 0x29, 0x22),
-        diff_del_bg: TermColor::rgb(0x2E, 0x1B, 0x1A),
-        diff_add_word_bg: TermColor::rgb(0x23, 0x3F, 0x33),
-        diff_del_word_bg: TermColor::rgb(0x47, 0x27, 0x25),
-        hunk_bg: TermColor::rgb(0x20, 0x25, 0x2B),
-    },
-    inks: InkTokens {
-        ink: TermColor::rgb(0xF1, 0xEC, 0xE4),
-        secondary: TermColor::rgb(0xCC, 0xC4, 0xB8),
-        muted: TermColor::rgb(0x95, 0x8D, 0x81),
-        faint: TermColor::rgb(0x6D, 0x66, 0x5C),
-        border: TermColor::rgb(0x38, 0x32, 0x2C),
-    },
-    accents: AccentTokens {
-        focus: TermColor::rgb(0xE8, 0x99, 0x5E),
-        ok: TermColor::rgb(0x6B, 0xC4, 0x9C),
-        info: TermColor::rgb(0x78, 0xAD, 0xD2),
-        warn: TermColor::rgb(0xE5, 0xB4, 0x58),
-        danger: TermColor::rgb(0xE9, 0x7D, 0x74),
-    },
-};
-
-const ANSI_INHERITED: SemanticTokens = SemanticTokens {
-    id: PaletteId::AnsiInherited,
-    planes: PlaneTokens {
-        ground: TermColor::Default,
-        surface: TermColor::Default,
-        raised: TermColor::Ansi16(8),
-        selection: TermColor::Ansi16(8),
-        diff_add_bg: TermColor::Default,
-        diff_del_bg: TermColor::Default,
-        diff_add_word_bg: TermColor::Ansi16(2),
-        diff_del_word_bg: TermColor::Ansi16(1),
-        hunk_bg: TermColor::Default,
-    },
-    inks: InkTokens {
-        ink: TermColor::Default,
-        secondary: TermColor::Ansi16(7),
-        muted: TermColor::Ansi16(8),
-        faint: TermColor::Ansi16(8),
-        border: TermColor::Ansi16(8),
-    },
-    accents: AccentTokens {
-        focus: TermColor::Ansi16(3),
-        ok: TermColor::Ansi16(2),
-        info: TermColor::Ansi16(4),
-        warn: TermColor::Ansi16(11),
-        danger: TermColor::Ansi16(1),
-    },
-};
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::contrast::{
+        MIN_MUTED_CONTRAST_X100, MIN_WCAG_CONTRAST_X100, ansi16_palette_contrast_ok,
+        wcag_contrast_x100,
+    };
 
-    fn srgb_channel(c: u8) -> f64 {
-        let v = f64::from(c) / 255.0;
-        if v <= 0.03928 {
-            v / 12.92
-        } else {
-            ((v + 0.055) / 1.055).powf(2.4)
-        }
-    }
+    #[test]
+    fn palette_from_name_resolves_all_aliases_and_strop_planes_exact() {
+        assert_eq!(
+            PaletteId::from_name("strop-copper"),
+            Some(PaletteId::StropCopper)
+        );
+        assert_eq!(PaletteId::from_name("copper"), Some(PaletteId::StropCopper));
+        assert_eq!(PaletteId::from_name("strop"), Some(PaletteId::StropCopper));
+        assert_eq!(PaletteId::from_name("carbide"), Some(PaletteId::ColletDark));
+        assert_eq!(
+            PaletteId::from_name("collet-dark"),
+            Some(PaletteId::ColletDark)
+        );
+        assert_eq!(
+            PaletteId::from_name("collet-light"),
+            Some(PaletteId::ColletLight)
+        );
+        assert_eq!(
+            PaletteId::from_name("alder-dark"),
+            Some(PaletteId::AlderDark)
+        );
+        assert_eq!(
+            PaletteId::from_name("alder-light"),
+            Some(PaletteId::AlderLight)
+        );
+        assert_eq!(PaletteId::from_name("ansi"), Some(PaletteId::AnsiInherited));
+        assert_eq!(
+            PaletteId::from_name("ansi-inherited"),
+            Some(PaletteId::AnsiInherited)
+        );
+        assert_eq!(PaletteId::from_name("nonexistent"), None);
 
-    fn relative_luminance(rgb: Rgb) -> f64 {
-        0.2126 * srgb_channel(rgb.r) + 0.7152 * srgb_channel(rgb.g) + 0.0722 * srgb_channel(rgb.b)
-    }
-
-    fn contrast_ratio(a: TermColor, b: TermColor) -> f64 {
-        let (TermColor::Rgb(ra), TermColor::Rgb(rb)) = (a, b) else {
-            panic!("expected RGB colors for WCAG check");
-        };
-        let la = relative_luminance(ra);
-        let lb = relative_luminance(rb);
-        let (hi, lo) = if la >= lb { (la, lb) } else { (lb, la) };
-        (hi + 0.05) / (lo + 0.05)
+        let strop = SemanticTokens::for_palette(PaletteId::StropCopper);
+        assert_eq!(strop.planes.ground, TermColor::rgb(0x20, 0x1E, 0x1C));
+        assert_eq!(strop.planes.surface, TermColor::rgb(0x2A, 0x28, 0x26));
+        assert_eq!(strop.planes.raised, TermColor::rgb(0x35, 0x32, 0x2F));
     }
 
     #[test]
-    fn all_rgb_palettes_meet_wcag_contrast_targets() {
+    fn all_rgb_palettes_meet_wcag_and_distinct_type_name_and_ansi16() {
         let palettes = [
             PaletteId::ColletDark,
             PaletteId::ColletLight,
@@ -571,7 +511,14 @@ mod tests {
         ];
         for id in palettes {
             let t = SemanticTokens::for_palette(id);
+            assert_ne!(
+                t.syntax.type_name, t.accents.focus,
+                "palette {id:?}: syntax.type_name must be distinct from accents.focus"
+            );
             for bg in [t.planes.ground, t.planes.surface] {
+                let TermColor::Rgb(bg_rgb) = bg else {
+                    panic!("expected RGB ground/surface");
+                };
                 for (name, fg) in [
                     ("ink", t.inks.ink),
                     ("secondary", t.inks.secondary),
@@ -580,19 +527,30 @@ mod tests {
                     ("info", t.accents.info),
                     ("warn", t.accents.warn),
                     ("danger", t.accents.danger),
+                    ("syntax.type_name", t.syntax.type_name),
+                    ("syntax.keyword", t.syntax.keyword),
+                    ("syntax.string", t.syntax.string),
+                    ("syntax.constant", t.syntax.constant),
                 ] {
-                    let ratio = contrast_ratio(fg, bg);
+                    let TermColor::Rgb(fg_rgb) = fg else {
+                        panic!("expected RGB fg");
+                    };
+                    let ratio = wcag_contrast_x100(fg_rgb, bg_rgb);
                     assert!(
-                        ratio >= 4.5,
-                        "palette {id:?} role {name} contrast {ratio:.2}:1 < 4.5:1"
+                        ratio >= MIN_WCAG_CONTRAST_X100,
+                        "palette {id:?} role {name} contrast {ratio} < 450"
                     );
                 }
-                let muted_ratio = contrast_ratio(t.inks.muted, bg);
-                assert!(
-                    muted_ratio >= 3.0,
-                    "palette {id:?} muted contrast {muted_ratio:.2}:1 < 3.0:1"
-                );
+                let TermColor::Rgb(muted_rgb) = t.inks.muted else {
+                    panic!("expected RGB muted");
+                };
+                assert!(wcag_contrast_x100(muted_rgb, bg_rgb) >= MIN_MUTED_CONTRAST_X100);
             }
+            let a16 = t.ansi16_palette();
+            assert!(
+                ansi16_palette_contrast_ok(a16.background, &a16.slots),
+                "palette {id:?} ANSI-16 slots failed contrast contract"
+            );
         }
     }
 

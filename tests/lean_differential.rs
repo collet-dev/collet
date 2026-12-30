@@ -24,8 +24,9 @@ use collet_proc::{
     tri_segment_bps, validate_cgroup_kill, verify_signal_target,
 };
 use collet_term::{
-    PromptBuilder, SgrStyle, TabWidth, is_forbidden_control, next_tab_stop, sanitize,
-    strip_readline_ignored,
+    PaletteId, PromptBuilder, Rgb, SemanticTokens, SgrStyle, TabWidth, ansi16_palette_contrast_ok,
+    is_forbidden_control, next_tab_stop, relative_luminance_millionths, sanitize,
+    strip_readline_ignored, wcag_contrast_x100,
 };
 use collet_tui::{
     CellGrid, CellWidth, ColumnSpec, CutMode, ScrollState, ViewportHeight, apportion_table,
@@ -161,6 +162,71 @@ fn diff_term_prompt_framing_matches_lean() {
     assert_eq!(rust_out.visible_width, lean_w);
     let stripped = strip_readline_ignored(&rust_out.raw).expect("valid framing");
     assert_eq!(stripped, "collet 漢字 e\u{0301} > ");
+}
+
+#[test]
+fn diff_term_wcag_contrast_and_ansi16_match_lean() {
+    for id in PaletteId::ALL {
+        let tokens = SemanticTokens::for_palette(id);
+        let a16 = tokens.ansi16_palette();
+        let mut args = vec![
+            "term".to_string(),
+            "ansi16".to_string(),
+            format!(
+                "{},{},{}",
+                a16.background.r, a16.background.g, a16.background.b
+            ),
+        ];
+        for s in a16.slots {
+            args.push(format!("{},{},{}", s.r, s.g, s.b));
+        }
+        let lean_ok = run_oracle(&args);
+        let rust_ok = if ansi16_palette_contrast_ok(a16.background, &a16.slots) {
+            "1"
+        } else {
+            "0"
+        };
+        assert_eq!(rust_ok, "1", "palette {id:?} must pass ANSI-16 contrast");
+        assert_eq!(rust_ok, lean_ok, "Rust vs Lean ANSI-16 mismatch for {id:?}");
+
+        let c_rust = wcag_contrast_x100(a16.background, a16.foreground);
+        let la_rust = relative_luminance_millionths(a16.background);
+        let lb_rust = relative_luminance_millionths(a16.foreground);
+        let lean_c = run_oracle(&[
+            "term".into(),
+            "contrast".into(),
+            format!(
+                "{},{},{}",
+                a16.background.r, a16.background.g, a16.background.b
+            ),
+            format!(
+                "{},{},{}",
+                a16.foreground.r, a16.foreground.g, a16.foreground.b
+            ),
+        ]);
+        assert_eq!(format!("{la_rust}|{lb_rust}|{c_rust}"), lean_c);
+    }
+
+    // Channel boundary sweep (0, 10, 11, 128, 255)
+    for (a, b) in [
+        (Rgb::new(0, 0, 0), Rgb::new(255, 255, 255)),
+        (Rgb::new(10, 10, 10), Rgb::new(11, 11, 11)),
+        (Rgb::new(0x20, 0x1E, 0x1C), Rgb::new(0xEB, 0x9F, 0x65)),
+    ] {
+        let rust_s = format!(
+            "{}|{}|{}",
+            relative_luminance_millionths(a),
+            relative_luminance_millionths(b),
+            wcag_contrast_x100(a, b)
+        );
+        let lean_s = run_oracle(&[
+            "term".into(),
+            "contrast".into(),
+            format!("{},{},{}", a.r, a.g, a.b),
+            format!("{},{},{}", b.r, b.g, b.b),
+        ]);
+        assert_eq!(rust_s, lean_s);
+    }
 }
 
 fn adversarial_char() -> impl Strategy<Value = char> {

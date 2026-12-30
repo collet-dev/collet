@@ -12,7 +12,7 @@ namespace ColletTerm
 def width_TabWidth_check (value : Nat) : Bool :=
   (let v := value; let _ := v; ((value >= 1) && (value <= 16)))
 
--- tauten-emit-lean summary: types=0 pure_fns=1 contract_preds=0 skipped_impure_fns=0
+-- tauten-emit-lean summary: types=0 pure_fns=1 contract_preds=0 skipped_impure_fns=1
 end ColletTerm
 
 /-!

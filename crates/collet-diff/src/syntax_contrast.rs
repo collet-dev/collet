@@ -1,70 +1,20 @@
 //! Pure integer WCAG 2.1 contrast clamping (`>= 4.5:1`) for the 7-role syntax
-//! hierarchy over diff background washes (RFC-0003 §2.5, Issue #9).
+//! hierarchy over diff background washes (RFC-0003 §2.5, RFC-0005 Law 2).
 
-use collet_term::{ColorTier, Rgb, SemanticTokens, SgrStyle, TermColor};
+use collet_term::{ColorTier, SemanticTokens, SgrStyle, TermColor};
+pub use collet_term::{MIN_WCAG_CONTRAST_X100, relative_luminance_millionths, wcag_contrast_x100};
 
 use crate::syntax::SyntaxRole;
-
-/// Minimum WCAG 2.1 contrast ratio (`4.50:1`, represented as `450` in `x100` integer units).
-pub const MIN_WCAG_CONTRAST_X100: u32 = 450;
-
-const fn srgb_channel_linear_millionths(c: u8) -> u32 {
-    let v = c as u64;
-    if v <= 10 {
-        return ((v * 1_000_000) / 3295) as u32;
-    }
-    let x = ((v * 10_000 + 140_250) * 1000) / 269_025;
-    let x2 = (x * x) / 10_000;
-    let target = x2 * 100_000_000_000;
-    let mut r: u64 = 500;
-    let mut step = 0;
-    while step < 16 {
-        let r4 = r * r * r * r;
-        let Some(q) = target.checked_div(r4) else {
-            break;
-        };
-        let next = (4 * r + q) / 5;
-        if next == r {
-            break;
-        }
-        r = next;
-        step += 1;
-    }
-    ((x2 * r) / 10) as u32
-}
-
-/// Compute WCAG 2.1 relative luminance scaled to `[0..1_000_000]`.
-#[must_use]
-pub const fn relative_luminance_millionths(rgb: Rgb) -> u32 {
-    let r = srgb_channel_linear_millionths(rgb.r) as u64;
-    let g = srgb_channel_linear_millionths(rgb.g) as u64;
-    let b = srgb_channel_linear_millionths(rgb.b) as u64;
-    ((2126 * r + 7152 * g + 722 * b) / 10_000) as u32
-}
-
-/// Compute WCAG 2.1 contrast ratio scaled by `100` (e.g., `450` == `4.50:1`).
-#[must_use]
-pub const fn wcag_contrast_x100(a: Rgb, b: Rgb) -> u32 {
-    let la = relative_luminance_millionths(a) as u64;
-    let lb = relative_luminance_millionths(b) as u64;
-    let (hi, lo) = if la >= lb { (la, lb) } else { (lb, la) };
-    let num = (hi + 50_000) * 100;
-    let den = lo + 50_000;
-    match num.checked_div(den) {
-        Some(q) => q as u32,
-        None => 2100,
-    }
-}
 
 const fn raw_role_color(role: SyntaxRole, tokens: &SemanticTokens) -> TermColor {
     match role {
         SyntaxRole::Plain => tokens.inks.ink,
-        SyntaxRole::Comment => tokens.inks.muted,
-        SyntaxRole::String => tokens.accents.ok,
-        SyntaxRole::Keyword => tokens.accents.info,
-        SyntaxRole::Type => tokens.accents.focus,
-        SyntaxRole::FunctionOrMacro => tokens.inks.secondary,
-        SyntaxRole::ConstantOrNumber => tokens.accents.warn,
+        SyntaxRole::Comment => tokens.syntax.comment,
+        SyntaxRole::String => tokens.syntax.string,
+        SyntaxRole::Keyword => tokens.syntax.keyword,
+        SyntaxRole::Type => tokens.syntax.type_name,
+        SyntaxRole::FunctionOrMacro => tokens.syntax.function,
+        SyntaxRole::ConstantOrNumber => tokens.syntax.constant,
     }
 }
 

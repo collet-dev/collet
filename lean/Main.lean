@@ -34,6 +34,11 @@ def parsePromptOp (s : String) : Option Collet.Term.PromptOp :=
   else
     none
 
+def parseRgb (s : String) : Option Collet.Term.Rgb :=
+  match s.splitOn "," with
+  | [r, g, b] => some { r := parseNat r, g := parseNat g, b := parseNat b }
+  | _ => none
+
 /-- Simple deterministic character width for differential prompt-framing checks. -/
 def oracleCharWidth (c : Char) : Nat :=
   let cp := c.toNat
@@ -243,6 +248,20 @@ def main (args : List String) : IO UInt32 := do
     let ops := opArgs.filterMap parsePromptOp
     let (raw, width) := Collet.Term.renderPrompt oracleCharWidth ops
     IO.println s!"{formatCodepoints raw}|{width}"
+    return 0
+  | ["term", "contrast", aS, bS] =>
+    let a := (parseRgb aS).getD { r := 0, g := 0, b := 0 }
+    let b := (parseRgb bS).getD { r := 0, g := 0, b := 0 }
+    let la := Collet.Term.relativeLuminanceMillionths a
+    let lb := Collet.Term.relativeLuminanceMillionths b
+    let c := Collet.Term.wcagContrastX100 a b
+    IO.println s!"{la}|{lb}|{c}"
+    return 0
+  | "term" :: "ansi16" :: bgS :: slotArgs =>
+    let bg := (parseRgb bgS).getD { r := 0, g := 0, b := 0 }
+    let slots := slotArgs.filterMap parseRgb
+    let ok := if Collet.Term.ansi16PaletteContrastOk Collet.Term.relativeLuminanceMillionths bg slots then "1" else "0"
+    IO.println ok
     return 0
   | ["tui", "clamp-height", raw] =>
     IO.println s!"{Collet.Tui.clampViewportHeight (parseNat raw)}"

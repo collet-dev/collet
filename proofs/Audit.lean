@@ -28,6 +28,9 @@ private def auditedTheorems : List Name := [
   `Collet.Term.sanitize_safe_identity,
   `Collet.Term.sanitize_idempotent,
   `Collet.Term.renderPrompt_balanced_and_width,
+  `Collet.Term.wcagContrastFromLum_symm,
+  `Collet.Term.wcagContrastFromLum_ge_100,
+  `Collet.Term.ansi16_contrast_sound,
   -- Collet.Tui
   `Collet.Tui.clampViewportHeight_pos,
   `Collet.Tui.cutWidths_sum_le_maxCols,
@@ -156,6 +159,9 @@ private def colletSpecs : List ClaimSpec := [
   { fn := `Collet.Term.renderPrompt,
     theorems := [`Collet.Term.renderPrompt_balanced_and_width],
     mutants := ["term-renderPrompt"] },
+  { fn := `Collet.Term.ansi16PaletteContrastOk,
+    theorems := [`Collet.Term.ansi16_contrast_sound],
+    mutants := ["term-ansi16PaletteContrastOk"] },
   -- Collet.Tui
   { fn := `Collet.Tui.clampViewportHeight,
     theorems := [`Collet.Tui.clampViewportHeight_pos],

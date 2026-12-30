@@ -85,22 +85,10 @@ fn detect_color_tier(env: &TermEnv<'_>) -> ColorTier {
 }
 
 fn detect_palette(env: &TermEnv<'_>, tier: ColorTier) -> PaletteId {
-    if let Some(hint) = env.alder_theme {
-        if eq_ascii_ignore_case(hint, "alder-light") || eq_ascii_ignore_case(hint, "light") {
-            return PaletteId::AlderLight;
-        }
-        if eq_ascii_ignore_case(hint, "alder-dark") || eq_ascii_ignore_case(hint, "alder") {
-            return PaletteId::AlderDark;
-        }
-        if eq_ascii_ignore_case(hint, "collet-light") {
-            return PaletteId::ColletLight;
-        }
-        if eq_ascii_ignore_case(hint, "strop") || eq_ascii_ignore_case(hint, "copper") {
-            return PaletteId::StropCopper;
-        }
-        if eq_ascii_ignore_case(hint, "ansi") || eq_ascii_ignore_case(hint, "inherited") {
-            return PaletteId::AnsiInherited;
-        }
+    if let Some(hint) = env.alder_theme
+        && let Some(parsed) = PaletteId::from_name(hint)
+    {
+        return parsed;
     }
     match tier {
         ColorTier::TrueColor | ColorTier::Ansi256 => PaletteId::ColletDark,
