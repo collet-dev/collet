@@ -1,0 +1,110 @@
+# Tauten v2.1.0 architectural boundary & structural budget policy for Collet.
+# Source attributes (#[tauten::startup], #[tauten::persisted], #[tauten::must_finish],
+# #[tauten::refined]) own entrypoints, persisted roots, linear protocols, and Sovel refinements.
+
+# --- Tier 0 & Tier 1: Shared Pure Crates (effects = []) ---
+
+[components.collet_term]
+match = ["collet_term", "collet_term::**"]
+effects = []
+allowed_deps = []
+
+[components.collet_schema]
+match = ["collet_schema", "collet_schema::**"]
+effects = []
+allowed_deps = []
+
+[components.collet_tui]
+match = ["collet_tui", "collet_tui::**"]
+effects = []
+allowed_deps = ["collet_term"]
+
+# --- Tier 2: Pure Instrument Domain Crates (effects = []) ---
+
+[components.collet_proc]
+match = ["collet_proc", "collet_proc::**"]
+effects = []
+allowed_deps = ["collet_term", "collet_schema", "collet_tui"]
+
+[components.collet_diff]
+match = ["collet_diff", "collet_diff::**"]
+effects = []
+allowed_deps = ["collet_term", "collet_schema", "collet_tui"]
+
+[components.collet_index]
+match = ["collet_index", "collet_index::**"]
+effects = []
+allowed_deps = ["collet_term", "collet_schema", "collet_tui"]
+
+# --- Tier 3: Shared Synchronous TTY Edge Adapter ---
+
+[components.collet_tty]
+match = ["collet_tty", "collet_tty::**"]
+effects = ["fs.read", "fs.write", "env"]
+allowed_deps = ["collet_term", "collet_tui"]
+
+# --- Tier 4: Deployable Edge Binaries & Bash Loadable Builtin ---
+
+[components.gauge]
+match = ["gauge", "gauge::**"]
+effects = ["fs.read", "fs.write", "clock", "env", "process"]
+allowed_deps = ["collet_term", "collet_schema", "collet_tui", "collet_proc", "collet_tty"]
+
+[components.seam]
+match = ["seam", "seam::**"]
+effects = ["fs.read", "fs.write", "clock", "env"]
+allowed_deps = ["collet_term", "collet_schema", "collet_tui", "collet_diff", "collet_tty"]
+
+[components.stride]
+match = ["stride", "stride::**"]
+effects = ["fs.read", "fs.write", "clock", "env"]
+allowed_deps = ["collet_term", "collet_schema", "collet_tui", "collet_index", "collet_tty"]
+
+[components.stride_builtin]
+match = ["stride_builtin", "stride_builtin::**"]
+effects = ["fs.read", "clock", "env", "unsafe", "ffi"]
+allowed_deps = ["collet_term", "collet_index"]
+
+# --- Dev Conformance Package ---
+
+[components.collet_tests]
+match = ["collet_tests", "collet_tests::**"]
+effects = []
+allowed_deps = [
+    "collet_term",
+    "collet_schema",
+    "collet_tui",
+    "collet_proc",
+    "collet_diff",
+    "collet_index",
+]
+
+[protocol]
+deny_join_handle_drop = true
+deny_extern_c_unwind = true
+
+[startup]
+enabled = true
+strict_ambient = true
+deny_test_mocks_in_prod = true
+
+[persisted]
+lock_file = "tauten-persisted.lock"
+
+[modules]
+cycle_warn_lines = 10000
+cycle_warn_share = 0.50
+require_component_coverage = true
+
+[structure]
+# Greenfield budgets: tauten-structure-ratchet.toml starts empty and may only shrink.
+max_cognitive_complexity = 20
+max_nesting_depth = 4
+max_file_prod_sloc = 500
+max_struct_fields = 12
+max_enum_variants = 16
+max_inherent_methods = 16
+deny_panics = true
+deny_indexing = true
+allow_expect = false
+ratchet_file = "tauten-structure-ratchet.toml"

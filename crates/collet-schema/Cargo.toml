@@ -1,0 +1,20 @@
+[package]
+name = "collet-schema"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Pure schema-locked --json / --jsonl wire envelopes, integer-only units, and deterministic canonical serialization."
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tauten.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

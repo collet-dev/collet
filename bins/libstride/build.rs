@@ -1,0 +1,22 @@
+//! Configures linker symbol visibility and SONAME for `libstride.so`.
+
+use std::env;
+use std::path::PathBuf;
+
+fn main() {
+    let manifest_dir = match env::var_os("CARGO_MANIFEST_DIR") {
+        Some(dir) => PathBuf::from(dir),
+        None => return,
+    };
+    let map_path = manifest_dir.join("libstride.map");
+    println!("cargo:rerun-if-changed={}", map_path.display());
+
+    let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    if target_os == "linux" {
+        println!(
+            "cargo:rustc-cdylib-link-arg=-Wl,--version-script={}",
+            map_path.display()
+        );
+        println!("cargo:rustc-cdylib-link-arg=-Wl,-soname,libstride.so");
+    }
+}

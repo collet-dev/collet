@@ -1,0 +1,19 @@
+[package]
+name = "collet-tty"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Synchronous /dev/tty raw-mode RAII guard, TIOCGWINSZ + SIGWINCH self-pipe polling, and single-syscall frame flushing."
+
+[lints]
+workspace = true
+
+[dependencies]
+collet-term.workspace = true
+collet-tui.workspace = true
+rustix.workspace = true
+signal-hook.workspace = true
+tauten.workspace = true

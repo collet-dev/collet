@@ -1,0 +1,62 @@
+{
+  "format_version": 1,
+  "shapes": {
+    "collet_schema::BasisPoints": {
+      "sha256": "b26b7111cda76cac2b463a57aa0dbad0915e6a009afb2eeab4feefb794baf8a0",
+      "covered_adts": {
+        "collet_schema::BasisPoints": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "BasisPoints",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "u32"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "collet_term::TabWidth": {
+      "sha256": "8b8a139f8450ea5fc3bc343f6b7866fd771fe356484cce40c36d91029e0c90c8",
+      "covered_adts": {
+        "collet_term::TabWidth": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "TabWidth",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "u8"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "collet_tui::ViewportHeight": {
+      "sha256": "b2c13d50bef12a87faa7096b597e5d6b8c5c274ad00e91fcbac5c5589cf43181",
+      "covered_adts": {
+        "collet_tui::ViewportHeight": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "ViewportHeight",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "u16"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+}

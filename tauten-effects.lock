@@ -1,0 +1,33 @@
+{
+  "format_version": 1,
+  "by_crate": {
+    "collet_diff": [],
+    "collet_index": [],
+    "collet_proc": [],
+    "collet_schema": [],
+    "collet_term": [],
+    "collet_tty": [],
+    "collet_tui": [],
+    "gauge": [],
+    "seam": [],
+    "stride": [],
+    "stride_builtin": [
+      "unsafe"
+    ]
+  },
+  "by_component": {
+    "collet_diff": [],
+    "collet_index": [],
+    "collet_proc": [],
+    "collet_schema": [],
+    "collet_term": [],
+    "collet_tty": [],
+    "collet_tui": [],
+    "gauge": [],
+    "seam": [],
+    "stride": [],
+    "stride_builtin": [
+      "unsafe"
+    ]
+  }
+}

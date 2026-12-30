@@ -1,0 +1,15 @@
+[package]
+name = "collet-diff"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Pure Histogram/Myers diff engine and virtualized split/unified pager domain crate for seam (RFC-0003)."
+
+[lints]
+workspace = true
+
+[dependencies]
+tauten.workspace = true

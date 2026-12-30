@@ -1,0 +1,7 @@
+{
+  global:
+    stride_struct;
+    stride_builtin;
+  local:
+    *;
+};

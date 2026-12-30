@@ -1,0 +1,16 @@
+[package]
+name = "stride"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Zero-fork sub-2ms Bash prompt and synchronous SQLite WAL Ctrl-R inline fuzzy history."
+
+[lints]
+workspace = true
+
+[dependencies]
+collet-index.workspace = true
+tauten.workspace = true

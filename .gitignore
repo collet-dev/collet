@@ -1,0 +1,6 @@
+/target
+/lean/.lake
+/proofs/.lake
+**/*.rs.bk
+*.orig
+.DS_Store

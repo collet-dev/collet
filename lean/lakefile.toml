@@ -1,0 +1,10 @@
+name = "collet-calculus"
+version = "0.1.0"
+defaultTargets = ["Collet", "collet-calc"]
+
+[[lean_lib]]
+name = "Collet"
+
+[[lean_exe]]
+name = "collet-calc"
+root = "Main"

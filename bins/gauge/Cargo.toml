@@ -1,0 +1,16 @@
+[package]
+name = "gauge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Dense Linux/WSL2 process & system observatory with cgroups v2, PSI, and Podman grove attribution."
+
+[lints]
+workspace = true
+
+[dependencies]
+collet-proc.workspace = true
+tauten.workspace = true

@@ -1,0 +1,18 @@
+[package]
+name = "collet-term"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Pure terminal grapheme width, escape sanitization, capability detection, semantic palettes, and Readline prompt framing."
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+tauten.workspace = true
+unicode-segmentation.workspace = true
+unicode-width.workspace = true

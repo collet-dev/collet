@@ -1,0 +1,15 @@
+[package]
+name = "collet-proc"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Pure Linux /proc, cgroups v2, PSI, and grove attribution domain crate for gauge (RFC-0002)."
+
+[lints]
+workspace = true
+
+[dependencies]
+tauten.workspace = true

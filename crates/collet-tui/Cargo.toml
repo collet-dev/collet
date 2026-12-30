@@ -1,0 +1,21 @@
+[package]
+name = "collet-tui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Pure TUI reducer contract, index-free CellGrid double buffer, DECSET 2026 frame diffing, KeyDecoder, and proved layout math."
+
+[lints]
+workspace = true
+
+[dependencies]
+collet-term.workspace = true
+serde.workspace = true
+tauten.workspace = true
+unicode-segmentation.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
