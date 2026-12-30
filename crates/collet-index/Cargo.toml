@@ -13,5 +13,7 @@ workspace = true
 
 [dependencies]
 collet-schema.workspace = true
+collet-term.workspace = true
+collet-tui.workspace = true
 serde.workspace = true
 tauten.workspace = true

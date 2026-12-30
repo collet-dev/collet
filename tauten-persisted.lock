@@ -2356,6 +2356,25 @@
         }
       }
     },
+    "collet_index::types::PromptBudgetCols": {
+      "sha256": "71c7024e31bf9ffb27e0898d2d7a0b2205643f3f3f4ffd107b66418d05514caa",
+      "covered_adts": {
+        "collet_index::types::PromptBudgetCols": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "PromptBudgetCols",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "u16"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
     "collet_proc::schema::DiskIoWireV1": {
       "sha256": "120eef889a0d9a31272ae921f8df425dbc4a76bd3527317057991a1123d1396a",
       "covered_adts": {

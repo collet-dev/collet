@@ -12,8 +12,9 @@ use collet_diff::{
     slide_ambiguous_clusters, split_lines, split_pair_hunk, trim_prefix_suffix_bytes,
 };
 use collet_index::{
-    F_MAX_Q16, HALF_LIFE_MS, PersistDecision, decay_frecency, decay_q16, decide_persist,
-    score_single, step_frecency,
+    F_MAX_Q16, GIT_STATUS_MODIFIED, GitPromptWire, HALF_LIFE_MS, PersistDecision, PromptBudgetCols,
+    PromptContextWire, PromptInputs, PromptLayout, PromptStyleOpts, decay_frecency, decay_q16,
+    decide_persist, fit_prompt, score_single, step_frecency,
 };
 use collet_proc::{
     AttrProc, CgroupPath, ContainerRuntime, CoreCount, CoreTicks, GroupKey, GroveHint,
@@ -1274,5 +1275,73 @@ proptest! {
             Some(sc) => format!("some|{sc}"),
         };
         prop_assert_eq!(rust_fmt, lean);
+    }
+
+    #[test]
+    fn diff_index_prompt_fit_proptest(
+        raw_budget in 0u16..=300u16,
+        exit_code in prop_oneof![Just(0i32), 1i32..=255],
+        cwd in "/[a-z0-9_/-]{1,40}",
+        branch in "[a-z0-9/_-]{1,24}",
+    ) {
+        let budget = PromptBudgetCols::clamped(raw_budget);
+        let inp = PromptInputs {
+            cwd: cwd.clone(),
+            home_dir: "/home/u".to_string(),
+            cwd_writable: true,
+            exit_code,
+            duration_ms: 3_500,
+            background_jobs: 1,
+            git: Some(GitPromptWire {
+                repo_root: "/".to_string(),
+                head_label: branch.clone(),
+                operation: None,
+                status_bits: GIT_STATUS_MODIFIED,
+                ahead_count: 1,
+                behind_count: 0,
+                scan_capped: false,
+            }),
+            context: PromptContextWire {
+                gripsack_env: Some("rust-1.98".to_string()),
+                grove_id: Some("alder".to_string()),
+                container_runtime: None,
+                ssh_host: None,
+                vi_normal_mode: false,
+            },
+            style: PromptStyleOpts {
+                layout: PromptLayout::TwoLine,
+                stamp_label: None,
+                min_duration_ms: 2_000,
+                clock_hhmm: Some("12:00".to_string()),
+            },
+        };
+        let tokens = collet_term::SemanticTokens::for_palette(collet_term::PaletteId::AlderDark);
+        let rendered = fit_prompt(budget, &inp, tokens, collet_term::ColorTier::TrueColor);
+        let vis1 = strip_readline_ignored(&rendered.line1.raw);
+        let vis2 = strip_readline_ignored(&rendered.line2.raw);
+        prop_assert!(vis1.is_some());
+        prop_assert!(vis2.is_some());
+        prop_assert!(rendered.line1.visible_width <= usize::from(budget.as_u16()));
+        if exit_code != 0 {
+            prop_assert!(vis1.as_deref().unwrap_or("").contains(&exit_code.to_string()));
+        }
+
+        let lean = run_oracle(&[
+            "index".into(),
+            "prompt-fit".into(),
+            raw_budget.to_string(),
+            exit_code.to_string(),
+            encode_codepoints(&cwd),
+            encode_codepoints(&branch),
+            encode_codepoints("rust-1.98 alder"),
+            encode_codepoints("3.5s 12:00"),
+        ]);
+        let parts: Vec<&str> = lean.split('|').collect();
+        prop_assert_eq!(parts.len(), 3);
+        prop_assert_eq!(parts[0], "1");
+        let lean_w: usize = parts[1].parse().expect("lean width");
+        let lean_budget: usize = parts[2].parse().expect("lean budget");
+        prop_assert_eq!(lean_budget, usize::from(budget.as_u16()));
+        prop_assert!(lean_w <= lean_budget);
     }
 }

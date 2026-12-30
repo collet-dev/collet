@@ -13,4 +13,7 @@ workspace = true
 
 [dependencies]
 collet-index.workspace = true
+collet-schema.workspace = true
+collet-term.workspace = true
+rustix.workspace = true
 tauten.workspace = true

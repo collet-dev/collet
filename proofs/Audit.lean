@@ -79,9 +79,13 @@ private def auditedTheorems : List Name := [
   `Collet.Diff.hunkNav_empty_safe,
   `Collet.Diff.nextHunk_prevHunk_inverse,
   `Collet.Diff.clampScroll_bounds,
-  -- Collet.Index (Clamps + Laws II–IV)
+  -- Collet.Index (Clamps + Laws I–IV)
+  `Collet.Index.clampPromptBudgetCols_bounds,
   `Collet.Index.clampDecayShiftBits_le_31,
   `Collet.Index.clampDecayLutFactor_bounds,
+  `Collet.Index.fitPrompt_width_le_budget,
+  `Collet.Index.fitPrompt_escapes_framed,
+  `Collet.Index.fitPrompt_preserves_vital_signal,
   `Collet.Index.decidePersist_ignorespace,
   `Collet.Index.redact_idempotent,
   `Collet.Index.redact_eliminates_modeled_secrets,
@@ -108,6 +112,7 @@ private def refinementTheorems : List Name := [
   ``ColletAudit.paneCols_accepted,
   ``ColletAudit.decayShiftBits_accepted,
   ``ColletAudit.decayLutFactor_accepted,
+  ``ColletAudit.promptBudgetCols_accepted,
   ``ColletAudit.first_invalid_rejected,
 ]
 
@@ -242,7 +247,14 @@ private def colletSpecs : List ClaimSpec := [
   { fn := `Collet.Diff.clampScroll,
     theorems := [`Collet.Diff.clampScroll_bounds],
     mutants := ["diff-clampScroll"] },
-  -- Collet.Index (Laws II–IV calibration: M_IDX_02, M_IDX_03, M_IDX_04 + fuzzy)
+  -- Collet.Index (Laws I–IV calibration: M_IDX_01..M_IDX_04 + fuzzy)
+  { fn := `Collet.Index.fitPromptLine1,
+    theorems := [
+      `Collet.Index.fitPrompt_width_le_budget,
+      `Collet.Index.fitPrompt_escapes_framed,
+      `Collet.Index.fitPrompt_preserves_vital_signal,
+    ],
+    mutants := ["M_IDX_01-prompt-framing"] },
   { fn := `Collet.Index.redactLexStream,
     theorems := [
       `Collet.Index.redact_idempotent,

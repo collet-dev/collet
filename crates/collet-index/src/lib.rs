@@ -7,6 +7,8 @@
 pub mod frecency;
 pub mod fuzzy;
 pub mod prefix;
+pub mod prompt;
+mod prompt_path;
 pub mod redact;
 pub mod schema;
 pub mod types;
@@ -24,6 +26,11 @@ pub use prefix::{
     IndexSnapshotView, PrefixEntry, PrefixEntryRef, SNAPSHOT_MAGIC, SNAPSHOT_VERSION, SnapshotIter,
     encode_snapshot, suggest_from_entries,
 };
+pub use prompt::{
+    GIT_STATUS_CONFLICTED, GIT_STATUS_DELETED, GIT_STATUS_MODIFIED, GIT_STATUS_STAGED,
+    GIT_STATUS_UNTRACKED, PromptInputs, PromptLayout, PromptStyleOpts, RenderedPrompt, fit_prompt,
+    format_duration_ms,
+};
 pub use redact::{
     PersistDecision, REDACTED_MARKER, RedactOutcome, decide_persist, is_ignorespace_or_empty,
     is_provider_secret_token, is_sensitive_key_name, redact_command,
@@ -36,7 +43,7 @@ pub use schema::{
     build_history_envelope, build_history_item_envelope, build_jump_envelope, build_pick_envelope,
     build_prompt_envelope,
 };
-pub use types::{DecayLutFactorQ16, DecayShiftBits};
+pub use types::{DecayLutFactorQ16, DecayShiftBits, PromptBudgetCols};
 
 /// Crate version marker for M0 workspace harness verification.
 #[must_use]

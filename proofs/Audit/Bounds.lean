@@ -93,6 +93,12 @@ theorem decayLutFactor_accepted (raw : Nat) :
   unfold types_DecayLutFactorQ16_check
   simp [h.1, h.2]
 
+theorem promptBudgetCols_accepted (raw : Nat) :
+    types_PromptBudgetCols_check (Index.clampPromptBudgetCols raw) = true := by
+  have h := Index.clampPromptBudgetCols_bounds raw
+  unfold types_PromptBudgetCols_check
+  simp [h.1, h.2]
+
 -- Non-vacuity check: concrete out-of-range values must be rejected (`false`).
 theorem first_invalid_rejected :
     width_TabWidth_check 0 = false ∧
@@ -112,6 +118,8 @@ theorem first_invalid_rejected :
     model_PaneCols_check 4097 = false ∧
     types_DecayShiftBits_check 32 = false ∧
     types_DecayLutFactorQ16_check 32767 = false ∧
-    types_DecayLutFactorQ16_check 65537 = false := by decide
+    types_DecayLutFactorQ16_check 65537 = false ∧
+    types_PromptBudgetCols_check 15 = false ∧
+    types_PromptBudgetCols_check 2049 = false := by decide
 
 end ColletAudit

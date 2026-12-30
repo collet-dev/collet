@@ -14,7 +14,9 @@
     "seam": [
       "env"
     ],
-    "stride": [],
+    "stride": [
+      "env"
+    ],
     "stride_builtin": [
       "unsafe"
     ]
@@ -33,7 +35,9 @@
     "seam": [
       "env"
     ],
-    "stride": [],
+    "stride": [
+      "env"
+    ],
     "stride_builtin": [
       "unsafe"
     ]

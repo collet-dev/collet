@@ -1,9 +1,12 @@
+import Collet.Term
+
 /-!
 # `Collet.Index`: Prompt Width, Secret Redaction, Q16.16 Frecency, Fuzzy Scoring,
   2D Line-Editor & Bash Completeness Laws (RFC-0004 §5)
 
-Part 1 (Issue #17):
-- Sovel refinement clamps: `clampDecayShiftBits`, `clampDecayLutFactor`
+Part 1–2 (Issues #17 & #18):
+- Sovel refinement clamps: `clampPromptBudgetCols`, `clampDecayShiftBits`, `clampDecayLutFactor`
+- Law I: Prompt visible-width fit, Readline `\x01...\x02` framing & vital exit-signal preservation
 - Law II: Secret redaction idempotence, modeled-secret elimination & unredacted prefix suggestion
 - Law III: Pure-integer Q16.16 half-life frecency decay, execution monotonicity & total ranking
 - Law IV: Smith-Waterman-Gotoh smart-case subsequence equivalence & contiguous prefix dominance
@@ -12,8 +15,285 @@ Part 1 (Issue #17):
 namespace Collet.Index
 
 -- ============================================================================
--- Sovel Refinement Clamps (Part 1)
+-- Sovel Refinement Clamps
 -- ============================================================================
+
+/-- Clamp prompt line-1 column budget into `[16, 2048]`. -/
+def clampPromptBudgetCols (raw : Nat) : Nat :=
+  if raw < 16 then 16 else if raw > 2048 then 2048 else raw
+
+theorem clampPromptBudgetCols_bounds (raw : Nat) :
+    16 ≤ clampPromptBudgetCols raw ∧ clampPromptBudgetCols raw ≤ 2048 := by
+  unfold clampPromptBudgetCols
+  split
+  · omega
+  · split <;> omega
+
+-- ============================================================================
+-- Law I — Prompt Visible-Width Fit, Readline Framing & Vital Signal Preservation
+-- ============================================================================
+
+/-- Minimal prompt input record for Law I width & framing verification. -/
+structure PromptSpec where
+  exitCode : Nat
+  cwd : List Char
+  branch : List Char
+  badges : List Char
+  rightMeta : List Char
+  deriving Repr, DecidableEq
+
+/-- Take the longest prefix of `cs` whose `charWidth` sum fits within `rem`. -/
+def takeByWidth (charWidth : Char → Nat) : Nat → List Char → List Char
+  | _, [] => []
+  | rem, c :: cs =>
+    let w := charWidth c
+    if w ≤ rem then c :: takeByWidth charWidth (rem - w) cs else []
+
+private theorem takeByWidth_width_le (charWidth : Char → Nat) (rem : Nat) (cs : List Char) :
+    Collet.Term.visibleWidth charWidth (takeByWidth charWidth rem cs) ≤ rem := by
+  induction cs generalizing rem with
+  | nil => simp [takeByWidth, Collet.Term.visibleWidth]
+  | cons c cs ih =>
+    unfold takeByWidth; dsimp only
+    split
+    · rename_i hle
+      simp only [Collet.Term.visibleWidth]
+      have hrec := ih (rem - charWidth c)
+      omega
+    · simp [Collet.Term.visibleWidth]
+
+private theorem takeByWidth_safe (charWidth : Char → Nat) (rem : Nat) (cs : List Char)
+    (hsafe : ∀ c ∈ cs, Collet.Term.isForbiddenControl c = false) :
+    ∀ c ∈ takeByWidth charWidth rem cs, Collet.Term.isForbiddenControl c = false := by
+  induction cs generalizing rem with
+  | nil => intro c hc; simp [takeByWidth] at hc
+  | cons x xs ih =>
+    intro c hc
+    unfold takeByWidth at hc; dsimp only at hc
+    split at hc
+    · simp only [List.mem_cons] at hc
+      rcases hc with rfl | hmem
+      · exact hsafe c List.mem_cons_self
+      · exact ih (rem - charWidth x) (fun y hy => hsafe y (List.mem_cons_of_mem x hy)) c hmem
+    · simp at hc
+
+private def ansiDanger : List Char := [Char.ofNat 0x1B, '[', '1', ';', '3', '1', 'm']
+private def ansiInk : List Char := [Char.ofNat 0x1B, '[', '1', 'm']
+private def ansiReset : List Char := [Char.ofNat 0x1B, '[', '0', 'm']
+
+/-- Styled text fragment emitted strictly via `Collet.Term.PromptOp` (`\x01...\x02` framed). -/
+def styledOps (esc : List Char) (txt : List Char) : List Collet.Term.PromptOp :=
+  [.escape esc, .text txt, .escape ansiReset]
+
+/-- Render prompt line 1 strictly within `clampPromptBudgetCols budget`, preserving
+    a vital exit signal (`!` prefix) whenever `spec.exitCode ≠ 0`. -/
+def fitPromptLine1 (charWidth : Char → Nat) (budget : Nat) (spec : PromptSpec) : List Char × Nat :=
+  let maxCols := clampPromptBudgetCols budget
+  let exitTxt :=
+    if spec.exitCode == 0 then []
+    else Collet.Term.sanitize ('!' :: (toString spec.exitCode).toList ++ [' '])
+  let exitFit := takeByWidth charWidth maxCols exitTxt
+  let exitW := Collet.Term.visibleWidth charWidth exitFit
+  let remAfterExit := maxCols - exitW
+  let fullRest := Collet.Term.sanitize (spec.cwd ++ spec.branch ++ spec.badges ++ spec.rightMeta)
+  let restFit := takeByWidth charWidth remAfterExit fullRest
+  let ops : List Collet.Term.PromptOp :=
+    (if exitFit.isEmpty then [] else styledOps ansiDanger exitFit) ++
+    (if restFit.isEmpty then [] else styledOps ansiInk restFit)
+  Collet.Term.renderPrompt charWidth ops
+
+private theorem renderPrompt_ops_width_append (charWidth : Char → Nat)
+    (a b : List Collet.Term.PromptOp) :
+    (Collet.Term.renderPrompt charWidth (a ++ b)).2 =
+      (Collet.Term.renderPrompt charWidth a).2 + (Collet.Term.renderPrompt charWidth b).2 := by
+  induction a with
+  | nil => simp [Collet.Term.renderPrompt]
+  | cons op rest ih =>
+    cases op with
+    | text cs =>
+      simp only [List.cons_append, Collet.Term.renderPrompt, ih]
+      omega
+    | escape seq =>
+      simp only [List.cons_append, Collet.Term.renderPrompt]
+      split <;> exact ih
+
+private theorem renderPrompt_styled_width (charWidth : Char → Nat)
+    (esc txt : List Char) (hsafe : ∀ c ∈ txt, Collet.Term.isForbiddenControl c = false) :
+    (Collet.Term.renderPrompt charWidth (styledOps esc txt)).2 =
+      Collet.Term.visibleWidth charWidth txt := by
+  unfold styledOps
+  simp only [Collet.Term.renderPrompt]
+  rw [Collet.Term.sanitize_safe_identity txt hsafe]
+  split <;> split <;> simp
+
+/-- Law I.1: Visible width of fitted line 1 never exceeds `clampPromptBudgetCols budget`. -/
+theorem fitPrompt_width_le_budget (charWidth : Char → Nat) (budget : Nat) (spec : PromptSpec) :
+    let out := fitPromptLine1 charWidth budget spec
+    ∃ vis, Collet.Term.stripIgnored out.1 = some vis ∧
+      Collet.Term.visibleWidth charWidth vis ≤ clampPromptBudgetCols budget ∧
+      out.2 = Collet.Term.visibleWidth charWidth vis := by
+  unfold fitPromptLine1
+  dsimp only
+  let maxCols := clampPromptBudgetCols budget
+  let exitTxt :=
+    if spec.exitCode == 0 then []
+    else Collet.Term.sanitize ('!' :: (toString spec.exitCode).toList ++ [' '])
+  let exitFit := takeByWidth charWidth maxCols exitTxt
+  let restFit := takeByWidth charWidth (maxCols - Collet.Term.visibleWidth charWidth exitFit)
+    (Collet.Term.sanitize (spec.cwd ++ spec.branch ++ spec.badges ++ spec.rightMeta))
+  let ops :=
+    (if exitFit.isEmpty then [] else styledOps ansiDanger exitFit) ++
+    (if restFit.isEmpty then [] else styledOps ansiInk restFit)
+  obtain ⟨vis, hstrip, hwidth, _⟩ := Collet.Term.renderPrompt_balanced_and_width charWidth ops
+  have hexitSafe : ∀ c ∈ exitFit, Collet.Term.isForbiddenControl c = false := by
+    apply takeByWidth_safe
+    dsimp only [exitTxt]
+    split
+    · intro c hc; cases hc
+    · exact Collet.Term.sanitize_no_forbidden _
+  have hrestSafe : ∀ c ∈ restFit, Collet.Term.isForbiddenControl c = false :=
+    takeByWidth_safe _ _ _ (Collet.Term.sanitize_no_forbidden _)
+  have hwExit : (Collet.Term.renderPrompt charWidth (if exitFit.isEmpty then [] else styledOps ansiDanger exitFit)).2 ≤
+      Collet.Term.visibleWidth charWidth exitFit := by
+    split
+    · simp [Collet.Term.renderPrompt]
+    · rw [renderPrompt_styled_width charWidth ansiDanger exitFit hexitSafe]
+      exact Nat.le_refl _
+  have hwRest : (Collet.Term.renderPrompt charWidth (if restFit.isEmpty then [] else styledOps ansiInk restFit)).2 ≤
+      Collet.Term.visibleWidth charWidth restFit := by
+    split
+    · simp [Collet.Term.renderPrompt]
+    · rw [renderPrompt_styled_width charWidth ansiInk restFit hrestSafe]
+      exact Nat.le_refl _
+  have h1 : Collet.Term.visibleWidth charWidth exitFit ≤ maxCols := takeByWidth_width_le _ _ _
+  have h2 : Collet.Term.visibleWidth charWidth restFit ≤ maxCols - Collet.Term.visibleWidth charWidth exitFit :=
+    takeByWidth_width_le _ _ _
+  have htot : (Collet.Term.renderPrompt charWidth ops).2 ≤ maxCols := by
+    dsimp only [ops]
+    rw [renderPrompt_ops_width_append]
+    omega
+  exact ⟨vis, hstrip, by omega, hwidth.symm⟩
+
+/-- Law I.2: Every ANSI escape in `fitPromptLine1` is strictly enclosed in balanced,
+    non-nested `[\x01, \x02]` Readline ignore spans with zero forbidden controls outside. -/
+theorem fitPrompt_escapes_framed (charWidth : Char → Nat) (budget : Nat) (spec : PromptSpec) :
+    let out := fitPromptLine1 charWidth budget spec
+    ∃ vis, Collet.Term.stripIgnored out.1 = some vis ∧
+      ∀ c ∈ vis, Collet.Term.isForbiddenControl c = false := by
+  unfold fitPromptLine1
+  dsimp only
+  obtain ⟨vis, hstrip, _, hsafe⟩ := Collet.Term.renderPrompt_balanced_and_width charWidth _
+  exact ⟨vis, hstrip, hsafe⟩
+
+private theorem bang_not_forbidden : Collet.Term.isForbiddenControl '!' = false := by decide
+
+private theorem sanitize_bang_cons (rest : List Char) :
+    Collet.Term.sanitize ('!' :: rest) = '!' :: Collet.Term.sanitize rest := by
+  unfold Collet.Term.sanitize
+  rw [Collet.Term.sanitizeFrom]
+  have hstep : Collet.Term.sanitizeStep .normal '!' = (.normal, some '!') := by decide
+  rw [hstep]
+
+private theorem safe_ne_rl (c : Char) (h : Collet.Term.isForbiddenControl c = false) :
+    c ≠ Collet.Term.rlStart ∧ c ≠ Collet.Term.rlEnd ∧ c ≠ Collet.Term.escChar := by
+  refine ⟨?_, ?_, ?_⟩
+  · intro heq; subst heq; exact absurd h (by decide)
+  · intro heq; subst heq; exact absurd h (by decide)
+  · intro heq; subst heq; exact absurd h (by decide)
+
+private theorem stripLoop_safe_append (a b : List Char)
+    (hsafe : ∀ c ∈ a, Collet.Term.isForbiddenControl c = false) :
+    Collet.Term.stripIgnoredLoop false (a ++ b) =
+      (Collet.Term.stripIgnoredLoop false b).map (a ++ ·) := by
+  induction a with
+  | nil => cases h : Collet.Term.stripIgnoredLoop false b <;> simp [h]
+  | cons x xs ih =>
+    have ⟨h1, h2, h3⟩ := safe_ne_rl x (hsafe x List.mem_cons_self)
+    have hxs : ∀ c ∈ xs, Collet.Term.isForbiddenControl c = false :=
+      fun c hc => hsafe c (List.mem_cons_of_mem x hc)
+    simp only [List.cons_append, Collet.Term.stripIgnoredLoop, beq_iff_eq, h1, h2, h3,
+      ↓reduceIte, Bool.false_eq_true, ih hxs]
+    cases Collet.Term.stripIgnoredLoop false b <;> rfl
+
+private theorem stripLoop_ignore_append (seq rest : List Char)
+    (hclean : ∀ c ∈ seq, c ≠ Collet.Term.rlStart ∧ c ≠ Collet.Term.rlEnd) :
+    Collet.Term.stripIgnoredLoop true (seq ++ Collet.Term.rlEnd :: rest) =
+      Collet.Term.stripIgnoredLoop false rest := by
+  induction seq with
+  | nil =>
+    have hne : Collet.Term.rlEnd ≠ Collet.Term.rlStart := by decide
+    simp [Collet.Term.stripIgnoredLoop, hne]
+  | cons x xs ih =>
+    have ⟨h1, h2⟩ := hclean x List.mem_cons_self
+    have hxs := fun c hc => hclean c (List.mem_cons_of_mem x hc)
+    simp [Collet.Term.stripIgnoredLoop, h1, h2, ih hxs]
+
+private theorem filterEsc_clean (seq : List Char) :
+    ∀ c ∈ Collet.Term.filterPromptEscape seq, c ≠ Collet.Term.rlStart ∧ c ≠ Collet.Term.rlEnd := by
+  intro c hc
+  unfold Collet.Term.filterPromptEscape at hc
+  rw [List.mem_filter] at hc
+  simpa [Bool.and_eq_true, bne_iff_ne] using hc.2
+
+private theorem renderPrompt_styled_strip (charWidth : Char → Nat)
+    (esc txt : List Char) (restOps : List Collet.Term.PromptOp)
+    (hsafe : ∀ c ∈ txt, Collet.Term.isForbiddenControl c = false) :
+    ∃ visRest, Collet.Term.stripIgnored (Collet.Term.renderPrompt charWidth (styledOps esc txt ++ restOps)).1 =
+      some (txt ++ visRest) := by
+  obtain ⟨visRest, hstripRest, _, _⟩ := Collet.Term.renderPrompt_balanced_and_width charWidth restOps
+  refine ⟨visRest, ?_⟩
+  unfold styledOps Collet.Term.stripIgnored
+  simp only [List.cons_append, List.nil_append, Collet.Term.renderPrompt]
+  rw [Collet.Term.sanitize_safe_identity txt hsafe]
+  have hTail : Collet.Term.stripIgnoredLoop false
+      (if (Collet.Term.filterPromptEscape ansiReset).isEmpty = true then
+        ((Collet.Term.renderPrompt charWidth restOps).1, (Collet.Term.renderPrompt charWidth restOps).2)
+      else
+        (Collet.Term.rlStart :: (Collet.Term.filterPromptEscape ansiReset ++
+          Collet.Term.rlEnd :: (Collet.Term.renderPrompt charWidth restOps).1),
+          (Collet.Term.renderPrompt charWidth restOps).2)).1 = some visRest := by
+    split
+    · exact hstripRest
+    · simp only [Collet.Term.stripIgnoredLoop, beq_self_eq_true, ↓reduceIte]
+      rw [stripLoop_ignore_append _ _ (filterEsc_clean ansiReset)]
+      exact hstripRest
+  split
+  · rw [stripLoop_safe_append txt _ hsafe, hTail]; rfl
+  · simp only [Collet.Term.stripIgnoredLoop, beq_self_eq_true, ↓reduceIte, Bool.false_eq_true]
+    rw [stripLoop_ignore_append _ _ (filterEsc_clean esc)]
+    rw [stripLoop_safe_append txt _ hsafe, hTail]; rfl
+
+/-- Law I.3: Whenever `spec.exitCode ≠ 0`, `fitPromptLine1` always preserves the leading
+    non-zero exit signal `'!'` even at minimum 16-column budget. -/
+theorem fitPrompt_preserves_vital_signal (charWidth : Char → Nat) (budget : Nat) (spec : PromptSpec)
+    (hExit : spec.exitCode ≠ 0) (hBangW : charWidth '!' ≤ 16) :
+    ∃ vis, Collet.Term.stripIgnored (fitPromptLine1 charWidth budget spec).1 = some vis ∧
+      vis.head? = some '!' := by
+  unfold fitPromptLine1
+  dsimp only
+  have hNe : (spec.exitCode == 0) = false := beq_false_of_ne hExit
+  simp only [hNe, Bool.false_eq_true, ↓reduceIte, List.cons_append]
+  rw [sanitize_bang_cons]
+  have hBudget16 : 16 ≤ clampPromptBudgetCols budget := (clampPromptBudgetCols_bounds budget).1
+  have hWle : charWidth '!' ≤ clampPromptBudgetCols budget := Nat.le_trans hBangW hBudget16
+  have hFitCons : takeByWidth charWidth (clampPromptBudgetCols budget)
+      ('!' :: Collet.Term.sanitize ((toString spec.exitCode).toList ++ [' '])) =
+      '!' :: takeByWidth charWidth (clampPromptBudgetCols budget - charWidth '!')
+        (Collet.Term.sanitize ((toString spec.exitCode).toList ++ [' '])) := by
+    rw [takeByWidth]
+    simp [hWle]
+  rw [hFitCons]
+  simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte]
+  have hSafe : ∀ c ∈ ('!' :: takeByWidth charWidth (clampPromptBudgetCols budget - charWidth '!')
+      (Collet.Term.sanitize ((toString spec.exitCode).toList ++ [' ']))),
+      Collet.Term.isForbiddenControl c = false := by
+    intro c hc
+    simp only [List.mem_cons] at hc
+    rcases hc with rfl | hmem
+    · exact bang_not_forbidden
+    · exact takeByWidth_safe _ _ _ (Collet.Term.sanitize_no_forbidden _) c hmem
+  obtain ⟨visRest, hstrip⟩ := renderPrompt_styled_strip charWidth ansiDanger _ _ hSafe
+  exact ⟨('!' :: _) ++ visRest, hstrip, rfl⟩
 
 /-- Clamp half-life shift bits into `[0, 31]`. -/
 def clampDecayShiftBits (raw : Nat) : Nat :=

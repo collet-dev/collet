@@ -62,6 +62,42 @@ impl DecayLutFactorQ16 {
     }
 }
 
+/// Terminal column budget for prompt line-1 fitting (`16..=2048` cols).
+#[tauten::refined(value >= 16 && value <= 2048, serde)]
+#[tauten::persisted]
+pub struct PromptBudgetCols(u16);
+
+impl PromptBudgetCols {
+    /// Minimum supported prompt budget (`16` columns).
+    pub const MIN: Self = Self::lit::<16>();
+    /// Standard default terminal width (`80` columns).
+    pub const DEFAULT: Self = Self::lit::<80>();
+    /// Maximum supported prompt budget (`2048` columns).
+    pub const MAX: Self = Self::lit::<2048>();
+
+    /// Clamp any raw `u16` into `16..=2048`.
+    #[must_use]
+    pub const fn clamped(raw: u16) -> Self {
+        let bounded = if raw < 16 {
+            16
+        } else if raw > 2048 {
+            2048
+        } else {
+            raw
+        };
+        match Self::try_new(bounded) {
+            Some(v) => v,
+            None => Self::MIN,
+        }
+    }
+
+    /// Return the underlying column budget (`16..=2048`).
+    #[must_use]
+    pub const fn as_u16(self) -> u16 {
+        self.0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -78,5 +114,11 @@ mod tests {
         assert_eq!(DecayLutFactorQ16::clamped(70_000).as_u32(), 65_536);
         assert!(DecayLutFactorQ16::try_new(32_767).is_none());
         assert!(DecayLutFactorQ16::try_new(65_537).is_none());
+
+        assert_eq!(PromptBudgetCols::clamped(0).as_u16(), 16);
+        assert_eq!(PromptBudgetCols::clamped(80).as_u16(), 80);
+        assert_eq!(PromptBudgetCols::clamped(9999).as_u16(), 2048);
+        assert!(PromptBudgetCols::try_new(15).is_none());
+        assert!(PromptBudgetCols::try_new(2049).is_none());
     }
 }

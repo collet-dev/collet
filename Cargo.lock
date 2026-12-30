@@ -148,6 +148,8 @@ name = "collet-index"
 version = "0.1.0"
 dependencies = [
  "collet-schema",
+ "collet-term",
+ "collet-tui",
  "serde",
  "tauten",
 ]
@@ -1323,6 +1325,9 @@ name = "stride"
 version = "0.1.0"
 dependencies = [
  "collet-index",
+ "collet-schema",
+ "collet-term",
+ "rustix",
  "tauten",
 ]
 

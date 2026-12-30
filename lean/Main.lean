@@ -346,6 +346,18 @@ def main (args : List String) : IO UInt32 := do
     | none => IO.println "none"
     | some sc => IO.println s!"some|{sc}"
     return 0
+  | ["index", "prompt-fit", budgetS, exitS, cwdCsv, branchCsv, badgesCsv, rightCsv] =>
+    let spec : Collet.Index.PromptSpec := {
+      exitCode := parseNat exitS,
+      cwd := parseCodepoints cwdCsv,
+      branch := parseCodepoints branchCsv,
+      badges := parseCodepoints badgesCsv,
+      rightMeta := parseCodepoints rightCsv,
+    }
+    let (raw, width) := Collet.Index.fitPromptLine1 oracleCharWidth (parseNat budgetS) spec
+    let framedOk := if (Collet.Term.stripIgnored raw).isSome then "1" else "0"
+    IO.println s!"{framedOk}|{width}|{Collet.Index.clampPromptBudgetCols (parseNat budgetS)}"
+    return 0
   | _ =>
     IO.eprintln "usage: collet-calc <ping|term|tui|proc|diff|index> ..."
     return 2
