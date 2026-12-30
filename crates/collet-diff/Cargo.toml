@@ -12,4 +12,3 @@ description = "Pure Histogram/Myers diff engine and virtualized split/unified pa
 workspace = true
 
 [dependencies]
-tauten.workspace = true

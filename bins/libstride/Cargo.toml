@@ -27,4 +27,3 @@ undocumented_unsafe_blocks = "deny"
 
 [dependencies]
 collet-index.workspace = true
-tauten.workspace = true

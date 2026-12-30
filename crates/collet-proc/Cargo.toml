@@ -12,4 +12,3 @@ description = "Pure Linux /proc, cgroups v2, PSI, and grove attribution domain c
 workspace = true
 
 [dependencies]
-tauten.workspace = true

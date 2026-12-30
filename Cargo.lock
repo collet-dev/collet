@@ -107,23 +107,14 @@ dependencies = [
 [[package]]
 name = "collet-diff"
 version = "0.1.0"
-dependencies = [
- "tauten",
-]
 
 [[package]]
 name = "collet-index"
 version = "0.1.0"
-dependencies = [
- "tauten",
-]
 
 [[package]]
 name = "collet-proc"
 version = "0.1.0"
-dependencies = [
- "tauten",
-]
 
 [[package]]
 name = "collet-schema"
@@ -590,7 +581,6 @@ name = "stride-builtin"
 version = "0.1.0"
 dependencies = [
  "collet-index",
- "tauten",
 ]
 
 [[package]]
