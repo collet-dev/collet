@@ -18,7 +18,8 @@
       "env"
     ],
     "stride_builtin": [
-      "unsafe"
+      "unsafe",
+      "ffi"
     ]
   },
   "by_component": {
@@ -39,7 +40,8 @@
       "env"
     ],
     "stride_builtin": [
-      "unsafe"
+      "unsafe",
+      "ffi"
     ]
   }
 }
