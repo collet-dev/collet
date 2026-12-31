@@ -15,6 +15,9 @@ const RECORD_FIXED_BYTES: usize = 51;
 const MAX_PREFIX_SCAN: usize = 64;
 const MAX_COMMAND_SCAN: usize = 256;
 
+/// Most commands a writer puts into `stride-index.bin` (the most recently used ones).
+pub const SNAPSHOT_MAX_ENTRIES: usize = 8_192;
+
 /// Owned entry stored inside or decoded from `stride-index.bin`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrefixEntry {
@@ -215,6 +218,41 @@ impl<'a> IndexSnapshotView<'a> {
             }
         }
         best.map(|(s, _, _)| s)
+    }
+
+    /// Runs recorded for `name` as the first word of a command line, also behind `sudo`:
+    /// `(run count, last run in Unix milliseconds)`. `(0, 0)` when there are none.
+    ///
+    /// Entries are sorted bytewise, so each range (`name`, `name ...`) is contiguous and
+    /// the walk stops at the first entry that continues the word (`gitk` after `git`).
+    #[must_use]
+    pub fn command_runs(&self, name: &str) -> (u64, u64) {
+        let mut runs = (0u64, 0u64);
+        for key in [name.to_string(), format!("sudo {name}")] {
+            let mut idx = self.lower_bound(key.as_bytes());
+            while let Some(entry) = self.get(idx) {
+                let Some(rest) = entry.cmd_text.strip_prefix(key.as_str()) else {
+                    break;
+                };
+                match rest.bytes().next() {
+                    None | Some(b' ' | b'\t' | b'\n') => {
+                        runs.0 = runs.0.saturating_add(u64::from(entry.exec_count));
+                        runs.1 = runs.1.max(entry.last_seen_unix_ms);
+                    }
+                    Some(byte) if byte > b' ' => break,
+                    Some(_) => {}
+                }
+                idx = idx.saturating_add(1);
+            }
+        }
+        runs
+    }
+
+    /// Whether the snapshot holds the whole recorded history: a writer keeps at most
+    /// [`SNAPSHOT_MAX_ENTRIES`] commands, so a full snapshot may have dropped older ones.
+    #[must_use]
+    pub const fn is_complete(&self) -> bool {
+        self.len() < SNAPSHOT_MAX_ENTRIES
     }
 
     /// Collect all decoded entries (used by in-process `Ctrl-R` fuzzy drawer).
@@ -449,6 +487,34 @@ mod tests {
             last_repo_root: "/ws/collet".to_string(),
             last_grove_id: String::new(),
         }
+    }
+
+    #[test]
+    fn command_runs_count_lines_that_start_with_the_command_word() {
+        let mut entries = vec![
+            mk_entry(1, "git", false, ONE_Q16, "/ws"),
+            mk_entry(2, "git status", false, ONE_Q16, "/ws"),
+            mk_entry(3, "git\tlog", false, ONE_Q16, "/ws"),
+            mk_entry(4, "git-lfs pull", false, ONE_Q16, "/ws"),
+            mk_entry(5, "gitk --all", false, ONE_Q16, "/ws"),
+            mk_entry(9, "sudo git gc", false, ONE_Q16, "/ws"),
+            mk_entry(6, "sudo gitk", false, ONE_Q16, "/ws"),
+            mk_entry(7, "echo git status", false, ONE_Q16, "/ws"),
+        ];
+        if let Some(status) = entries.get_mut(1) {
+            status.exec_count = 40;
+        }
+        let blob = encode_snapshot(&entries, 1_700_000_000_000);
+        let view = IndexSnapshotView::parse(&blob).expect("valid snapshot");
+
+        // `git`, `git status` (40 runs), `git<TAB>log` and `sudo git gc`; not `git-lfs`,
+        // `gitk` or a line that only mentions `git`.
+        assert_eq!(view.command_runs("git"), (43, 1_700_000_000_009));
+        assert_eq!(view.command_runs("gitk"), (2, 1_700_000_000_006));
+        assert_eq!(view.command_runs("git-lfs"), (1, 1_700_000_000_004));
+        assert_eq!(view.command_runs("gi"), (0, 0));
+        assert_eq!(view.command_runs("gauge"), (0, 0));
+        assert!(view.is_complete());
     }
 
     #[test]

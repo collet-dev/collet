@@ -548,11 +548,11 @@ fn stride_r1a_tab_popup_and_r1d_ctrl_r_drawer_match_plates_and_pass_full_audit()
     let items = sample_tab_candidates();
     let render_r1a = |geom: ViewportGeom, toks: &SemanticTokens, _tier: ColorTier| {
         let opts = CompletionCardOpts {
-            cmd_label: "cargo test",
+            title: "completions",
+            subtitle: "· cargo test",
             matched_prefix: "--",
             items: &items,
             selected: 0,
-            source_hint: "static spec · 0.1 ms",
             max_cols: geom.cols,
             max_visible: 8,
         };
@@ -625,11 +625,11 @@ fn stride_r1a_tab_popup_and_r1d_ctrl_r_drawer_match_plates_and_pass_full_audit()
 
     // INV-NO-COLOR paired state differentiation: selection index 0 vs index 1 in R1a card
     let opts0 = CompletionCardOpts {
-        cmd_label: "cargo test",
+        title: "completions",
+        subtitle: "· cargo test",
         matched_prefix: "--",
         items: &items,
         selected: 0,
-        source_hint: "static spec · 0.1 ms",
         max_cols: 80,
         max_visible: 6,
     };
@@ -649,11 +649,11 @@ fn vt_sim_inline_tab_popup_teardown_leaves_zero_residual_rows() {
     let tokens = SemanticTokens::for_palette(PaletteId::StropCopper);
     let items = sample_tab_candidates();
     let opts = CompletionCardOpts {
-        cmd_label: "cargo test",
+        title: "completions",
+        subtitle: "· cargo test",
         matched_prefix: "--",
         items: &items,
         selected: 0,
-        source_hint: "static spec · 0.1 ms",
         max_cols: 80,
         max_visible: 5,
     };

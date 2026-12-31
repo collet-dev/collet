@@ -15,14 +15,14 @@ use crate::prompt_grid::{PromptGridMeta, render_prompt_grid};
 const CARD_KEYCHORDS: [KeyChord<'static>; 4] = [
     KeyChord {
         key: "Tab",
-        label: "cycle",
-        short_label: Some("next"),
+        label: "next",
+        short_label: None,
         rank: 0,
     },
     KeyChord {
         key: "S-Tab",
-        label: "prev",
-        short_label: Some("prv"),
+        label: "previous",
+        short_label: Some("prev"),
         rank: 1,
     },
     KeyChord {
@@ -33,7 +33,7 @@ const CARD_KEYCHORDS: [KeyChord<'static>; 4] = [
     },
     KeyChord {
         key: "Esc",
-        label: "dismiss",
+        label: "close",
         short_label: Some("esc"),
         rank: 0,
     },
@@ -42,11 +42,13 @@ const CARD_KEYCHORDS: [KeyChord<'static>; 4] = [
 /// Rendering parameters for [`render_completion_card`] (`7` fields <= 12).
 #[derive(Debug, Clone, Copy)]
 pub struct CompletionCardOpts<'a> {
-    pub cmd_label: &'a str,
+    /// What is listed, in bold: `commands` or `completions`.
+    pub title: &'a str,
+    /// What it is listed for, after the title: `matching gau` or `· cargo test`.
+    pub subtitle: &'a str,
     pub matched_prefix: &'a str,
     pub items: &'a [CompletionItem],
     pub selected: usize,
-    pub source_hint: &'a str,
     pub max_cols: u16,
     pub max_visible: u16,
 }
@@ -61,7 +63,7 @@ pub fn render_completion_card(
     let card_w = opts.max_cols.saturating_sub(2).clamp(32, 94);
     let max_vis = usize::from(opts.max_visible.clamp(1, 8));
     let vis_count = opts.items.len().min(max_vis).max(1);
-    let card_h = u16::try_from(vis_count.saturating_add(5)).unwrap_or(13);
+    let card_h = u16::try_from(vis_count.saturating_add(4)).unwrap_or(12);
 
     let surface = SgrStyle::fg(tokens.inks.ink).with_bg(tokens.planes.surface);
     let mut grid = CellGrid::new(card_w, card_h);
@@ -73,7 +75,7 @@ pub fn render_completion_card(
     let scroll = compute_scroll(opts.selected, vis_count, opts.items.len());
     for slot in 0..vis_count {
         let idx = scroll.saturating_add(slot);
-        let row = u16::try_from(slot.saturating_add(2)).unwrap_or(2);
+        let row = u16::try_from(slot.saturating_add(1)).unwrap_or(1);
         if let Some(item) = opts.items.get(idx) {
             paint_candidate_row(
                 &mut grid,
@@ -88,7 +90,7 @@ pub fn render_completion_card(
 
     paint_footer_divider(&mut grid, card_h.saturating_sub(3), tokens);
     let footer_row = card_h.saturating_sub(2);
-    paint_card_footer(&mut grid, footer_row, opts.source_hint, tokens);
+    paint_card_footer(&mut grid, footer_row, tokens);
     paint_bottom_border(&mut grid, card_h.saturating_sub(1), tokens);
 
     (grid, footer_row)
@@ -163,7 +165,8 @@ fn paint_top_border(grid: &mut CellGrid, opts: &CompletionCardOpts<'_>, tokens: 
     let cnt_st = SgrStyle::fg(tokens.inks.secondary).with_bg(bg);
 
     let mut x = grid.put_str(0, 0, w, "╭─ ", border_st);
-    x = x.saturating_add(grid.put_str(x, 0, w.saturating_sub(x), "completions", title_st));
+    let title = sanitize(opts.title);
+    x = x.saturating_add(grid.put_str(x, 0, w.saturating_sub(x), &title, title_st));
 
     let total = opts.items.len();
     let sel_1 = opts.selected.saturating_add(1).min(total.max(1));
@@ -171,9 +174,9 @@ fn paint_top_border(grid: &mut CellGrid, opts: &CompletionCardOpts<'_>, tokens: 
     let count_w = u16::try_from(display_width_sanitized(&count_txt)).unwrap_or(0);
     let right_start = w.saturating_sub(1).saturating_sub(count_w);
 
-    let clean_cmd = sanitize(opts.cmd_label);
-    if !clean_cmd.is_empty() {
-        let sub = format!(" · {clean_cmd} ");
+    let clean_sub = sanitize(opts.subtitle);
+    if !clean_sub.is_empty() {
+        let sub = format!(" {clean_sub} ");
         let sub_w = u16::try_from(display_width_sanitized(&sub)).unwrap_or(0);
         if x.saturating_add(sub_w).saturating_add(2) < right_start {
             x = x.saturating_add(grid.put_str(x, 0, sub_w, &sub, cmd_st));
@@ -246,65 +249,75 @@ fn paint_candidate_row(
     let label_budget = (w / 4).clamp(14, 22).min(inner_end.saturating_sub(5));
     let label_clean = sanitize(&item.display);
     let label_fit = cut::fit(CutMode::Back, usize::from(label_budget), &label_clean);
-    let prefix_bytes = matched_prefix_bytes(&label_fit, matched_prefix);
-    let hi_st = if is_sel {
-        SgrStyle::fg(tokens.inks.ink).with_bg(bg).with_bold()
-    } else {
-        SgrStyle::fg(tokens.accents.focus).with_bg(bg).with_bold()
-    };
+    // Matched letters are bold and underlined, so they also show without colour.
+    let hi_st = SgrStyle::fg(tokens.inks.ink)
+        .with_bg(bg)
+        .with_bold()
+        .with_underline();
     let rest_st = if is_sel {
         SgrStyle::fg(tokens.inks.ink).with_bg(bg)
     } else {
         SgrStyle::fg(tokens.inks.secondary).with_bg(bg)
     };
+    let label_end = 4u16.saturating_add(label_budget);
     let mut lx: u16 = 4;
-    if prefix_bytes > 0
-        && let Some(pre) = label_fit.get(..prefix_bytes)
-    {
-        lx = lx.saturating_add(grid.put_str(lx, row, label_budget, pre, hi_st));
-    }
-    if let Some(rest) = label_fit.get(prefix_bytes..)
-        && !rest.is_empty()
-    {
-        let rem = 4u16.saturating_add(label_budget).saturating_sub(lx);
-        grid.put_str(lx, row, rem, rest, rest_st);
+    for (text, hit) in matched_runs(&label_fit, matched_prefix) {
+        let st = if hit { hi_st } else { rest_st };
+        lx = lx.saturating_add(grid.put_str(lx, row, label_end.saturating_sub(lx), &text, st));
     }
 
-    let kind_col = 4u16.saturating_add(label_budget).saturating_add(2);
-    if kind_col.saturating_add(5) < inner_end {
+    let desc_st = if is_sel {
+        SgrStyle::fg(tokens.inks.ink).with_bg(bg)
+    } else {
+        SgrStyle::fg(tokens.inks.muted).with_bg(bg)
+    };
+    let kind_col = label_end.saturating_add(2);
+    if let Some((place, status)) = item.desc.split_once('\t') {
+        // A command: where it lives, then whether it has been run (no kind tag needed).
+        let place_w = inner_end.saturating_sub(kind_col).min(PLACE_COL_WIDTH);
+        let place_fit = cut::fit_front(usize::from(place_w), place);
+        grid.put_str(kind_col, row, place_w, &place_fit, desc_st);
+        let status_col = kind_col.saturating_add(place_w).saturating_add(2);
+        if status_col < inner_end {
+            let status_w = inner_end.saturating_sub(status_col);
+            let status_fit = cut::fit_back(usize::from(status_w), status);
+            grid.put_str(status_col, row, status_w, &status_fit, desc_st);
+        }
+    } else if kind_col.saturating_add(5) < inner_end {
         let (ktag, kcolor) = kind_tag_and_color(item.kind, tokens);
         grid.put_str(kind_col, row, 4, ktag, SgrStyle::fg(kcolor).with_bg(bg));
         let desc_col = kind_col.saturating_add(6);
         if desc_col < inner_end && !item.desc.is_empty() {
             let desc_w = inner_end.saturating_sub(desc_col);
-            let desc_fit = cut::fit_back(usize::from(desc_w), &sanitize(&item.desc));
-            let desc_st = if is_sel {
-                SgrStyle::fg(tokens.inks.ink).with_bg(bg)
-            } else {
-                SgrStyle::fg(tokens.inks.muted).with_bg(bg)
-            };
+            let desc_fit = cut::fit_back(usize::from(desc_w), &item.desc);
             grid.put_str(desc_col, row, desc_w, &desc_fit, desc_st);
         }
     }
 }
 
-fn matched_prefix_bytes(label: &str, prefix: &str) -> usize {
-    let needle = prefix.trim_start_matches(['"', '\'']);
-    if needle.is_empty() {
-        return 0;
-    }
-    let mut l_chars = label.char_indices();
-    let mut end: usize = 0;
-    for pc in needle.chars() {
-        let Some((idx, lc)) = l_chars.next() else {
-            return 0;
-        };
-        if !lc.eq_ignore_ascii_case(&pc) {
-            return 0;
+/// Width of the "where it lives" column of a command row.
+const PLACE_COL_WIDTH: u16 = 22;
+
+/// Split `label` into runs of matched and unmatched text for the letters of `typed`, taken
+/// in order (`gau` marks `ga` and `u` in `gawkbug`). Nothing is marked unless every letter
+/// of `typed` is found, so a path prefix such as `src/ma` never marks stray letters.
+fn matched_runs(label: &str, typed: &str) -> Vec<(String, bool)> {
+    let needle = typed.trim_start_matches(['"', '\'']);
+    let mut runs: Vec<(String, bool)> = Vec::new();
+    let mut wanted = needle.chars().peekable();
+    for ch in label.chars() {
+        let hit = wanted
+            .next_if(|want| want.eq_ignore_ascii_case(&ch))
+            .is_some();
+        match runs.last_mut() {
+            Some((text, last_hit)) if *last_hit == hit => text.push(ch),
+            _ => runs.push((ch.to_string(), hit)),
         }
-        end = idx.saturating_add(lc.len_utf8());
     }
-    end
+    if wanted.peek().is_some() {
+        return vec![(label.to_string(), false)];
+    }
+    runs
 }
 
 const fn kind_tag_and_color(
@@ -324,18 +337,11 @@ const fn kind_tag_and_color(
     }
 }
 
-fn paint_card_footer(
-    grid: &mut CellGrid,
-    row: u16,
-    source_hint: &str,
-    tokens: &SemanticTokens,
-) -> KeycapPlan {
+fn paint_card_footer(grid: &mut CellGrid, row: u16, tokens: &SemanticTokens) -> KeycapPlan {
     let w = grid.cols();
     let bg = tokens.planes.surface;
     let usable = w.saturating_sub(4);
-    let hint_clean = sanitize(source_hint);
-    let right_w = u16::try_from(display_width_sanitized(&hint_clean)).unwrap_or(0);
-    let plan = fit_keycap_rail(usable, 0, &CARD_KEYCHORDS, right_w);
+    let plan = fit_keycap_rail(usable, 0, &CARD_KEYCHORDS, 0);
 
     let chip_st = SgrStyle::fg(tokens.accents.focus)
         .with_bg(tokens.planes.raised)
@@ -361,11 +367,114 @@ fn paint_card_footer(
         let lw = u16::try_from(display_width_sanitized(&lbl)).unwrap_or(0);
         x = x.saturating_add(grid.put_str(x, row, lw, &lbl, lbl_st));
     }
-
-    if plan.show_right && right_w > 0 {
-        let rx = w.saturating_sub(3).saturating_sub(right_w);
-        let hint_st = SgrStyle::fg(tokens.inks.faint).with_bg(bg).with_dim();
-        grid.put_str(rx, row, right_w, &hint_clean, hint_st);
-    }
     plan
+}
+
+#[cfg(test)]
+mod tests {
+    use collet_term::PaletteId;
+
+    use super::*;
+
+    fn row_text(grid: &CellGrid, row: u16) -> String {
+        (0..grid.cols())
+            .filter_map(|col| grid.get(col, row))
+            .map(|cell| grid.cell_str(cell))
+            .collect()
+    }
+
+    fn underlined(grid: &CellGrid, row: u16) -> String {
+        (0..grid.cols())
+            .filter_map(|col| grid.get(col, row))
+            .filter(|cell| cell.style.underline && cell.style.bold)
+            .map(|cell| grid.cell_str(cell))
+            .collect()
+    }
+
+    fn command(name: &str, desc: &str) -> CompletionItem {
+        CompletionItem {
+            insert: name.to_string(),
+            display: name.to_string(),
+            desc: desc.to_string(),
+            kind: CompletionKind::Command,
+            score: 0,
+        }
+    }
+
+    #[test]
+    fn command_card_shows_where_a_command_lives_and_whether_it_was_run() {
+        let tokens = SemanticTokens::for_palette(PaletteId::ColletDark);
+        let items = [
+            command("gauge", "~/.local/bin\tnot run yet"),
+            command("gawkbug", "/usr/bin\tran 2 times, 3 weeks ago"),
+            command("gapplication", "/usr/bin\t"),
+        ];
+        let opts = CompletionCardOpts {
+            title: "commands",
+            subtitle: "matching gau",
+            matched_prefix: "gau",
+            items: &items,
+            selected: 0,
+            max_cols: 120,
+            max_visible: 8,
+        };
+        let (grid, footer_row) = render_completion_card(&opts, &tokens);
+        assert!(grid.is_well_formed());
+        // Title, three candidates directly below it, divider, keys, bottom border.
+        assert_eq!((grid.cols(), grid.rows(), footer_row), (94, 7, 5));
+
+        let title = row_text(&grid, 0);
+        assert!(title.starts_with("╭─ commands matching gau ─"), "{title}");
+        assert!(title.ends_with(" 1 / 3 ╮"), "{title}");
+
+        let first = row_text(&grid, 1);
+        assert!(first.starts_with("│ ▌ gauge "), "{first}");
+        assert_eq!(
+            first.find("~/.local/bin"),
+            first.find("gauge").map(|x| x + 24)
+        );
+        assert!(first.contains("not run yet"), "{first}");
+        let second = row_text(&grid, 2);
+        assert!(second.contains("/usr/bin "), "{second}");
+        assert!(second.contains("ran 2 times, 3 weeks ago"), "{second}");
+        // No kind tag column: every row here is a command.
+        assert!(!first.contains("cmd") && !second.contains("cmd"));
+
+        // Matched letters are marked in order, without relying on colour.
+        assert_eq!(underlined(&grid, 1), "gau");
+        assert_eq!(underlined(&grid, 2), "gau");
+        assert_eq!(matched_runs("gawkbug", "gau").len(), 4);
+        // `gapplication` lacks a `u`: a partial match marks nothing.
+        assert_eq!(underlined(&grid, 3), "");
+
+        let keys = row_text(&grid, footer_row);
+        for label in ["Tab  next", "S-Tab  previous", "↵  insert", "Esc  close"] {
+            assert!(keys.contains(label), "{keys}");
+        }
+    }
+
+    #[test]
+    fn narrow_card_drops_the_history_column_before_the_place() {
+        let tokens = SemanticTokens::for_palette(PaletteId::ColletDark);
+        let items = [command(
+            "explorer.exe",
+            "/mnt/c/Users/someone/AppData/Local/Microsoft/WindowsApps\tnot run yet",
+        )];
+        let opts = CompletionCardOpts {
+            title: "commands",
+            subtitle: "matching expl",
+            matched_prefix: "expl",
+            items: &items,
+            selected: 0,
+            max_cols: 40,
+            max_visible: 8,
+        };
+        let (grid, _) = render_completion_card(&opts, &tokens);
+        assert!(grid.is_well_formed());
+        let row = row_text(&grid, 1);
+        // The end of a long directory is the informative part, so the front is cut.
+        assert!(row.contains("…") && row.contains("WindowsApps"), "{row}");
+        assert!(!row.contains("not run"), "{row}");
+        assert_eq!(row.chars().count(), usize::from(grid.cols()));
+    }
 }

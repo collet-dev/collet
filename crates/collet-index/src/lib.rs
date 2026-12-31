@@ -4,6 +4,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod age;
 pub mod bash_highlight;
 pub mod bash_lex;
 pub mod complete;
@@ -34,6 +35,7 @@ pub mod types;
 
 pub use collet_term::redact;
 
+pub use age::relative_age;
 pub use bash_highlight::{HighlightRole, HighlightSpan, tokenize_for_highlight};
 pub use bash_lex::{Completeness, IncompleteReason, check_completeness, compute_auto_indent};
 pub use complete::{
@@ -74,8 +76,9 @@ pub use pick_record::{
     resolve_json_field, select_projected, select_records, split_input_records,
 };
 pub use prefix::{
-    IndexSnapshotView, PrefixEntry, PrefixEntryRef, SNAPSHOT_MAGIC, SNAPSHOT_VERSION, SnapshotIter,
-    encode_snapshot, is_drvfs_command_name, suggest_command, suggest_from_entries,
+    IndexSnapshotView, PrefixEntry, PrefixEntryRef, SNAPSHOT_MAGIC, SNAPSHOT_MAX_ENTRIES,
+    SNAPSHOT_VERSION, SnapshotIter, encode_snapshot, is_drvfs_command_name, suggest_command,
+    suggest_from_entries,
 };
 pub use prompt::{
     GIT_STATUS_CONFLICTED, GIT_STATUS_DELETED, GIT_STATUS_MODIFIED, GIT_STATUS_STAGED,

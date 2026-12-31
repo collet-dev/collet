@@ -2516,7 +2516,7 @@ fn stride_libstride_sigint_erases_popup_and_vi_status_strip_pty() {
     // 1. Open the Tab popup, then Ctrl-C: no part of the card may stay under the new prompt.
     writer.write_all(b"cargo --\t").expect("cargo -- Tab");
     writer.flush().expect("flush Tab");
-    wait_marker(b"dismiss", mark, &mut session_bytes);
+    wait_marker(b"close", mark, &mut session_bytes);
     assert!(
         screen(&session_bytes).contains("completions"),
         "popup must be open"
@@ -2530,7 +2530,7 @@ fn stride_libstride_sigint_erases_popup_and_vi_status_strip_pty() {
         shown.contains("cargo --^C"),
         "line was interrupted:\n{shown}"
     );
-    for stale in ["completions", "dismiss", "\u{256f}", "\u{2502}"] {
+    for stale in ["completions", "close", "\u{256f}", "\u{2502}"] {
         assert!(
             !shown.contains(stale),
             "popup remnant {stale:?} left on screen after Ctrl-C:\n{shown}"

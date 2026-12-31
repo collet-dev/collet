@@ -80,21 +80,32 @@ unsafe extern "C" {
     fn clock_gettime(clock: c_int, ts: *mut Timespec) -> c_int;
 }
 
-/// `CLOCK_MONOTONIC` on Linux.
+/// `CLOCK_REALTIME` and `CLOCK_MONOTONIC` on Linux.
+const CLOCK_REALTIME: c_int = 0;
 const CLOCK_MONOTONIC: c_int = 1;
 
 /// Microseconds on the monotonic clock.
+pub(crate) fn monotonic_us() -> u64 {
+    clock_us(CLOCK_MONOTONIC)
+}
+
+/// Wall-clock time in Unix milliseconds.
+pub(crate) fn realtime_ms() -> u64 {
+    clock_us(CLOCK_REALTIME) / 1_000
+}
+
+/// Read `clock` in microseconds.
 ///
 /// libc is called directly: rustix's `clock_gettime` links its vDSO parser and `std`'s
 /// `Instant` its error formatting, each about 2 KiB of the 512 KiB budget.
-pub(crate) fn monotonic_us() -> u64 {
+fn clock_us(clock: c_int) -> u64 {
     let mut ts = Timespec {
         tv_sec: 0,
         tv_nsec: 0,
     };
     // SAFETY: `ts` is a valid, writable `struct timespec` (two 64-bit fields on the
     // 64-bit Linux targets this library builds for) for the duration of the call.
-    let rc = unsafe { clock_gettime(CLOCK_MONOTONIC, &raw mut ts) };
+    let rc = unsafe { clock_gettime(clock, &raw mut ts) };
     if rc != 0 {
         return 0;
     }

@@ -312,9 +312,10 @@ impl StrideSession {
             cwd: Path::new(&self.locality.cwd),
             home_dir: &self.display.paths.home_dir,
             specs_dir: Path::new(&self.display.paths.specs_dir),
-            path_cmds: &self.path_cache.cmds,
+            path: &self.path_cache,
+            index: &self.index.bytes,
         };
-        let (ctx, items, source_label, elapsed_us) = resolve_completions(&query, compreply);
+        let (ctx, items) = resolve_completions(&query, compreply);
         if items.is_empty() {
             if self.popup.active {
                 self.popup.close();
@@ -341,8 +342,6 @@ impl StrideSession {
         self.popup.ctx = ctx;
         self.popup.items = items;
         self.popup.selected = 0;
-        self.popup.source_label = source_label;
-        self.popup.elapsed_us = elapsed_us;
         self.popup.active = true;
         SessionStep::Redraw(self.render_current_frame(false))
     }
@@ -729,6 +728,74 @@ mod tests {
         let _ = session.handle_input_event(tab());
         assert!(session.popup.active);
         assert_eq!(session.popup.items.len(), 3);
+    }
+
+    #[test]
+    fn command_list_says_where_each_command_lives_and_whether_it_was_run() {
+        use crate::bash_abi::realtime_ms;
+        use crate::path_cache::PathDir;
+
+        let tab = || InputEvent::Key {
+            code: KeyCode::Tab,
+            mods: Modifiers::NONE,
+        };
+        let descs = |session: &StrideSession| -> Vec<String> {
+            let items = session.popup.items.iter();
+            items.map(|i| format!("{} {}", i.display, i.desc)).collect()
+        };
+        let mut session = StrideSession::new();
+        session.set_layout_metrics(120, 2, None);
+        session.display.paths.home_dir = "/home/zq".to_string();
+        // `zq-gauge` is in two directories: the first on `$PATH` is the one Bash runs.
+        session.path_cache.dirs = vec![
+            PathDir::listing("/home/zq/.local/bin", &["zq-gauge"]),
+            PathDir::listing("/home/zqx/bin", &["zq-gate"]),
+            PathDir::listing("/usr/bin", &["zq-gauge", "zq-gawk"]),
+        ];
+        session.path_cache.cmds = ["zq-gate", "zq-gauge", "zq-gawk"]
+            .map(String::from)
+            .to_vec();
+
+        // No history snapshot loaded: the place is known, the history column stays empty.
+        session.editor.set_buffer("zq-ga");
+        let _ = session.handle_input_event(tab());
+        assert_eq!(
+            descs(&session),
+            [
+                "zq-gate /home/zqx/bin\t",
+                "zq-gawk /usr/bin\t",
+                "zq-gauge ~/.local/bin\t"
+            ]
+        );
+
+        // With a (complete) snapshot: run counts and age, or "not run yet".
+        let mut gawk = seed_entry(1, "zq-gawk -f x.awk");
+        gawk.last_seen_unix_ms = realtime_ms().saturating_sub(21 * 86_400_000);
+        let mut gate = seed_entry(2, "sudo zq-gate");
+        gate.exec_count = 1;
+        gate.last_seen_unix_ms = realtime_ms().saturating_sub(5 * 60_000);
+        let mentions = seed_entry(3, "echo zq-gauge");
+        session
+            .index
+            .load_bytes(encode_snapshot(&[mentions, gate, gawk], 1_700_000_000_000));
+        session.popup.close();
+        session.editor.set_buffer("zq-ga");
+        let SessionStep::Redraw(frame) = session.handle_input_event(tab()) else {
+            panic!("expected popup redraw");
+        };
+        assert_eq!(
+            descs(&session),
+            [
+                "zq-gate /home/zqx/bin\tran once, 5 min ago",
+                "zq-gawk /usr/bin\tran 3 times, 3 weeks ago",
+                "zq-gauge ~/.local/bin\tnot run yet"
+            ]
+        );
+        let frame = String::from_utf8(frame).expect("utf8");
+        assert!(frame.contains("commands"), "{frame:?}");
+        assert!(frame.contains("matching zq-ga"), "{frame:?}");
+        assert!(frame.contains("not run yet"), "{frame:?}");
+        assert!(!frame.contains(" ms"), "no timing hint: {frame:?}");
     }
 
     #[test]

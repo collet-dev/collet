@@ -110,6 +110,15 @@ impl PathCache {
             .is_ok()
     }
 
+    /// The first `$PATH` directory holding `cmd`, which is the one Bash would run it
+    /// from (`0` syscalls: a binary search per directory).
+    pub fn home_of(&self, cmd: &str) -> Option<&str> {
+        self.dirs
+            .iter()
+            .find(|d| d.names.binary_search_by(|n| n.as_str().cmp(cmd)).is_ok())
+            .map(|d| d.path.as_str())
+    }
+
     /// Rebuild the directory list for a new `$PATH`, keeping what is already known about
     /// each directory so a slow mount is still read at most once per session.
     fn relist(&mut self, path_env: &str) {
@@ -143,6 +152,17 @@ impl PathCache {
 }
 
 impl PathDir {
+    /// A directory already read, for tests of code that only looks commands up.
+    #[cfg(test)]
+    pub(crate) fn listing(path: &str, names: &[&str]) -> Self {
+        Self {
+            path: path.to_string(),
+            names: names.iter().map(ToString::to_string).collect(),
+            scanned: true,
+            ..Self::default()
+        }
+    }
+
     /// Read the directory once: `getdents64` only on slow mounts, plus one `access()`
     /// per candidate on native ones.
     fn scan(&mut self) {

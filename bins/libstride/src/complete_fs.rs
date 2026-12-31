@@ -7,14 +7,15 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use collet_index::{
-    BASH_BUILTINS, CompletionContext, CompletionItem, CompletionKind, UserCommandSpec,
-    collect_spec_candidates, has_builtin_spec, parse_completion_context, parse_user_spec_toml,
-    quote_shell_candidate, rank_completions,
+    BASH_BUILTINS, CompletionContext, CompletionItem, CompletionKind, IndexSnapshotView,
+    UserCommandSpec, collect_spec_candidates, has_builtin_spec, parse_completion_context,
+    parse_user_spec_toml, quote_shell_candidate, rank_completions, relative_age,
 };
 use rustix::fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags, open, statat};
 use rustix::io::{Errno, read};
 
-use crate::bash_abi::monotonic_us;
+use crate::bash_abi::{monotonic_us, realtime_ms};
+use crate::path_cache::PathCache;
 
 const PATH_SCAN_BUDGET_US: u64 = 25_000;
 const MAX_DIR_ENTRIES: usize = 2_048;
@@ -57,7 +58,9 @@ pub struct Tier2Query<'a> {
     pub cwd: &'a Path,
     pub home_dir: &'a str,
     pub specs_dir: &'a Path,
-    pub path_cmds: &'a [String],
+    pub(crate) path: &'a PathCache,
+    /// The loaded `stride-index.bin` bytes (empty when there is none).
+    pub index: &'a [u8],
 }
 
 /// Check whether `ctx` has no Tier 2 static/user spec and should lazily query Bash `COMPREPLY`.
@@ -77,22 +80,51 @@ pub fn should_query_compreply(ctx: &CompletionContext, specs_dir: &Path) -> bool
 pub fn resolve_completions(
     query: &Tier2Query<'_>,
     compreply: &[String],
-) -> (CompletionContext, Vec<CompletionItem>, &'static str, u64) {
-    let t0 = monotonic_us();
+) -> (CompletionContext, Vec<CompletionItem>) {
     let ctx = parse_completion_context(query.line, query.cursor_byte);
     let mut raw = Vec::new();
-    let source_label = if ctx.is_var {
+    if ctx.is_var {
         complete_env_vars(&ctx.prefix, &mut raw);
-        "env vars"
     } else if ctx.word_index == 0 && !ctx.is_path_like {
-        complete_commands(query.path_cmds, &mut raw);
-        "$PATH cache"
+        complete_commands(&query.path.cmds, &mut raw);
     } else {
-        collect_arg_candidates(&ctx, query, compreply, &mut raw)
-    };
-    let ranked = rank_completions(&ctx.prefix, raw, MAX_POPUP_ITEMS);
-    let elapsed_us = monotonic_us().saturating_sub(t0);
-    (ctx, ranked, source_label, elapsed_us)
+        collect_arg_candidates(&ctx, query, compreply, &mut raw);
+    }
+    let mut ranked = rank_completions(&ctx.prefix, raw, MAX_POPUP_ITEMS);
+    describe_commands(&mut ranked, query);
+    (ctx, ranked)
+}
+
+/// Say where each listed command lives and whether it has been run, from what is already
+/// in memory: the `$PATH` cache and the history snapshot. Nothing is read or `stat()`-ed.
+///
+/// The description becomes `<place>\t<history>`, which the card lays out in two columns.
+/// "not run yet" is claimed only when the snapshot holds the whole history.
+fn describe_commands(items: &mut [CompletionItem], query: &Tier2Query<'_>) {
+    let view = IndexSnapshotView::parse(query.index);
+    let now_ms = realtime_ms();
+    for item in items {
+        let place = match item.kind {
+            CompletionKind::Builtin => "builtin",
+            CompletionKind::Command => query.path.home_of(&item.insert).unwrap_or(""),
+            _ => continue,
+        };
+        let place = match place.strip_prefix(query.home_dir) {
+            Some(rest) if !query.home_dir.is_empty() && rest.starts_with('/') => {
+                format!("~{rest}")
+            }
+            _ => place.to_string(),
+        };
+        let history = match view.map(|v| (v.command_runs(&item.insert), v.is_complete())) {
+            Some(((1, last), _)) => format!("ran once, {}", relative_age(now_ms, last)),
+            Some(((runs @ 2.., last), _)) => {
+                format!("ran {runs} times, {}", relative_age(now_ms, last))
+            }
+            Some((_, true)) => "not run yet".to_string(),
+            _ => String::new(),
+        };
+        item.desc = format!("{place}\t{history}");
+    }
 }
 
 fn collect_arg_candidates(
@@ -100,31 +132,17 @@ fn collect_arg_candidates(
     query: &Tier2Query<'_>,
     compreply: &[String],
     raw: &mut Vec<CompletionItem>,
-) -> &'static str {
-    let mut source: &'static str = "native";
+) {
     let user_specs = load_user_specs(query.specs_dir);
     let (spec_cands, wants_git) = collect_spec_candidates(ctx, &user_specs);
-    if !spec_cands.is_empty() {
-        source = "static spec";
-        raw.extend(spec_cands);
-    }
+    raw.extend(spec_cands);
     if wants_git && !ctx.prefix.starts_with('-') {
         complete_git_refs(query.cwd, raw);
-        if source == "native" {
-            source = "direct .git";
-        }
     }
-    if !compreply.is_empty() {
-        push_compreply(compreply, raw);
-        source = "COMPREPLY";
-    }
+    push_compreply(compreply, raw);
     if !ctx.prefix.starts_with('-') || ctx.is_path_like {
         complete_fs_paths(&ctx.prefix, query.cwd, query.home_dir, raw);
-        if source == "native" {
-            source = "fs paths";
-        }
     }
-    source
 }
 
 fn push_compreply(compreply: &[String], raw: &mut Vec<CompletionItem>) {

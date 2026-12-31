@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 
 use collet_index::{
     HistoryItemWire, HistoryQueryReport, HistoryScopeWire, JumpQueryReport, PersistDecision,
-    PrefixEntry, blake3_128_bytes, decide_persist, encode_snapshot, step_frecency,
+    PrefixEntry, SNAPSHOT_MAX_ENTRIES, blake3_128_bytes, decide_persist, encode_snapshot,
+    step_frecency,
 };
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, params};
 
@@ -20,7 +21,6 @@ use crate::wal_query;
 
 const SCHEMA_VERSION: i32 = 1;
 pub const DEFAULT_MAX_EVENTS: u64 = 50_000;
-const SNAPSHOT_MAX_ENTRIES: usize = 8_192;
 
 const SCHEMA_DDL: &str = r#"
 CREATE TABLE IF NOT EXISTS history_commands (

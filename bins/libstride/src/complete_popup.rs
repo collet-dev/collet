@@ -17,15 +17,13 @@ pub use crate::complete_fs::{Tier2Query, resolve_completions, should_query_compr
 
 const MAX_VISIBLE_ROWS: u16 = 8;
 
-/// Interactive inline Tab completion popup state (`7` fields <= 12).
+/// Interactive inline Tab completion popup state (`5` fields <= 12).
 #[derive(Debug, Clone)]
 pub struct CompletionPopup {
     pub active: bool,
     pub ctx: CompletionContext,
     pub items: Vec<CompletionItem>,
     pub selected: usize,
-    pub source_label: &'static str,
-    pub elapsed_us: u64,
     pub card_rows: usize,
 }
 
@@ -36,8 +34,6 @@ impl Default for CompletionPopup {
             ctx: parse_completion_context("", 0),
             items: Vec::new(),
             selected: 0,
-            source_label: "native",
-            elapsed_us: 0,
             card_rows: 0,
         }
     }
@@ -79,24 +75,19 @@ impl CompletionPopup {
     /// Build the `R1a` rounded `CellGrid` card for the current popup state.
     #[must_use]
     pub fn build_card(&self, term_cols: u16, tokens: &SemanticTokens) -> CellGrid {
-        let ms_tenths = (self.elapsed_us / 100).max(1);
-        let hint = format!(
-            "{} · {}.{} ms",
-            self.source_label,
-            ms_tenths / 10,
-            ms_tenths % 10
-        );
-        let cmd_label = if self.ctx.word_index == 0 {
-            "command"
+        let (title, subtitle) = if self.ctx.word_index != 0 {
+            ("completions", format!("· {}", self.ctx.cmd_name))
+        } else if self.ctx.prefix.is_empty() {
+            ("commands", String::new())
         } else {
-            self.ctx.cmd_name.as_str()
+            ("commands", format!("matching {}", self.ctx.prefix))
         };
         let opts = CompletionCardOpts {
-            cmd_label,
+            title,
+            subtitle: &subtitle,
             matched_prefix: &self.ctx.prefix,
             items: &self.items,
             selected: self.selected,
-            source_hint: &hint,
             max_cols: term_cols,
             max_visible: MAX_VISIBLE_ROWS,
         };
