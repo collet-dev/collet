@@ -21,6 +21,7 @@ pub mod editor_view;
 pub mod frecency;
 pub mod fuzzy;
 pub mod hash;
+pub mod mounts;
 pub mod pick_record;
 pub mod prefix;
 pub mod prompt;
@@ -65,6 +66,7 @@ pub use fuzzy::{
     score_single, smart_case_byte_eq, subsequence_window,
 };
 pub use hash::{blake3_128_bytes, blake3_128_pair};
+pub use mounts::{parse_slow_mounts, path_on_slow_mount};
 pub use pick_record::{
     PickInputMode, PickRecord, build_pick_records, emit_selected_records, format_emitted_record,
     parse_col_list, parse_emit_cols, parse_show_fields, project_cols, project_record,

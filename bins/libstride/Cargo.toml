@@ -30,3 +30,6 @@ collet-index.workspace = true
 collet-term.workspace = true
 collet-tui.workspace = true
 rustix.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

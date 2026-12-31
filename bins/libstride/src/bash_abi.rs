@@ -162,6 +162,39 @@ pub(crate) fn resolve_sym(name: &'static [u8]) -> Option<*mut c_void> {
     if ptr.is_null() { None } else { Some(ptr) }
 }
 
+/// Let Readline act on a signal it caught while this library, not `rl_getc`, was running.
+///
+/// `rl_getc` runs the application's signal hook only after an interrupted `read()`. A
+/// `Ctrl-C` that lands during the idle `$PATH` pass would otherwise be acknowledged but
+/// leave Bash waiting for one more key before it shows a new prompt. This repeats what
+/// `rl_getc` does on `EINTR`; for `SIGINT` Bash's hook jumps to its top level and does
+/// not return, so the caller must hold no lock.
+pub(crate) fn deliver_pending_signal() {
+    let (Some(pending), Some(check), Some(hook)) = (
+        resolve_sym(b"rl_pending_signal\0"),
+        resolve_sym(b"rl_check_signals\0"),
+        resolve_sym(b"rl_signal_event_hook\0"),
+    ) else {
+        return;
+    };
+    // SAFETY: Readline declares `int rl_pending_signal(void)`.
+    let pending: HookFn = unsafe { core::mem::transmute(pending) };
+    // SAFETY: Readline declares `void rl_check_signals(void)`.
+    let check: VoidFn = unsafe { core::mem::transmute(check) };
+    // SAFETY: Both are Readline entry points taking no arguments, called on Bash's thread.
+    if unsafe { pending() } == 0 {
+        return;
+    }
+    // SAFETY: As above; `rl_signal_event_hook` is a `rl_hook_func_t *` variable, read after
+    // `rl_check_signals` because Bash installs its hook from the signal handler.
+    unsafe {
+        check();
+        if let Some(run) = *hook.cast::<Option<HookFn>>() {
+            run();
+        }
+    }
+}
+
 pub(crate) fn read_bash_var(get_sv: GetStringValueFn, name: &'static [u8]) -> Option<String> {
     // SAFETY: `get_sv` is Bash's `get_string_value`; `name` is a static NUL-terminated C string.
     let ptr = unsafe { get_sv(name.as_ptr().cast::<c_char>()) };

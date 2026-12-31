@@ -11,6 +11,7 @@ mod caches;
 mod complete_fs;
 pub mod complete_popup;
 mod ffi;
+mod path_cache;
 pub mod render_2d;
 pub mod session;
 

@@ -61,3 +61,4 @@ Foundational decisions `D1`–`D5` are established in [RFC-0001 §6](../rfcs/000
 | **ADR-0002** | Strike unused `stride.toml` (RFC-0004 §6.5) in favor of explicit CLI flags & `COLLET_*` / `<TOOL>_*` environment variables | Accepted | [ADR-0002](0002-strike-stride-toml.md) |
 | **ADR-0003** | Relocate colliding `seam` / `gauge` single keys onto chords so list and text Vim motions stay prefix-free (`v0.6.0`) | Accepted | [ADR-0003](0003-vim-motion-key-relocations.md) |
 | **ADR-0004** | Fall back to the cached `$PATH` executables for `stride` ghost text on never-run commands; admit only `.exe` and extension-less names from DrvFS | Accepted | [ADR-0004](0004-path-command-ghost-fallback.md) |
+| **ADR-0005** | Refresh the `stride` `$PATH` cache per directory: `stat()` native directories at a prompt, read 9p/DrvFS directories once per session while Readline is idle | Accepted | [ADR-0005](0005-path-cache-refresh-by-directory.md) |

@@ -17,10 +17,11 @@ use collet_index::{
 use collet_term::{ColorTier, PaletteId, SemanticTokens};
 use collet_tui::{DECSCUSR_STEADY_BAR, InputEvent, KeyCode, KeyDecoder, Modifiers};
 
-use crate::caches::{IndexCache, PathCache, resolve_theme};
+use crate::caches::{IndexCache, resolve_theme};
 use crate::complete_popup::{
     CompletionPopup, Tier2Query, resolve_completions, should_query_compreply,
 };
+use crate::path_cache::PathCache;
 use crate::render_2d::{
     EditorFrameArgs, Frame2DState, append_osc52_yank, render_clear_transient, render_editor_frame,
 };
@@ -128,7 +129,7 @@ pub struct StrideSession {
     pub editor: LineEditor,
     pub locality: LocalityCtx,
     index: IndexCache,
-    path_cache: PathCache,
+    pub(crate) path_cache: PathCache,
     theme: (SemanticTokens, ColorTier),
     display: DisplayState,
     pub input: InputPipeline,

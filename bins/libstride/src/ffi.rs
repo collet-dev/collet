@@ -16,8 +16,8 @@ use rustix::stdio::stdout;
 
 use crate::bash_abi::{
     BUILTIN_ENABLED, BashBuiltin, BashSyms, EXECUTION_FAILURE, EXECUTION_SUCCESS, GetcFn, WordList,
-    collect_bash_env, first_arg, query_lazy_compreply, read_layout_metrics, read_rl_line,
-    resolve_bash_syms, stream_has_input, sync_rl_buffer, write_to_outstream,
+    collect_bash_env, deliver_pending_signal, first_arg, query_lazy_compreply, read_layout_metrics,
+    read_rl_line, resolve_bash_syms, stream_has_input, sync_rl_buffer, write_to_outstream,
 };
 use crate::session::{SessionStep, StrideSession};
 
@@ -236,6 +236,15 @@ fn stride_getc_inner(stream: *mut c_void) -> c_int {
     loop {
         if let Some(rl_ch) = drain_pending_events() {
             return rl_ch;
+        }
+        // Slow `$PATH` mounts are read here, one directory per pass and only while no key
+        // is waiting, so neither the prompt nor typing waits for `/mnt/c` (ADR-0005). A
+        // signal caught meanwhile is delivered before the next blocking read.
+        loop {
+            deliver_pending_signal();
+            if stream_has_input(stream, 0) || !lock_state().session.path_cache.scan_pending() {
+                break;
+            }
         }
         let Some(got_event) = read_next_decoded_event(stream, read_byte) else {
             return -1;

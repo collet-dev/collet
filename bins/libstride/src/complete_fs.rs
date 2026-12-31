@@ -437,7 +437,7 @@ fn load_user_specs(specs_dir: &Path) -> Vec<UserCommandSpec> {
     out
 }
 
-fn read_text_bounded(path: &Path, max_bytes: usize) -> Option<String> {
+pub(crate) fn read_text_bounded(path: &Path, max_bytes: usize) -> Option<String> {
     let fd = open(path, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty()).ok()?;
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
