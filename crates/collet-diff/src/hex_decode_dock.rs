@@ -141,9 +141,9 @@ pub(crate) fn paint_decode_dock(
     if hint_x < cols {
         let avail = cols.saturating_sub(hint_x).saturating_sub(2);
         let fold_msg = if doc.fold_zero_runs {
-            "0x00 bytes dimmed  ·  ≥32-byte zero runs auto-folded (press z to toggle)"
+            "0x00 bytes dimmed  ·  ≥32-byte zero runs auto-folded (press za to toggle)"
         } else {
-            "0x00 bytes dimmed  ·  zero-run folding expanded (press z to fold ≥32-byte runs)"
+            "0x00 bytes dimmed  ·  zero-run folding expanded (press za to fold ≥32-byte runs)"
         };
         let sec_fg = clamp_fg_for_bg(tokens.inks.secondary, surf, tokens, MIN_WCAG_CONTRAST_X100);
         let fitted = cut::fit_back(usize::from(avail), fold_msg);

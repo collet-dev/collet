@@ -6,6 +6,7 @@
 
 pub mod attribute;
 pub mod keymap;
+pub mod nav;
 pub mod net;
 pub mod parse;
 pub mod parse_sys;
@@ -38,6 +39,7 @@ pub use attribute::{
     container_scope_prefix, unescape_systemd_name,
 };
 pub use keymap::{GAUGE_KEYMAP, gauge_mode_for};
+pub use nav::{ListNav, TableLayout};
 pub use net::{
     BoundPortRow, RawKernelSocket, SocketProto, SocketState, join_listening_sockets,
     parse_socket_inode_link,

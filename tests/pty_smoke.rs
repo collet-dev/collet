@@ -569,6 +569,11 @@ fn gauge_interactive_pty_alt_screen_keys_resize_and_termios_restore() {
     // Wait for initial AltScreen render.
     wait_for_marker(b"GAUGE", &mut pty_bytes);
 
+    // `y` copies the selected PID through OSC 52.
+    writer.write_all(b"3jy").expect("move and yank");
+    writer.flush().expect("flush yank");
+    wait_for_marker(b"\x1b]52;c;", &mut pty_bytes);
+
     // Exercise interactive keys: / filter + Esc, F5 tree, F groves, F back, F6 ports, Enter inspect, x signal + Esc cancel, Z freeze
     writer.write_all(b"/gauge\r").expect("filter");
     writer.flush().expect("flush filter");
@@ -830,12 +835,12 @@ printf 'diff --git a/two.rs b/two.rs\n--- a/two.rs\n+++ b/two.rs\n@@ -1,2 +1,3 @
     wait_for(b"SEAM", &mut pty_bytes);
     wait_for(b"two.rs", &mut pty_bytes);
 
-    // Exercise split/unified toggle (`s`), sidebar toggle (`b`), hunk nav (`n`/`N`), OSC 52 yank (`y`/`Y`),
+    // Exercise split/unified toggle (`s`), sidebar toggle (`gb`), hunk nav (`n`/`N`), OSC 52 yank (`yh`),
     // resize (`SIGWINCH`), and clean pick-hunk exit (`Enter`).
-    writer.write_all(b"sbnN").expect("write s b n N");
+    writer.write_all(b"sgbnN").expect("write s gb n N");
     writer.flush().expect("flush");
     std::thread::sleep(Duration::from_millis(60));
-    writer.write_all(b"y").expect("write y for OSC 52");
+    writer.write_all(b"yh").expect("write yh for OSC 52");
     writer.flush().expect("flush y");
     wait_for(b"\x1b]52;c;", &mut pty_bytes);
 
@@ -941,22 +946,35 @@ fn seam_pty_mouse_drag_copy_and_visual_line_yank() {
         }
     };
 
-    wait_for(b"alpha line one", &mut pty_bytes);
+    // The cursor cell splits the first glyph off in the byte stream.
+    wait_for(b"lpha line one", &mut pty_bytes);
 
     // 1. Mouse drag across row 3..4 (1-indexed: screen rows 2..3), starting in the code column (col 7 = 1-indexed 8)
     //    should copy on release via OSC 52!
-    let expected_drag = collet_diff::osc52_sequence("alpha line one\nbeta line");
+    let expected_drag = collet_tui::osc52_sequence("alpha line one\nbeta line");
     writer
         .write_all(b"\x1b[<0;7;3M\x1b[<32;15;4M\x1b[<0;15;4m")
         .expect("write mouse drag");
     writer.flush().expect("flush mouse drag");
     wait_for(expected_drag.as_bytes(), &mut pty_bytes);
 
-    // 2. Keyboard visual line selection (`v` -> `j` -> `y`) copies full lines via OSC 52!
-    let expected_visual = collet_diff::osc52_sequence("alpha line one\nbeta line two");
-    writer.write_all(b"vjy").expect("write v j y");
-    writer.flush().expect("flush v j y");
+    // 2. Keyboard visual line selection (`V` -> `j` -> `y`) copies full lines via OSC 52!
+    let expected_visual = collet_tui::osc52_sequence("alpha line one\nbeta line two");
+    writer.write_all(b"Vjy").expect("write V j y");
+    writer.flush().expect("flush V j y");
     wait_for(expected_visual.as_bytes(), &mut pty_bytes);
+
+    // 3. Operator-pending text object, then click-to-place + count + motion (RFC-0014).
+    let expected_word = collet_tui::osc52_sequence("line");
+    writer.write_all(b"ggwyiw").expect("write gg w y i w");
+    writer.flush().expect("flush text object yank");
+    wait_for(expected_word.as_bytes(), &mut pty_bytes);
+    let expected_click = collet_tui::osc52_sequence("line three");
+    writer
+        .write_all(b"\x1b[<0;13;5M\x1b[<0;13;5my2w")
+        .expect("click `line` on row 3, then y2w");
+    writer.flush().expect("flush click");
+    wait_for(expected_click.as_bytes(), &mut pty_bytes);
 
     writer.write_all(b"q").expect("write q");
     writer.flush().expect("flush q");
@@ -2074,21 +2092,40 @@ fn stride_libstride_stage_c_vi_modal_and_2d_multiline_pty() {
 
     writer.write_all(b"vi_ok\r").expect("type vi_ok and Enter");
     writer.flush().expect("flush submit");
-    wait_marker(b"hello vi_ok", &mut vi_bytes);
+    // The echoed command line also contains "hello vi_ok", so wait for the shell's own marks:
+    // command finished (`133;D;0`), then a new prompt in raw mode (`133;A`). Typing earlier lands
+    // in the cooked-mode gap between commands, where Enter reaches plain Readline instead.
+    let mut run_bytes = Vec::new();
+    let done: &[u8] = b"\x1b]133;D;0";
+    wait_marker(done, &mut run_bytes);
+    let end = run_bytes
+        .windows(done.len())
+        .position(|w| w == done)
+        .expect("done mark");
+    let mut prompt_bytes = run_bytes.split_off(end);
+    wait_marker(b"\x1b]133;A", &mut prompt_bytes);
+    vi_bytes.extend_from_slice(&run_bytes);
+    assert!(
+        String::from_utf8_lossy(&vi_bytes).contains("hello vi_ok\r\n"),
+        "edited command must run"
+    );
 
-    // 2. 2D multiline Vi editing with ┆ gutter & k/j navigation (zero PS2 > lock-in!)
+    // 2. 2D multiline Vi editing with ┃ active / ┆ inactive gutters & k/j navigation (zero PS2 > lock-in!)
     let mut ml_bytes = Vec::new();
     writer
         .write_all(b"for n in 1 2; do\recho ML_VI_$n")
         .expect("type 2-line loop");
     writer.flush().expect("flush 2-line");
-    wait_marker("┆".as_bytes(), &mut ml_bytes);
+    wait_marker("┃".as_bytes(), &mut ml_bytes);
     std::thread::sleep(Duration::from_millis(50));
     // Esc -> k (up to row 0) -> j (down to row 1) -> o (open row 2 in Insert) -> "done\r"
     writer.write_all(b"\x1b").expect("Esc in multiline");
     writer.flush().expect("flush Esc ml");
     wait_marker(b"row 2/2", &mut ml_bytes);
-    writer.write_all(b"kjodone\r").expect("k j o done Enter");
+    writer.write_all(b"k").expect("k to row 0");
+    writer.flush().expect("flush k");
+    wait_marker("┆".as_bytes(), &mut ml_bytes);
+    writer.write_all(b"jodone\r").expect("j o done Enter");
     writer.flush().expect("flush done");
     wait_marker(b"ML_VI_2", &mut ml_bytes);
 
@@ -3237,8 +3274,8 @@ fn m8_seam_locations_rg_cargo_lake_nul_handoff_and_stride_verbs() {
             .windows(b"Locations".len())
             .any(|w| w == b"Locations")
             && pty_bytes
-                .windows(b"src/main.rs:12:8".len())
-                .any(|w| w == b"src/main.rs:12:8")
+                .windows(b"rc/main.rs:12:8".len())
+                .any(|w| w == b"rc/main.rs:12:8")
         {
             break;
         }
@@ -3249,8 +3286,8 @@ fn m8_seam_locations_rg_cargo_lake_nul_handoff_and_stride_verbs() {
     }
     assert!(
         pty_bytes
-            .windows(b"src/main.rs:12:8".len())
-            .any(|w| w == b"src/main.rs:12:8"),
+            .windows(b"rc/main.rs:12:8".len())
+            .any(|w| w == b"rc/main.rs:12:8"),
         "expected rg location rendered in seam PTY: {:?}",
         String::from_utf8_lossy(&pty_bytes)
     );

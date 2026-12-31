@@ -5,18 +5,20 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use collet_proc::{
-    BoundPortRow, CgroupPath, CgroupStats, CoreTicks, DiskIoTotals, GaugeEvent, GaugeFrameMeta,
-    GaugeReducer, GaugeState, GaugeTab, GroupKey, GroveHint, HostInfo, InspectorDetail, LoadAvg,
-    MemInfo, MountUsage, ProcStatSample, ProcessRecord, ProcessRef, PsiLine, PsiReading,
-    PsiResource, SmapsRollup, SnapshotTasks, SocketProto, StartTicks, SystemSnapshot, TaskIo,
-    TaskMemory, TaskState, TaskTiming, UnitBps, ValidPid, ViewConfig, ZramStats,
-    render_alt_screen_with_meta, render_summary_grid,
+    BoundPortRow, CgroupPath, CgroupStats, CoreTicks, DiskIoTotals, GaugeEffect, GaugeEvent,
+    GaugeFrameMeta, GaugeReducer, GaugeState, GaugeTab, GroupKey, GroveHint, HostInfo,
+    InspectorDetail, LoadAvg, MemInfo, MountUsage, ProcStatSample, ProcessRecord, ProcessRef,
+    PsiLine, PsiReading, PsiResource, SmapsRollup, SnapshotTasks, SocketProto, StartTicks,
+    SystemSnapshot, TaskIo, TaskMemory, TaskState, TaskTiming, UnitBps, ValidPid, ViewConfig,
+    ZramStats, render_alt_screen_with_meta, render_summary_grid,
 };
 use collet_term::{ColorTier, PaletteId, SemanticTokens};
 use collet_tests::auditor::{
     AlignedTableRegion, HankoSpan, PlateMeta, audit_plate_matrix, grids_text_differ,
 };
-use collet_tui::{CellGrid, InputEvent, KeyCode, Modifiers, Reducer, ViewportGeom};
+use collet_tui::{
+    CellGrid, InputEvent, KeyCode, Modifiers, MouseKind, Reducer, ViewportGeom, osc52_sequence,
+};
 
 use crate::assert_plate_golden;
 
@@ -902,4 +904,121 @@ fn gauge_g3_groves_ports_and_summary_match_plates_and_pass_full_audit() {
         violations.len(),
         violations.iter().take(6).collect::<Vec<_>>()
     );
+}
+
+fn gauge_step(state: &mut GaugeState, ev: InputEvent) -> Vec<GaugeEffect> {
+    let (mut next, effects) = GaugeReducer::reduce(state.clone(), GaugeEvent::Input(ev));
+    // Mirror the edge loop: every painted frame reports its table geometry back.
+    let tokens = SemanticTokens::for_palette(PaletteId::StropCopper);
+    let geom = ViewportGeom::new(120, next.viewport_rows);
+    let mut grid = CellGrid::new(geom.cols, geom.rows);
+    let meta = render_alt_screen_with_meta(&next, geom, &tokens, &mut grid);
+    if let Some(layout) = meta.table_layout {
+        (next, _) = GaugeReducer::reduce(next, GaugeEvent::TableLayout(layout));
+    }
+    *state = next;
+    effects
+}
+
+fn gauge_keys(state: &mut GaugeState, keys: &str) -> Vec<GaugeEffect> {
+    let mut last = Vec::new();
+    for c in keys.chars() {
+        let key = if c == '\u{1b}' {
+            KeyCode::Escape
+        } else {
+            KeyCode::Char(c)
+        };
+        last = gauge_step(
+            state,
+            InputEvent::Key {
+                code: key,
+                mods: Modifiers::NONE,
+            },
+        );
+    }
+    last
+}
+
+/// RFC-0014 §6: counts, `gg`/`G`, `H`/`M`/`L`, `zz`, `y`/`Y`, and mouse selection in `gauge`.
+#[test]
+fn gauge_list_motions_yanks_and_mouse_selection() {
+    let mut state = build_gauge_state(8);
+    let template = state
+        .curr
+        .as_ref()
+        .and_then(|c| c.tasks.processes.first())
+        .cloned()
+        .expect("template process");
+    if let Some(ref mut curr) = state.curr {
+        curr.tasks.processes = (0..80)
+            .map(|i| ProcessRecord {
+                id: ProcessRef::new(ValidPid::clamped(1000 + i), StartTicks(1)),
+                ppid: None,
+                command: format!("worker --index {i}"),
+                ..template.clone()
+            })
+            .collect();
+    }
+    let resize = InputEvent::Resize {
+        cols: 120,
+        rows: 31,
+    };
+    gauge_step(&mut state, resize);
+    let layout = state.ui.nav.layout.expect("painted layout");
+    let height = usize::from(layout.rows);
+    let at = |s: &GaugeState| (s.ui.scroll.cursor, s.ui.scroll.offset);
+
+    gauge_keys(&mut state, "gg12j");
+    assert_eq!(state.ui.scroll.cursor, 12);
+    gauge_keys(&mut state, "G");
+    // The last row is really on screen, below the tall broadsheet horizon.
+    assert_eq!(at(&state), (79, 80 - height));
+    gauge_keys(&mut state, "40G");
+    assert_eq!(state.ui.scroll.cursor, 39);
+    gauge_keys(&mut state, "zz");
+    assert_eq!(state.ui.scroll.offset, 39 - height / 2);
+    let top = state.ui.scroll.offset;
+    gauge_keys(&mut state, "L");
+    assert_eq!(at(&state), (top + height - 1, top));
+    gauge_keys(&mut state, "2H");
+    assert_eq!(at(&state), (top + 1, top));
+    gauge_keys(&mut state, "M");
+    assert_eq!(at(&state), (top + (height - 1) / 2, top));
+    // Esc drops a pending count before anything else; sort chords replace `M`.
+    gauge_keys(&mut state, "5\u{1b}j");
+    assert_eq!(state.ui.scroll.cursor, top + (height - 1) / 2 + 1);
+
+    let pid = state.ui.pinned_process.expect("pinned").pid.as_u32();
+    let yanked = |text: &str| vec![GaugeEffect::YankOsc52(osc52_sequence(text))];
+    assert_eq!(gauge_keys(&mut state, "y"), yanked(&pid.to_string()));
+    let command = format!("worker --index {}", pid - 1000);
+    assert_eq!(gauge_keys(&mut state, "Y"), yanked(&command));
+    assert_eq!(state.ui.nav.toast, Some(format!("copied {command}")));
+
+    let mouse = |kind, col, row| InputEvent::Mouse {
+        kind,
+        col,
+        row,
+        mods: Modifiers::NONE,
+    };
+    let offset = state.ui.scroll.offset;
+    gauge_step(&mut state, mouse(MouseKind::LeftDown, 9, layout.top + 3));
+    let clicked = gauge_step(&mut state, mouse(MouseKind::LeftUp, 9, layout.top + 3));
+    assert!(clicked.is_empty());
+    assert_eq!(at(&state), (offset + 3, offset));
+    gauge_step(&mut state, mouse(MouseKind::LeftDown, 2, layout.top));
+    gauge_step(&mut state, mouse(MouseKind::LeftDrag, 30, layout.top + 1));
+    assert_matrix_clean("gauge/drag", &state, 31);
+    let dropped = gauge_step(&mut state, mouse(MouseKind::LeftUp, 30, layout.top + 1));
+    assert!(matches!(
+        dropped.as_slice(),
+        [GaugeEffect::CopyScreenSelection(sel)] if sel.has_span()
+    ));
+    assert!(state.ui.nav.drag.is_none());
+
+    gauge_keys(&mut state, "F");
+    let group = state.ui.pinned_group.clone().expect("group header");
+    assert_eq!(gauge_keys(&mut state, "y"), yanked(&group.display_name()));
+    let cgroup = gauge_keys(&mut state, "Y");
+    assert!(matches!(cgroup.as_slice(), [GaugeEffect::YankOsc52(_)]));
 }

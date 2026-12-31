@@ -5,50 +5,12 @@
 
 use core::fmt::Write as _;
 
-use collet_schema::{ColletLocV1, LocSeverity, format_loc_nul, format_loc_text};
+use collet_schema::{format_loc_nul, format_loc_text};
 
 use crate::model::{FileDiff, FilePayload, Hunk, LineOrigin};
 use crate::reducer::{LocateFormat, SeamState};
+use crate::row_text::cursor_location;
 use crate::virtual_index::{BlockKind, DocumentKind, ViewMode, VirtualDocIndex};
-
-const B64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-/// Pure safe RFC 4648 base64 encoder for OSC 52 clipboard payloads (zero external crates).
-#[must_use]
-pub fn encode_base64(input: &[u8]) -> String {
-    let cap = input.len().div_ceil(3).saturating_mul(4);
-    let mut out = String::with_capacity(cap);
-    for chunk in input.chunks(3) {
-        let b0 = chunk.first().copied().unwrap_or(0);
-        let b1 = chunk.get(1).copied().unwrap_or(0);
-        let b2 = chunk.get(2).copied().unwrap_or(0);
-        let n = (u32::from(b0) << 16) | (u32::from(b1) << 8) | u32::from(b2);
-        let i0 = ((n >> 18) & 0x3F) as usize;
-        let i1 = ((n >> 12) & 0x3F) as usize;
-        let i2 = ((n >> 6) & 0x3F) as usize;
-        let i3 = (n & 0x3F) as usize;
-        out.push(char::from(B64_TABLE.get(i0).copied().unwrap_or(b'A')));
-        out.push(char::from(B64_TABLE.get(i1).copied().unwrap_or(b'A')));
-        if chunk.len() > 1 {
-            out.push(char::from(B64_TABLE.get(i2).copied().unwrap_or(b'A')));
-        } else {
-            out.push('=');
-        }
-        if chunk.len() > 2 {
-            out.push(char::from(B64_TABLE.get(i3).copied().unwrap_or(b'A')));
-        } else {
-            out.push('=');
-        }
-    }
-    out
-}
-
-/// Format an OSC 52 terminal clipboard sequence (`\x1b]52;c;<base64>\x07`).
-#[must_use]
-pub fn osc52_sequence(payload: &str) -> String {
-    let b64 = encode_base64(payload.as_bytes());
-    format!("\x1b]52;c;{b64}\x07")
-}
 
 /// Format a single hunk into a clean unified patch with zero ANSI escapes or gutter numbers.
 #[must_use]
@@ -315,55 +277,8 @@ fn search_change_split(
     }
 }
 
-pub(crate) fn active_location(state: &SeamState) -> Option<ColletLocV1> {
-    match &state.doc {
-        DocumentKind::Locations(l) => l.get(state.nav.scroll_top as usize).cloned(),
-        DocumentKind::Diff(_) => {
-            let (file, hunk_opt) = state.active_file_and_hunk()?;
-            let line = hunk_opt.map_or(1, |h| h.new_start.max(1));
-            Some(ColletLocV1::new(
-                file.effective_path(),
-                line,
-                1,
-                LocSeverity::Match,
-                None,
-                "",
-            ))
-        }
-        DocumentKind::PlainText(p) => Some(ColletLocV1::new(
-            &p.title,
-            state.nav.scroll_top.saturating_add(1),
-            1,
-            LocSeverity::Match,
-            None,
-            "",
-        )),
-        DocumentKind::Hex(h) => {
-            let offset = u32::try_from(h.selected_offset(state.nav.scroll_top as usize))
-                .unwrap_or(1)
-                .max(1);
-            Some(ColletLocV1::new(
-                &h.title,
-                offset,
-                1,
-                LocSeverity::Match,
-                None,
-                "",
-            ))
-        }
-        DocumentKind::JsonStream(j) => Some(ColletLocV1::new(
-            &j.title,
-            state.nav.scroll_top.saturating_add(1),
-            1,
-            LocSeverity::Match,
-            None,
-            "",
-        )),
-    }
-}
-
 pub(crate) fn format_locate_target(state: &SeamState, fmt: LocateFormat) -> Option<String> {
-    let loc = active_location(state)?;
+    let loc = cursor_location(state)?;
     match fmt {
         LocateFormat::Text => Some(format!("{}\n", format_loc_text(&loc))),
         LocateFormat::Nul => Some(format_loc_nul(&loc)),

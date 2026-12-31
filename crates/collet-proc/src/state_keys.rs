@@ -2,8 +2,8 @@
 //! (RFC-0009 §4.3–§4.4, Issue #41).
 
 use collet_tui::{
-    CANON_HALF_PAGE_DOWN, CANON_HALF_PAGE_UP, FieldKeyOutcome, Intent, KeyCode, KeyPress,
-    Modifiers, Resolution, handle_field_key,
+    CountPrefix, FieldKeyOutcome, Intent, KeyCode, KeyPress, Modifiers, Resolution,
+    handle_field_key,
 };
 
 use crate::attribute::GroupKey;
@@ -13,6 +13,7 @@ use crate::keymap::{
     ACT_SORT_NEXT, ACT_SORT_PREV, ACT_SORT_REVERSE, ACT_SORT_TIME, ACT_THREADS, ACT_TREE,
     GAUGE_KEYMAP, gauge_mode_for,
 };
+use crate::nav::dispatch_nav;
 use crate::signal::{SignalBarMode, SignalBarState, SignalKind, SignalScope, validate_cgroup_kill};
 use crate::state::{GaugeEffect, GaugeState, GaugeTab, SortColumn, VisibleRow};
 
@@ -200,6 +201,8 @@ fn open_signal_bar(state: &mut GaugeState) {
 fn handle_back(state: &mut GaugeState) {
     if state.view.show_help {
         state.view.show_help = false;
+    } else if state.ui.nav.unwind() {
+        // Pending count or chord dropped.
     } else if state.ui.status_banner.is_some() {
         state.ui.status_banner = None;
     } else if state.ui.inspector_open {
@@ -234,15 +237,8 @@ fn toggle_tab(state: &mut GaugeState, tab: GaugeTab) {
     state.sync_selection();
 }
 
-fn apply_local_intent(
-    state: &mut GaugeState,
-    id: u8,
-    half_page: isize,
-    effects: &mut Vec<GaugeEffect>,
-) {
+fn apply_local_intent(state: &mut GaugeState, id: u8, effects: &mut Vec<GaugeEffect>) {
     match id {
-        CANON_HALF_PAGE_DOWN => state.move_cursor(half_page, effects),
-        CANON_HALF_PAGE_UP => state.move_cursor(-half_page, effects),
         ACT_SIGNAL => open_signal_bar(state),
         ACT_GROVE_FOCUS => toggle_current_grove_filter(state),
         ACT_GROVE_FOLD => toggle_tab(state, GaugeTab::Groups),
@@ -301,27 +297,52 @@ pub(crate) fn handle_key_event(
         handle_signal_bar_key(state, code, effects);
         return;
     }
-    let mode = gauge_mode_for(state.view.tab, state.ui.inspector_open);
-    let Resolution::Intent(intent) = GAUGE_KEYMAP.resolve(mode, None, KeyPress::new(code, mods))
-    else {
+    state.ui.nav.drag = None;
+    let key = KeyPress::new(code, mods);
+    if key == KeyPress::plain(KeyCode::Escape) {
+        state.ui.nav.toast = None;
+        handle_back(state);
         return;
+    }
+    resolve_key(state, key, effects);
+}
+
+fn resolve_key(state: &mut GaugeState, key: KeyPress, effects: &mut Vec<GaugeEffect>) {
+    let pending = state.ui.nav.prefix.take();
+    if pending.is_none() {
+        state.ui.nav.toast = None;
+        if key.mods == Modifiers::NONE
+            && let Some(digit) = state.ui.nav.count.accepts(key.code)
+        {
+            state.ui.nav.count = state.ui.nav.count.push_digit(digit);
+            return;
+        }
+    }
+    let mode = gauge_mode_for(state.view.tab, state.ui.inspector_open);
+    let intent = match GAUGE_KEYMAP.resolve(mode, pending, key) {
+        Resolution::Pending => {
+            state.ui.nav.prefix = Some(key);
+            return;
+        }
+        Resolution::Unbound => {
+            state.ui.nav.count = CountPrefix::NONE;
+            return;
+        }
+        Resolution::Intent(intent) => intent,
     };
-    let page = state.viewport_rows.saturating_sub(10).max(1) as isize;
-    let half_page = (page / 2).max(1);
+    let count = core::mem::take(&mut state.ui.nav.count);
+    if dispatch_nav(state, intent, count, effects) {
+        return;
+    }
     match intent {
-        Intent::MoveDown => state.move_cursor(1, effects),
-        Intent::MoveUp => state.move_cursor(-1, effects),
-        Intent::PageDown => state.move_cursor(page, effects),
-        Intent::PageUp => state.move_cursor(-page, effects),
-        Intent::Top => state.move_cursor(isize::MIN / 2, effects),
-        Intent::Bottom => state.move_cursor(isize::MAX / 2, effects),
         Intent::Search => state.ui.filter_editing = true,
         Intent::Mark => toggle_mark_current(state, effects),
         Intent::Confirm => handle_enter_key(state, effects),
         Intent::Back => handle_back(state),
         Intent::Help => state.view.show_help = !state.view.show_help,
         Intent::Quit => effects.push(GaugeEffect::Quit),
-        Intent::Local(id) => apply_local_intent(state, id, half_page, effects),
-        Intent::NextMatch | Intent::PrevMatch | Intent::Yank => {}
+        Intent::Local(id) => apply_local_intent(state, id, effects),
+        // List motions and yanks were consumed by `dispatch_nav`; `n` / `N` are unbound here.
+        _ => {}
     }
 }

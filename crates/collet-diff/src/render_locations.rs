@@ -29,14 +29,14 @@ fn format_path_col(loc: &ColletLocV1) -> String {
     format!("{}:{}:{}", sanitize(&loc.path), loc.line, loc.col)
 }
 
-fn format_msg_col(loc: &ColletLocV1) -> String {
+pub(crate) fn format_msg_col(loc: &ColletLocV1) -> String {
     match loc.code {
         Some(ref c) if !c.is_empty() => format!("[{}] {}", sanitize(c), sanitize(&loc.text)),
         _ => sanitize(&loc.text),
     }
 }
 
-fn compute_path_width(doc: &LocationDoc, avail: u16) -> u16 {
+pub(crate) fn compute_path_width(doc: &LocationDoc, avail: u16) -> u16 {
     let mut widest = 12usize;
     for item in doc.items.iter().take(256) {
         let w = display_width_sanitized(&format_path_col(item));
@@ -48,7 +48,7 @@ fn compute_path_width(doc: &LocationDoc, avail: u16) -> u16 {
     u16::try_from(widest.min(cap)).unwrap_or(24)
 }
 
-/// Paint interactive `Locations` body rows into `grid` keeping selected cursor centered/visible.
+/// Paint interactive `Locations` body rows into `grid` from the scroll offset, marking the cursor row.
 pub(crate) fn paint_locations_body(
     state: &SeamState,
     doc: &LocationDoc,
@@ -76,11 +76,12 @@ pub(crate) fn paint_locations_body(
         return;
     }
 
-    let total = u32::try_from(doc.len()).unwrap_or(u32::MAX);
-    let cursor = state.nav.scroll_top.min(total.saturating_sub(1));
-    let scroll_top = cursor
-        .saturating_sub(u32::from(body_rows) / 2)
-        .min(total.saturating_sub(u32::from(body_rows)));
+    let cursor = state.cursor.row;
+    let max_top = state
+        .vidx
+        .total_rows(crate::virtual_index::ViewMode::Unified)
+        .saturating_sub(u32::from(body_rows));
+    let scroll_top = state.nav.scroll_top.min(max_top);
     let path_w = compute_path_width(doc, ctx.pane_cols.saturating_sub(8));
 
     for off in 0..body_rows {
@@ -114,7 +115,7 @@ fn paint_location_row(
     ctx: PaintCtx<'_>,
 ) {
     let bg = if is_selected {
-        ctx.tokens.planes.selection
+        ctx.tokens.planes.cursorline
     } else if is_active_hit {
         ctx.tokens.planes.flash
     } else {

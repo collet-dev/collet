@@ -94,7 +94,7 @@ fn hex_masthead_summary(
     h: &crate::hex::HexDocument,
     tokens: &SemanticTokens,
 ) -> (String, TermColor) {
-    let off = h.selected_offset(state.nav.scroll_top as usize);
+    let off = h.selected_offset(state.cursor.row as usize);
     let pct_tenths = off
         .saturating_mul(1000)
         .checked_div(h.bytes.len())
@@ -286,7 +286,7 @@ fn paint_masthead_left(
         }
         DocumentKind::JsonStream(j) => {
             let title = sanitize(&j.title);
-            let path = j.jsonpath_for_visible_row(state.nav.scroll_top as usize);
+            let path = j.jsonpath_for_visible_row(state.cursor.row as usize);
             let title_cap = avail.min(26);
             let fitted = cut::fit_back(usize::from(title_cap), &title);
             let w = grid.put_str(left_x, 0, title_cap, &fitted, title_st);

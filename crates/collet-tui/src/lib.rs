@@ -8,12 +8,14 @@ pub mod bars;
 pub mod canon;
 pub mod cell;
 pub mod chrome;
+pub mod clip;
 pub mod diff;
 pub mod dock;
 pub mod field;
 pub mod grid;
 pub mod keys;
 pub mod layout;
+pub mod motion;
 pub mod overlay;
 pub mod reducer;
 pub mod surface;
@@ -37,6 +39,10 @@ pub use chrome::{
     HankoStamp, KeptChord, KeyChord, KeyChordSpec, KeycapPlan, KeycapRail, RuledHeading,
     SelectionRail, chord_specs_from, fit_keycap_rail, fit_keycap_specs, rendered_rail_width,
 };
+pub use clip::{
+    ScreenSelection, encode_base64, extract_grid_selection, format_copied_toast, osc52_sequence,
+    restyle_screen_selection, restyle_span,
+};
 pub use diff::{SYNC_END, SYNC_START, diff_frames};
 pub use dock::{ColSpan, DockLayout, DockSide, paint_divider, resolve_split_dock};
 pub use field::{
@@ -50,6 +56,7 @@ pub use layout::{
     cut,
     viewport::{ScrollState, clamp_scroll},
 };
+pub use motion::{CountPrefix, MAX_COUNT, ScreenAnchor, align_scroll, screen_anchor_row};
 pub use overlay::{
     CursorShape, DECSCUSR_STEADY_BAR, DECSCUSR_STEADY_BLOCK, InlineOverlayState, OverlayRequest,
     OverlaySpan,

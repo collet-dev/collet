@@ -3,8 +3,8 @@
 //! Strictly `effects = []`, `#![forbid(unsafe_code)]`, zero panics, zero slice indexing.
 
 use collet_tui::{
-    BindingEntry, CANON_HALF_PAGE_DOWN, CANON_HALF_PAGE_UP, FooterHint, Intent, KeyCode, KeyMap,
-    KeyPress, Posture, mode_bit,
+    BindingEntry, CANON_HALF_PAGE_DOWN, CANON_HALF_PAGE_UP, CANON_YANK_REF, FooterHint, Intent,
+    KeyCode, KeyMap, KeyPress, Posture, mode_bit,
 };
 
 use crate::state::GaugeTab;
@@ -41,6 +41,12 @@ pub const ACT_SOLARIS: u8 = 16;
 pub const ACT_CORES: u8 = 17;
 pub const ACT_FASTER: u8 = 18;
 pub const ACT_SLOWER: u8 = 19;
+pub const ACT_SCREEN_TOP: u8 = 39;
+pub const ACT_SCREEN_MIDDLE: u8 = 40;
+pub const ACT_SCREEN_BOTTOM: u8 = 41;
+pub const ACT_ALIGN_CENTER: u8 = 42;
+pub const ACT_ALIGN_TOP: u8 = 43;
+pub const ACT_ALIGN_BOTTOM: u8 = 44;
 
 /// Resolve the active Key Canon mode index from `(tab, dossier_open)`.
 #[must_use]
@@ -54,6 +60,31 @@ pub const fn gauge_mode_for(tab: GaugeTab, dossier_open: bool) -> u8 {
         GaugeTab::Flat | GaugeTab::Tree => MODE_FLAT,
     }
 }
+
+/// Canon single-character list action active in every mode.
+const fn act(key: char, id: u8, shown: &'static str, help: &'static str) -> BindingEntry {
+    BindingEntry::canon(M_ALL, KeyPress::char(key), Intent::Local(id), shown, help)
+}
+
+/// Two-key chord active in every mode.
+const fn chord(
+    keys: [char; 2],
+    intent: Intent,
+    shown: &'static str,
+    help: &'static str,
+) -> BindingEntry {
+    let [first, second] = keys;
+    BindingEntry::canon_pair(
+        M_ALL,
+        KeyPress::char(first),
+        KeyPress::char(second),
+        intent,
+        shown,
+        help,
+    )
+}
+
+const SORT: &str = "sc/sm/si/st";
 
 const GAUGE_ENTRIES: &[BindingEntry] = &[
     // --- Canon motion & navigation ---
@@ -100,8 +131,33 @@ const GAUGE_ENTRIES: &[BindingEntry] = &[
         "",
         "",
     ),
-    BindingEntry::canon(M_ALL, KeyPress::char('g'), Intent::Top, "g/G", "top/end"),
-    BindingEntry::canon(M_ALL, KeyPress::char('G'), Intent::Bottom, "g/G", "top/end"),
+    chord(['g', 'g'], Intent::Top, "gg/G", "top/end"),
+    BindingEntry::canon(
+        M_ALL,
+        KeyPress::char('G'),
+        Intent::Bottom,
+        "gg/G",
+        "top/end",
+    ),
+    act('H', ACT_SCREEN_TOP, "H/M/L", "screen row"),
+    act('M', ACT_SCREEN_MIDDLE, "", ""),
+    act('L', ACT_SCREEN_BOTTOM, "", ""),
+    chord(
+        ['z', 'z'],
+        Intent::Local(ACT_ALIGN_CENTER),
+        "zz/zt/zb",
+        "align",
+    ),
+    chord(['z', 't'], Intent::Local(ACT_ALIGN_TOP), "", ""),
+    chord(['z', 'b'], Intent::Local(ACT_ALIGN_BOTTOM), "", ""),
+    BindingEntry::canon(
+        M_ALL,
+        KeyPress::char('y'),
+        Intent::Yank,
+        "y/Y",
+        "copy pid/cmd",
+    ),
+    act('Y', CANON_YANK_REF, "", ""),
     BindingEntry::canon(M_ALL, KeyPress::plain(KeyCode::Home), Intent::Top, "", ""),
     BindingEntry::canon(M_ALL, KeyPress::plain(KeyCode::End), Intent::Bottom, "", ""),
     // --- Canon Find `/` (mode-specific footer rank/label) ---
@@ -305,34 +361,32 @@ const GAUGE_ENTRIES: &[BindingEntry] = &[
     )
     .with_footer(FooterHint::new("Z", "freeze", Some("frz"), 2, M_FLAT)),
     // --- Local sort & display toggles ---
+    chord(['s', 'c'], Intent::Local(ACT_SORT_CPU), SORT, "sort"),
+    chord(['s', 'm'], Intent::Local(ACT_SORT_MEM), "", ""),
+    chord(['s', 'i'], Intent::Local(ACT_SORT_IO), "", ""),
+    chord(['s', 't'], Intent::Local(ACT_SORT_TIME), "", ""),
     BindingEntry::local(
         M_ALL,
         KeyPress::char('P'),
         Intent::Local(ACT_SORT_CPU),
-        "P/M/I/T",
-        "sort",
-    ),
-    BindingEntry::local(
-        M_ALL,
-        KeyPress::char('M'),
-        Intent::Local(ACT_SORT_MEM),
-        "P/M/I/T",
-        "sort",
+        "",
+        "",
     ),
     BindingEntry::local(
         M_ALL,
         KeyPress::char('I'),
         Intent::Local(ACT_SORT_IO),
-        "P/M/I/T",
-        "sort",
+        "",
+        "",
     ),
     BindingEntry::local(
         M_ALL,
         KeyPress::char('T'),
         Intent::Local(ACT_SORT_TIME),
-        "P/M/I/T",
-        "sort",
+        "",
+        "",
     ),
+    chord(['g', 'h'], Intent::Local(ACT_THREADS), "gh/K", "threads"),
     BindingEntry::local(
         M_ALL,
         KeyPress::char('<'),
@@ -356,16 +410,9 @@ const GAUGE_ENTRIES: &[BindingEntry] = &[
     ),
     BindingEntry::local(
         M_ALL,
-        KeyPress::char('H'),
-        Intent::Local(ACT_THREADS),
-        "H/K",
-        "threads",
-    ),
-    BindingEntry::local(
-        M_ALL,
         KeyPress::char('K'),
         Intent::Local(ACT_KERNEL_THREADS),
-        "H/K",
+        "gh/K",
         "threads",
     ),
     BindingEntry::local(
@@ -379,14 +426,7 @@ const GAUGE_ENTRIES: &[BindingEntry] = &[
         M_ALL,
         KeyPress::char('C'),
         Intent::Local(ACT_CORES),
-        "C/1",
-        "cores",
-    ),
-    BindingEntry::local(
-        M_ALL,
-        KeyPress::char('1'),
-        Intent::Local(ACT_CORES),
-        "C/1",
+        "C",
         "cores",
     ),
     BindingEntry::local(

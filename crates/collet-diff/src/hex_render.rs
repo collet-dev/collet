@@ -5,7 +5,7 @@
 //! Pure (`effects = []`), `#![forbid(unsafe_code)]`, zero panics, zero unchecked indexing.
 
 use collet_term::{MIN_MUTED_CONTRAST_X100, MIN_WCAG_CONTRAST_X100, SemanticTokens, SgrStyle};
-use collet_tui::{CellGrid, cut};
+use collet_tui::{CellGrid, ViewportGeom, cut};
 
 use crate::hex::{
     HEX_BYTES_PER_ROW, HexDisplayRow, HexDocument, hex_byte_style, hex_row_match_mask,
@@ -15,6 +15,7 @@ pub(crate) use crate::hex_decode_dock::hex_decode_dock_rows;
 use crate::hex_decode_dock::paint_decode_dock;
 use crate::reducer::SeamState;
 use crate::render_panes::{PaintCtx, fill_span};
+use crate::row_geom::body_window;
 use crate::syntax_contrast::clamp_fg_for_bg;
 
 /// Number of top rows reserved inside the hex body (below Row 1 masthead hairline) for the byte ruler + hairline.
@@ -79,13 +80,13 @@ pub(crate) fn paint_hex_view(
         paint_hex_ruler(cols, ctx.tokens, grid);
     }
 
-    let visible_rows = doc.visible_row_count();
-    let body_h = dock_top.saturating_sub(data_top);
-    let max_scroll = u32::try_from(visible_rows).unwrap_or(0).saturating_sub(1);
-    let cursor_row = state.nav.scroll_top.min(max_scroll);
+    let window = body_window(state, ViewportGeom::new(cols, rows));
+    let cursor_row = state.cursor.row;
 
-    for off in 0..body_h {
-        let vis_row = cursor_row.saturating_add(u32::from(off));
+    for off in 0..window.height {
+        let Some(vis_row) = window.row_at(off) else {
+            break;
+        };
         let screen_y = data_top.saturating_add(off);
         let Some(entry) = doc.display_row(vis_row as usize) else {
             break;
@@ -174,7 +175,7 @@ fn paint_zero_run_band(
 ) {
     let (start_offset, end_offset, byte_len) = span;
     let bg = if is_selected {
-        ctx.tokens.planes.selection
+        ctx.tokens.planes.cursorline
     } else {
         ctx.tokens.planes.surface
     };
@@ -204,7 +205,7 @@ fn paint_zero_run_band(
         )
     };
     let label = format!(
-        "···  {} zero bytes collapsed (0x{start_offset:08x} .. 0x{end_offset:08x})  ·  z to unfold  ···",
+        "···  {} zero bytes collapsed (0x{start_offset:08x} .. 0x{end_offset:08x})  ·  za to unfold  ···",
         format_usize_commas(byte_len)
     );
     let x = if ctx.pane_cols >= 86 {
@@ -232,7 +233,7 @@ fn paint_hex_data_row(
     ctx: PaintCtx<'_>,
 ) {
     let bg = if is_selected {
-        ctx.tokens.planes.selection
+        ctx.tokens.planes.cursorline
     } else {
         ctx.tokens.planes.ground
     };

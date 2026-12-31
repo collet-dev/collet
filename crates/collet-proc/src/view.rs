@@ -8,9 +8,10 @@ use core::ops::Range;
 use collet_term::{SemanticTokens, SgrStyle};
 use collet_tui::{
     CellGrid, ColSpan, ColumnAlign, CursorPlacement, DockLayout, DockSide, View, ViewportGeom,
-    resolve_split_dock,
+    resolve_split_dock, restyle_screen_selection,
 };
 
+use crate::nav::TableLayout;
 use crate::state::{GaugeState, GaugeTab};
 use crate::view_chrome::{paint_bottom_chrome, paint_masthead};
 use crate::view_dossier::{
@@ -42,7 +43,7 @@ pub struct GaugeTableRegion {
     pub gutter: u16,
 }
 
-/// Structural layout metadata returned alongside a painted `gauge` frame (`5` fields).
+/// Structural layout metadata returned alongside a painted `gauge` frame (`6` fields).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GaugeFrameMeta {
     pub cursor: CursorPlacement,
@@ -50,6 +51,8 @@ pub struct GaugeFrameMeta {
     pub keycap_rows: Vec<u16>,
     pub table_regions: Vec<GaugeTableRegion>,
     pub docked_dossier: bool,
+    /// Table geometry to feed back as [`crate::state::GaugeEvent::TableLayout`].
+    pub table_layout: Option<TableLayout>,
 }
 
 /// Read-only `collet_tui::View` projector for [`GaugeState`].
@@ -172,6 +175,11 @@ pub fn render_alt_screen_with_meta(
             paint_visible_row(&tctx, item, y, abs_idx == state.ui.scroll.cursor, grid);
             painted_end = y.saturating_add(1);
         }
+        meta.table_layout = Some(TableLayout {
+            top: data_start_y,
+            rows: table_end_y.saturating_sub(data_start_y),
+            pane: (primary.start, primary.end()),
+        });
         meta.table_regions.push(GaugeTableRegion {
             header_row: body_top,
             data_rows: data_start_y..painted_end,
@@ -194,6 +202,8 @@ pub fn render_alt_screen_with_meta(
         paint_bottom_dossier(state, body_bottom, geom, tokens, grid);
     }
 
+    paint_drag_selection(grid, state, tokens);
+
     meta.cursor = paint_bottom_chrome(state, snap, geom, tokens, &mut meta, grid);
     meta
 }
@@ -207,6 +217,16 @@ pub fn render_alt_screen(
     grid: &mut CellGrid,
 ) -> CursorPlacement {
     render_alt_screen_with_meta(state, geom, tokens, grid).cursor
+}
+
+/// Wash the text being dragged over. The underline keeps it visible under `NO_COLOR`.
+fn paint_drag_selection(grid: &mut CellGrid, state: &GaugeState, tokens: &SemanticTokens) {
+    let Some(sel) = state.ui.nav.drag.filter(|s| s.has_span()) else {
+        return;
+    };
+    let mut st = SgrStyle::fg(tokens.inks.ink).with_bg(tokens.planes.selection);
+    st.underline = true;
+    restyle_screen_selection(grid, sel, st);
 }
 
 #[cfg(test)]

@@ -8,6 +8,7 @@ use collet_tui::{CellGrid, CursorPlacement, HankoStamp, KeycapRail, ViewportGeom
 
 use crate::attribute::GroupKey;
 use crate::keymap::{GAUGE_KEYMAP, gauge_mode_for};
+use crate::nav::pending_text;
 use crate::schema::SystemSnapshot;
 use crate::signal::{SignalBarMode, SignalBarState, validate_cgroup_kill};
 use crate::state::{GaugeState, GaugeTab};
@@ -373,12 +374,17 @@ pub(crate) fn paint_bottom_chrome(
         return CursorPlacement::HIDDEN;
     }
 
-    if let Some(ref msg) = state.ui.status_banner {
+    let toast = state.ui.nav.toast.as_ref().map(|t| format!(" {t}"));
+    let banner = state
+        .ui
+        .status_banner
+        .as_ref()
+        .map(|msg| format!(" {msg} (Esc to clear)"));
+    if let Some(line) = toast.or(banner) {
         let banner_st = SgrStyle::fg(tokens.inks.ink)
             .with_bg(tokens.planes.raised)
             .with_bold();
         grid.fill_row(footer_y, banner_st);
-        let line = format!(" {msg} (Esc to clear)");
         grid.put_str(
             0,
             footer_y,
@@ -403,7 +409,10 @@ pub(crate) fn paint_bottom_chrome(
         return CursorPlacement::HIDDEN;
     }
 
-    let right_txt = footer_right_telemetry(state, snap);
+    let mut right_txt = footer_right_telemetry(state, snap);
+    if let Some(keys) = pending_text(&state.ui.nav) {
+        right_txt = format!("{keys} · {right_txt}");
+    }
     let mode = gauge_mode_for(state.view.tab, state.ui.inspector_open);
     let chords = GAUGE_KEYMAP.footer_chords(mode);
     KeycapRail {

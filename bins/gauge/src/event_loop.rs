@@ -7,14 +7,15 @@
 use std::io::{self, Write};
 
 use collet_proc::{
-    GaugeEffect, GaugeEvent, GaugeReducer, GaugeState, GaugeTab, GaugeView, SystemSnapshot,
-    ViewConfig, build_snapshot_envelope, compute_frame,
+    GaugeEffect, GaugeEvent, GaugeReducer, GaugeState, GaugeTab, SystemSnapshot, ViewConfig,
+    build_snapshot_envelope, compute_frame, render_alt_screen_with_meta,
 };
 use collet_schema::to_jsonl_line;
 use collet_term::{ColorTier, SemanticTokens};
 use collet_tty::TtyGuard;
 use collet_tui::{
-    CellGrid, InputEvent, KeyDecoder, Reducer, SurfaceMode, View, ViewportGeom, diff_frames,
+    CellGrid, InputEvent, KeyDecoder, Reducer, ScreenSelection, SurfaceMode, ViewportGeom,
+    diff_frames, extract_grid_selection, osc52_sequence,
 };
 use rustix::event::{Timespec, poll};
 use rustix::time::{ClockId, clock_gettime};
@@ -157,22 +158,30 @@ impl FrameBufs {
         }
     }
 
+    /// Paint and flush one frame. When the table moved, the reducer learns its new layout first,
+    /// so the selected row is always on screen in the frame the user sees.
     fn flush(
         &mut self,
-        state: &GaugeState,
+        mut state: GaugeState,
         geom: ViewportGeom,
         tokens: &SemanticTokens,
         color_tier: ColorTier,
         guard: &mut TtyGuard,
-    ) -> io::Result<()> {
-        let cursor = GaugeView::paint(state, geom, tokens, &mut self.next_grid);
+    ) -> io::Result<GaugeState> {
+        let mut meta = render_alt_screen_with_meta(&state, geom, tokens, &mut self.next_grid);
+        if let Some(layout) = meta.table_layout
+            && state.ui.nav.layout != Some(layout)
+        {
+            (state, _) = GaugeReducer::reduce(state, GaugeEvent::TableLayout(layout));
+            meta = render_alt_screen_with_meta(&state, geom, tokens, &mut self.next_grid);
+        }
         self.wire_buf.clear();
         diff_frames(
             self.prev_grid.as_ref(),
             &self.next_grid,
             SurfaceMode::AltScreen,
             color_tier,
-            cursor,
+            meta.cursor,
             &mut self.wire_buf,
         );
         guard.flush_frame(&self.wire_buf)?;
@@ -182,29 +191,66 @@ impl FrameBufs {
             .unwrap_or_else(|| CellGrid::new(geom.cols, geom.rows));
         core::mem::swap(&mut swap_grid, &mut self.next_grid);
         self.prev_grid = Some(swap_grid);
-        Ok(())
+        Ok(state)
     }
+}
+
+/// Copy the dragged text as painted, returning the state carrying the toast.
+fn copy_screen_selection(
+    state: GaugeState,
+    sel: ScreenSelection,
+    screen: &mut Screen<'_>,
+) -> io::Result<GaugeState> {
+    let Some(ref grid) = screen.bufs.prev_grid else {
+        return Ok(state);
+    };
+    let text = extract_grid_selection(grid, sel);
+    if text.trim().is_empty() {
+        return Ok(state);
+    }
+    screen.guard.flush_frame(osc52_sequence(&text).as_bytes())?;
+    let copied = GaugeEvent::SelectionCopied {
+        lines: text.lines().count(),
+        chars: text.chars().count(),
+    };
+    Ok(GaugeReducer::reduce(state, copied).0)
+}
+
+/// Terminal side of the loop: where clipboard sequences go and what is currently painted.
+struct Screen<'a> {
+    guard: &'a mut TtyGuard,
+    bufs: &'a FrameBufs,
+}
+
+/// Next scheduled sample and the last one taken (monotonic µs).
+struct Cadence {
+    next_deadline_us: u64,
+    last_scan_us: u64,
 }
 
 fn apply_effects<P: PidfdPort>(
     mut state: GaugeState,
     effects: Vec<GaugeEffect>,
     ctx: &mut InteractiveCtx<'_, P>,
-    next_deadline_us: &mut u64,
-    last_scan_us: &mut u64,
-) -> (GaugeState, bool) {
+    screen: &mut Screen<'_>,
+    cadence: &mut Cadence,
+) -> io::Result<(GaugeState, bool)> {
     let mut quit = false;
     for effect in effects {
         match effect {
             GaugeEffect::Quit => quit = true,
             GaugeEffect::SetSampleIntervalMs(ms) => {
-                *next_deadline_us = ctx
+                cadence.next_deadline_us = ctx
                     .clock
                     .monotonic_us()
                     .saturating_add(ms.saturating_mul(1000));
             }
+            GaugeEffect::YankOsc52(seq) => screen.guard.flush_frame(seq.as_bytes())?,
+            GaugeEffect::CopyScreenSelection(sel) => {
+                state = copy_screen_selection(state, sel, screen)?;
+            }
             GaugeEffect::RequestRescan => {
-                state = do_scan_step(state, ctx, last_scan_us);
+                state = do_scan_step(state, ctx, &mut cadence.last_scan_us);
             }
             GaugeEffect::InspectProcess(target) => {
                 if let Some(detail) = ctx.scanner.read_inspector_detail(target) {
@@ -220,12 +266,12 @@ fn apply_effects<P: PidfdPort>(
                     .iter()
                     .any(|e| matches!(e, GaugeEffect::RequestRescan))
                 {
-                    *next_deadline_us = ctx.clock.monotonic_us();
+                    cadence.next_deadline_us = ctx.clock.monotonic_us();
                 }
             }
         }
     }
-    (state, quit)
+    Ok((state, quit))
 }
 
 fn do_scan_step<P: PidfdPort>(
@@ -262,18 +308,18 @@ fn pump_tty_events<P: PidfdPort>(
     mut state: GaugeState,
     events: Vec<InputEvent>,
     ctx: &mut InteractiveCtx<'_, P>,
-    next_deadline_us: &mut u64,
-    last_scan_us: &mut u64,
-) -> (GaugeState, bool) {
+    screen: &mut Screen<'_>,
+    cadence: &mut Cadence,
+) -> io::Result<(GaugeState, bool)> {
     for ev in events {
         let (s, effects) = GaugeReducer::reduce(state, GaugeEvent::Input(ev));
-        let (s2, quit) = apply_effects(s, effects, ctx, next_deadline_us, last_scan_us);
+        let (s2, quit) = apply_effects(s, effects, ctx, screen, cadence)?;
         state = s2;
         if quit {
-            return (state, true);
+            return Ok((state, true));
         }
     }
-    (state, false)
+    Ok((state, false))
 }
 
 /// Run the interactive `AltScreen` observatory over `/dev/tty`.
@@ -312,23 +358,35 @@ fn run_interactive_inner<P: PidfdPort>(
     let mut geom = guard.size()?;
     state.viewport_rows = geom.rows.max(1);
 
-    let mut last_scan_us = ctx.clock.monotonic_us();
-    state = do_scan_step(state, ctx, &mut last_scan_us);
+    let mut cadence = Cadence {
+        next_deadline_us: 0,
+        last_scan_us: ctx.clock.monotonic_us(),
+    };
+    state = do_scan_step(state, ctx, &mut cadence.last_scan_us);
+    cadence.next_deadline_us = cadence.last_scan_us.saturating_add(250_000);
 
     let mut bufs = FrameBufs::new(geom);
     let mut decoder = KeyDecoder::new();
     let mut key_buf = [0u8; 128];
-    let mut next_deadline_us = last_scan_us.saturating_add(250_000);
     let mut dirty = true;
 
     loop {
         if dirty {
-            bufs.flush(&state, geom, &ctx.tokens, ctx.color_tier, guard)?;
+            state = bufs.flush(state, geom, &ctx.tokens, ctx.color_tier, guard)?;
             dirty = false;
         }
 
-        let wait_ms = next_deadline_us.saturating_sub(ctx.clock.monotonic_us()) / 1000;
-        let timeout_ms = i32::try_from(wait_ms.min(50)).unwrap_or(50);
+        let wait_ms = cadence
+            .next_deadline_us
+            .saturating_sub(ctx.clock.monotonic_us())
+            / 1000;
+        // A drag holds sampling back, so an overdue sample must not turn this into a busy loop.
+        let wait_ms = if state.ui.nav.drag.is_some() {
+            50
+        } else {
+            wait_ms.min(50)
+        };
+        let timeout_ms = i32::try_from(wait_ms).unwrap_or(50);
         let ready = guard.poll(None, timeout_ms)?;
 
         if ready.resized {
@@ -345,24 +403,15 @@ fn run_interactive_inner<P: PidfdPort>(
             dirty = true;
         }
 
-        if ready.tty_readable {
+        let events = if ready.tty_readable {
             let n = guard.read_bytes(&mut key_buf)?;
-            let evs = decoder.feed(key_buf.get(..n).unwrap_or(&[]));
-            let (s, quit) =
-                pump_tty_events(state, evs, ctx, &mut next_deadline_us, &mut last_scan_us);
-            state = s;
-            dirty = true;
-            if quit {
-                break;
-            }
-        } else if let Some(esc) = decoder.flush_pending() {
-            let (s, quit) = pump_tty_events(
-                state,
-                vec![esc],
-                ctx,
-                &mut next_deadline_us,
-                &mut last_scan_us,
-            );
+            decoder.feed(key_buf.get(..n).unwrap_or(&[]))
+        } else {
+            decoder.flush_pending().into_iter().collect()
+        };
+        if ready.tty_readable || !events.is_empty() {
+            let mut screen = Screen { guard, bufs: &bufs };
+            let (s, quit) = pump_tty_events(state, events, ctx, &mut screen, &mut cadence)?;
             state = s;
             dirty = true;
             if quit {
@@ -371,10 +420,11 @@ fn run_interactive_inner<P: PidfdPort>(
         }
 
         let now = ctx.clock.monotonic_us();
-        if now >= next_deadline_us {
-            state = do_scan_step(state, ctx, &mut last_scan_us);
+        // Hold the table still while text is being dragged over.
+        if now >= cadence.next_deadline_us && state.ui.nav.drag.is_none() {
+            state = do_scan_step(state, ctx, &mut cadence.last_scan_us);
             let cadence_us = state.view.sample_interval_ms.saturating_mul(1000);
-            next_deadline_us = now.saturating_add(cadence_us);
+            cadence.next_deadline_us = now.saturating_add(cadence_us);
             dirty = true;
         }
     }

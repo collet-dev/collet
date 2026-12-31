@@ -5,6 +5,10 @@
 use std::path::PathBuf;
 use std::process::Command;
 
+use collet_diff::cursor::clamp_col;
+use collet_diff::line_source::{LineSource, char_class};
+use collet_diff::motions::{Motion, WordStep, apply_motion, char_find, normalize};
+use collet_diff::textobj::{TextObject, resolve_text_object, word_span};
 use collet_diff::{
     BlockKind, BlockSummary, ContextRadius, DiffLine, EditOp, JsonStreamDoc, LineId, LineInterner,
     LineOrigin, StreamKind, ViewMode, VirtualDocIndex, WhitespaceMode, apply_edit_script,
@@ -12,6 +16,7 @@ use collet_diff::{
     hex_row_col_to_offset, next_hunk_index, prev_hunk_index, slide_ambiguous_clusters,
     sniff_stream_kind, split_lines, split_pair_hunk, trim_prefix_suffix_bytes,
 };
+use collet_diff::{CharFindKind, Pos};
 use collet_index::{
     Completeness, F_MAX_Q16, GIT_STATUS_MODIFIED, GitPromptWire, HALF_LIFE_MS, IncompleteReason,
     KeymapMode, LineEditor, PersistDecision, PromptBudgetCols, PromptContextWire, PromptInputs,
@@ -42,6 +47,7 @@ use collet_tui::{
     place_aligned_cell, rendered_rail_width, resolve_split_dock, resolve_step, spark_level,
     stacked_bar_segments, total_eighths,
 };
+use collet_tui::{CountPrefix, ScreenAnchor, align_scroll, screen_anchor_row};
 use proptest::prelude::*;
 
 fn lean_oracle_path() -> PathBuf {
@@ -2712,5 +2718,178 @@ proptest! {
         );
         let lean_out = run_oracle(&args);
         prop_assert_eq!(rust_out, lean_out);
+    }
+}
+
+// --- Collet.Motion (RFC-0014 Laws M-I..M-V) ---
+
+/// Rows of raw characters for the motion engine.
+struct MotionRows(Vec<Vec<char>>);
+
+impl LineSource for MotionRows {
+    fn rows(&self) -> u32 {
+        u32::try_from(self.0.len()).unwrap_or(u32::MAX)
+    }
+    fn line(&self, row: u32) -> Vec<char> {
+        self.0.get(row as usize).cloned().unwrap_or_default()
+    }
+}
+
+fn motion_csv(items: impl Iterator<Item = u32>) -> String {
+    let parts: Vec<String> = items.map(|n| n.to_string()).collect();
+    if parts.is_empty() {
+        "-".to_string()
+    } else {
+        parts.join(",")
+    }
+}
+
+fn oracle_motion(args: Vec<String>) -> String {
+    let mut full = vec!["motion".to_string()];
+    full.extend(args);
+    run_oracle(&full)
+}
+
+fn span_text(span: Option<(u32, u32)>) -> String {
+    span.map_or_else(|| "-".to_string(), |(s, e)| format!("{s}:{e}"))
+}
+
+fn arb_motion_row() -> impl Strategy<Value = Vec<char>> {
+    let ch = prop::sample::select(vec![' ', ' ', 'a', 'b', '_', '.', '(', '"', '\\', 'é']);
+    prop::collection::vec(ch, 0..12)
+}
+
+const ANCHORS: [ScreenAnchor; 3] = [
+    ScreenAnchor::Top,
+    ScreenAnchor::Middle,
+    ScreenAnchor::Bottom,
+];
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    #[test]
+    fn diff_motion_counts_and_viewport_anchors_match_lean_oracle(
+        digits in prop::collection::vec(0u32..10, 0..8),
+        anchor in 0usize..3,
+        top in 0usize..40,
+        height in 0usize..20,
+        total in 0usize..40,
+        count in 0u32..25,
+    ) {
+        let rust = digits
+            .iter()
+            .fold(CountPrefix::NONE, |c, &d| c.push_digit(d))
+            .get()
+            .unwrap_or(0);
+        let mut args = vec!["digits".to_string()];
+        args.extend(digits.iter().map(u32::to_string));
+        prop_assert_eq!(rust.to_string(), oracle_motion(args));
+
+        let row = screen_anchor_row(ANCHORS[anchor], top, height, total, count);
+        let args = ["anchor".to_string(), anchor.to_string(), top.to_string(),
+            height.to_string(), total.to_string(), count.to_string()];
+        prop_assert_eq!(row.to_string(), oracle_motion(args.to_vec()));
+
+        let scroll = align_scroll(ANCHORS[anchor], total, height, top);
+        let args = ["align".to_string(), anchor.to_string(), total.to_string(),
+            height.to_string(), top.to_string()];
+        prop_assert_eq!(scroll.to_string(), oracle_motion(args.to_vec()));
+    }
+
+    #[test]
+    fn diff_motion_words_and_vertical_match_lean_oracle(
+        rows in prop::collection::vec(arb_motion_row(), 1..6),
+        big in any::<bool>(),
+        count in 1u32..6,
+        row_seed in 0u32..100,
+        col_seed in 0u32..100,
+        path in prop::collection::vec(0u32..7, 1..5),
+    ) {
+        let src = MotionRows(rows);
+        let row = row_seed % src.rows();
+        let len = u32::try_from(src.line(row).len()).unwrap_or(0);
+        let from = Pos::new(row, clamp_col(col_seed % 12, len));
+        let doc: Vec<String> = src
+            .0
+            .iter()
+            .map(|r| motion_csv(r.iter().map(|&c| u32::from(char_class(c, big)))))
+            .collect();
+        let steps = [
+            WordStep::NextStart,
+            WordStep::PrevStart,
+            WordStep::NextEnd,
+            WordStep::PrevEnd,
+        ];
+        for (kind, step) in steps.into_iter().enumerate() {
+            let landing = apply_motion(&src, from, 0, Motion::Word { step, big }, count)
+                .expect("word motions never fail");
+            let mut args = vec!["word".to_string(), kind.to_string(), count.to_string(),
+                from.row.to_string(), from.col.to_string()];
+            args.extend(doc.iter().cloned());
+            let rust = format!("{}:{}", landing.pos.row, landing.pos.col);
+            prop_assert_eq!(rust, oracle_motion(args), "kind {} from {:?}", kind, from);
+        }
+
+        let mut at = Pos::new(0, 0);
+        for &r in &path {
+            at = apply_motion(&src, at, col_seed, Motion::GotoRow(r), 1).expect("goto").pos;
+        }
+        let mut args = vec!["vertical".to_string(), col_seed.to_string(),
+            motion_csv(path.iter().copied())];
+        args.extend(doc.iter().cloned());
+        prop_assert_eq!(format!("{}:{}", at.row, at.col), oracle_motion(args));
+    }
+
+    #[test]
+    fn diff_motion_find_objects_and_spans_match_lean_oracle(
+        line in prop::collection::vec(
+            prop::sample::select(vec!['a', 'b', ' ', '.', '"', '"', '\\']), 1..14),
+        col_seed in 0usize..100,
+        kind in 0usize..4,
+        repeat in any::<bool>(),
+        count in 1u32..4,
+        big in any::<bool>(),
+        around in any::<bool>(),
+        other in (0u32..5, 0u32..5, 0u32..5, 0u32..5),
+    ) {
+        let col = col_seed % line.len();
+        let col32 = u32::try_from(col).unwrap_or(0);
+        let flag = |b: bool| u8::from(b).to_string();
+        let codes = motion_csv(line.iter().map(|&c| u32::from(c)));
+
+        let (find, fwd, till) = [
+            (CharFindKind::ForwardTo, true, false),
+            (CharFindKind::BackwardTo, false, false),
+            (CharFindKind::ForwardTill, true, true),
+            (CharFindKind::BackwardTill, false, true),
+        ][kind];
+        let rust = char_find(&line, col32, find, 'a', count, repeat)
+            .map_or_else(|| "-".to_string(), |c| c.to_string());
+        let args = vec!["find".to_string(), flag(fwd), flag(till), flag(repeat),
+            u32::from('a').to_string(), count.to_string(), col.to_string(), codes.clone()];
+        prop_assert_eq!(rust, oracle_motion(args));
+
+        let classes = motion_csv(line.iter().map(|&c| u32::from(char_class(c, big))));
+        let word = word_span(&line, col, big, around)
+            .map(|(s, e)| (u32::try_from(s).unwrap_or(0), u32::try_from(e).unwrap_or(0)));
+        let args = vec!["word-object".to_string(), flag(around), col.to_string(), classes];
+        prop_assert_eq!(span_text(word), oracle_motion(args));
+
+        let src = MotionRows(vec![line]);
+        let quote = resolve_text_object(&src, Pos::new(0, col32), TextObject::Quote('"'), around)
+            .map(|s| (s.start.col, s.end.col));
+        let args = vec!["quote-object".to_string(), flag(around), col.to_string(),
+            u32::from('"').to_string(), codes];
+        prop_assert_eq!(span_text(quote), oracle_motion(args));
+
+        let (ar, ac, br, bc) = other;
+        let (s, e) = normalize(Pos::new(ar, ac), Pos::new(br, bc));
+        let args = vec!["normalize".to_string(), ar.to_string(), ac.to_string(),
+            br.to_string(), bc.to_string()];
+        prop_assert_eq!(
+            format!("{}:{}|{}:{}", s.row, s.col, e.row, e.col),
+            oracle_motion(args)
+        );
     }
 }

@@ -3,18 +3,22 @@
 //!
 //! Pure (`effects = []`), `#![forbid(unsafe_code)]`, zero panics, zero unchecked indexing.
 
+use core::fmt::Write as _;
+
 use collet_term::{
     MIN_MUTED_CONTRAST_X100, MIN_WCAG_CONTRAST_X100, SemanticTokens, SgrStyle,
     display_width_sanitized, sanitize,
 };
 use collet_tui::{CellGrid, HankoStamp, KeycapRail, cut};
 
-use crate::hex_render::format_usize_commas;
+use crate::cursor::pending_keys_text;
 use crate::json_doc::JsonViewMode;
 use crate::keymap::{SEAM_KEYMAP, seam_mode_for};
 use crate::reducer::SeamState;
 use crate::render::{SeamFrameMeta, SeamHankoSpan};
 use crate::render_panes::fill_span;
+use crate::row_text::cursor_line_number;
+use crate::selection::VisualKind;
 use crate::syntax_contrast::clamp_fg_for_bg;
 use crate::virtual_index::DocumentKind;
 
@@ -44,52 +48,49 @@ pub(crate) fn paint_status_bar(
     meta.keycap_rows.push(row);
 }
 
-fn status_right_text(state: &SeamState) -> String {
-    if let Some((lo, hi)) = state.selection.visual_range() {
-        let count = hi.saturating_sub(lo).saturating_add(1);
-        let unit = if count == 1 { "line" } else { "lines" };
-        return format!("VISUAL · {count} {unit} · y copy · Esc cancel");
+/// `VISUAL` / `V-LINE` or pending-key readout shown ahead of the position.
+fn mode_text(state: &SeamState) -> Option<String> {
+    if let Some(keys) = pending_keys_text(state) {
+        return Some(keys);
     }
-    if let Some(ref toast) = state.toast {
+    let (lo, hi, kind) = state.visual_span()?;
+    let name = match kind {
+        VisualKind::Char => "VISUAL",
+        VisualKind::Line => "V-LINE",
+    };
+    let count = hi.row.saturating_sub(lo.row).saturating_add(1);
+    let unit = if count == 1 { "line" } else { "lines" };
+    Some(format!("{name} · {count} {unit} · y copy · Esc cancel"))
+}
+
+fn status_right_text(state: &SeamState) -> String {
+    if state.selection.visual.is_none()
+        && let Some(ref toast) = state.toast
+    {
         return sanitize(toast);
     }
+    match mode_text(state) {
+        Some(mode) if state.selection.visual.is_some() => mode,
+        Some(keys) => format!("{keys} · {}", position_text(state)),
+        None => position_text(state),
+    }
+}
+
+fn position_text(state: &SeamState) -> String {
+    let col = state.cursor.col.saturating_add(1);
+    let total = state.vidx.total_rows(state.effective_mode());
+    let row = state.cursor.row.saturating_add(1).min(total.max(1));
     match &state.doc {
         DocumentKind::Diff(d) => diff_status_right(state, d),
-        DocumentKind::PlainText(p) => {
-            format!(
-                "line {}/{}",
-                state.nav.scroll_top.saturating_add(1),
-                p.lines.len()
-            )
-        }
-        DocumentKind::Hex(h) => {
-            format!(
-                "{} B · {} rows · O(1) slice",
-                format_usize_commas(h.bytes.len()),
-                format_usize_commas(h.row_count())
-            )
-        }
+        DocumentKind::PlainText(_) | DocumentKind::Hex(_) => format!("Ln {row}/{total}, Col {col}"),
         DocumentKind::JsonStream(j) => {
             let mode = match j.view_mode {
                 JsonViewMode::Tree => "JSON stream",
                 JsonViewMode::Table => "JSON table",
             };
-            let max_row = u32::try_from(j.visible_row_count().max(1)).unwrap_or(u32::MAX);
-            format!(
-                "row {}/{} · {mode}",
-                state.nav.scroll_top.saturating_add(1).min(max_row),
-                j.visible_row_count()
-            )
+            format!("Ln {row}/{total}, Col {col} · {mode}")
         }
-        DocumentKind::Locations(l) => {
-            let max_row = u32::try_from(l.len().max(1)).unwrap_or(u32::MAX);
-            format!(
-                "loc {}/{} · {}",
-                state.nav.scroll_top.saturating_add(1).min(max_row),
-                l.len(),
-                l.source_kind
-            )
-        }
+        DocumentKind::Locations(l) => format!("loc {row}/{total}, Col {col} · {}", l.source_kind),
     }
 }
 
@@ -110,19 +111,15 @@ fn diff_status_right(state: &SeamState, d: &crate::virtual_index::DiffDocument) 
         .files
         .get(state.nav.sidebar_cursor)
         .map_or("", |f| f.effective_path().rsplit('/').next().unwrap_or(""));
-    if base.is_empty() {
-        format!(
-            "hunk {h_cur}/{h_tot} · +{} −{}",
-            state.vidx.total_adds, state.vidx.total_dels
-        )
-    } else {
-        format!(
-            "hunk {h_cur}/{h_tot} · {} · +{} −{}",
-            sanitize(base),
-            state.vidx.total_adds,
-            state.vidx.total_dels
-        )
+    let mut out = format!("hunk {h_cur}/{h_tot}");
+    if !base.is_empty() {
+        let _ = write!(out, " · {}", sanitize(base));
     }
+    if let Some(line) = cursor_line_number(state) {
+        let col = state.cursor.col.saturating_add(1);
+        let _ = write!(out, " · Ln {line}, Col {col}");
+    }
+    out
 }
 
 fn paint_find_bar(
@@ -144,7 +141,8 @@ fn paint_find_bar(
         len: sw,
     });
 
-    let hint = "n next · N prev · Esc done";
+    let mode = mode_text(state).filter(|_| !state.search.editing);
+    let hint = mode.as_deref().unwrap_or("n next · N prev · Esc done");
     let hint_w = u16::try_from(display_width_sanitized(hint)).unwrap_or(0);
     let right_limit = if cols > sw.saturating_add(hint_w).saturating_add(22) {
         let hx = cols.saturating_sub(hint_w.saturating_add(1));
@@ -198,16 +196,15 @@ fn paint_find_bar(
 pub(crate) fn paint_help_card(cols: u16, rows: u16, tokens: &SemanticTokens, grid: &mut CellGrid) {
     let entries = SEAM_KEYMAP.help_entries();
     let mut lines: Vec<String> = vec![" seam — Key Canon (Esc / ? / F1 to close) ".to_string()];
-    for pair in entries.chunks(2) {
-        let left = pair
-            .first()
-            .map_or_else(String::new, |(k, d)| format!("{k:<8} {d:<11}"));
-        let right = pair
-            .get(1)
-            .map_or_else(String::new, |(k, d)| format!("{k:<8} {d:<11}"));
-        lines.push(format!(" {left} {right} "));
+    let columns: usize = if cols >= 72 { 3 } else { 2 };
+    for row in entries.chunks(columns) {
+        let mut line = String::from(" ");
+        for (key, label) in row {
+            let _ = write!(line, "{key:<9} {label:<12} ");
+        }
+        lines.push(line);
     }
-    let card_w: u16 = 44;
+    let card_w = u16::try_from(columns.saturating_mul(23).saturating_add(1)).unwrap_or(47);
     let max_lines = usize::from(rows.saturating_sub(2)).max(1);
     let shown = lines.get(..lines.len().min(max_lines)).unwrap_or(&[]);
     let card_h = u16::try_from(shown.len()).unwrap_or(1);

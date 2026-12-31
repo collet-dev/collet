@@ -17,6 +17,14 @@ def parseNatCsv (s : String) : List Nat :=
   else
     (s.splitOn ",").map parseNat
 
+/-- Rows of a motion document, one CSV per argument (`-` = empty row). -/
+def parseMotionDoc (rows : List String) : List (List Nat) :=
+  rows.map parseNatCsv
+
+def formatSpanOpt : Option (Nat × Nat) → String
+  | none => "-"
+  | some (s, e) => s!"{s}:{e}"
+
 def formatNatCsv (xs : List Nat) : String :=
   if xs.isEmpty then "-" else String.intercalate "," (xs.map toString)
 
@@ -743,6 +751,47 @@ def main (args : List String) : IO UInt32 := do
       else String.intercalate ";" (rEnd.blocks.map formatRingBlock)
     IO.println s!"{rEnd.totalBytes}|{rEnd.nextSeq}|{evCsv}|{blksStr}"
     return 0
+  | "motion" :: "digits" :: ds =>
+    IO.println (toString (ds.foldl (fun n d => Collet.Motion.pushDigit n (parseNat d)) 0))
+    return 0
+  | "motion" :: "anchor" :: [aS, topS, hS, totalS, countS] =>
+    IO.println (toString (Collet.Motion.screenAnchorRow (parseNat aS) (parseNat topS) (parseNat hS)
+      (parseNat totalS) (parseNat countS)))
+    return 0
+  | "motion" :: "align" :: [aS, totalS, hS, curS] =>
+    IO.println (toString (Collet.Motion.alignScroll (parseNat aS) (parseNat totalS) (parseNat hS)
+      (parseNat curS)))
+    return 0
+  | "motion" :: "vertical" :: desiredS :: pathS :: rows =>
+    let doc := parseMotionDoc rows
+    let init : Collet.Motion.Cursor := { pos := { row := 0, col := 0 }, desired := parseNat desiredS }
+    let fin := (parseNatCsv pathS).foldl (Collet.Motion.verticalTo doc) init
+    IO.println s!"{fin.pos.row}:{fin.pos.col}"
+    return 0
+  | "motion" :: "word" :: kindS :: countS :: rowS :: colS :: rows =>
+    let p := Collet.Motion.wordMotion (parseMotionDoc rows) (parseNat kindS) (parseNat countS)
+      { row := parseNat rowS, col := parseNat colS }
+    IO.println s!"{p.row}:{p.col}"
+    return 0
+  | "motion" :: "find" :: [fwdS, tillS, repS, chS, countS, colS, lineS] =>
+    match Collet.Motion.charFind (parseNatCsv lineS) (parseNat colS) (fwdS == "1") (tillS == "1")
+      (repS == "1") (parseNat chS) (parseNat countS) with
+    | none => IO.println "-"
+    | some c => IO.println (toString c)
+    return 0
+  | "motion" :: "normalize" :: [arS, acS, brS, bcS] =>
+    let (s, e) := Collet.Motion.normalize { row := parseNat arS, col := parseNat acS }
+      { row := parseNat brS, col := parseNat bcS }
+    IO.println s!"{s.row}:{s.col}|{e.row}:{e.col}"
+    return 0
+  | "motion" :: "word-object" :: [aroundS, colS, lineS] =>
+    IO.println (formatSpanOpt
+      (Collet.Motion.wordObject (parseNatCsv lineS) (parseNat colS) (aroundS == "1")))
+    return 0
+  | "motion" :: "quote-object" :: [aroundS, colS, qS, lineS] =>
+    IO.println (formatSpanOpt
+      (Collet.Motion.quoteObject (parseNatCsv lineS) (parseNat colS) (parseNat qS) (aroundS == "1")))
+    return 0
   | _ =>
-    IO.eprintln "usage: collet-calc <ping|term|tui|draw|canon|proc|diff|index|lens|reel> ..."
+    IO.eprintln "usage: collet-calc <ping|term|tui|draw|canon|proc|diff|index|lens|reel|motion> ..."
     return 2

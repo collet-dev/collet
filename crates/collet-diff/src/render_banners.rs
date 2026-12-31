@@ -112,6 +112,26 @@ pub(crate) fn paint_file_header(grid: &mut CellGrid, row: u16, file: &FileDiff, 
     }
 }
 
+/// Notice shown for files without text hunks.
+pub(crate) fn file_notice_text(file: &FileDiff) -> String {
+    let size = |n: Option<u64>| n.map_or_else(|| "none".to_string(), |b| format!("{b} bytes"));
+    match file.payload {
+        FilePayload::Binary {
+            old_bytes,
+            new_bytes,
+        } => format!("[binary file: {} -> {}]", size(old_bytes), size(new_bytes)),
+        FilePayload::TooLarge {
+            old_bytes,
+            new_bytes,
+        } => format!(
+            "[file exceeds diff size cap: {} -> {}]",
+            size(old_bytes),
+            size(new_bytes)
+        ),
+        _ => "[mode or rename change; no text hunks]".to_string(),
+    }
+}
+
 pub(crate) fn paint_file_notice(grid: &mut CellGrid, row: u16, file: &FileDiff, ctx: PaintCtx<'_>) {
     let bg = ctx.tokens.planes.ground;
     fill_span(
@@ -121,17 +141,7 @@ pub(crate) fn paint_file_notice(grid: &mut CellGrid, row: u16, file: &FileDiff, 
         ctx.pane_cols,
         SgrStyle::PLAIN.with_bg(bg),
     );
-    let msg = match file.payload {
-        FilePayload::Binary {
-            old_bytes,
-            new_bytes,
-        } => format!("  [binary file: {old_bytes:?} -> {new_bytes:?} bytes]"),
-        FilePayload::TooLarge {
-            old_bytes,
-            new_bytes,
-        } => format!("  [file exceeds diff size cap: {old_bytes:?} -> {new_bytes:?} bytes]"),
-        _ => "  [mode or rename change; no text hunks]".to_string(),
-    };
+    let msg = format!("  {}", file_notice_text(file));
     let fg = clamp_fg_for_bg(
         ctx.tokens.inks.muted,
         bg,

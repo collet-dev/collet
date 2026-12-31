@@ -7,3 +7,4 @@ import Collet.Diff
 import Collet.Index
 import Collet.Lens
 import Collet.Reel
+import Collet.Motion

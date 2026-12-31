@@ -4,6 +4,9 @@
 
 #![forbid(unsafe_code)]
 
+pub mod cursor;
+mod cursor_nav;
+mod cursor_render;
 pub mod hex;
 mod hex_decode_dock;
 mod hex_render;
@@ -15,14 +18,17 @@ pub mod json_doc;
 mod json_render;
 mod json_table;
 pub mod keymap;
+pub mod line_source;
 pub mod locations;
 mod locations_text;
 pub mod model;
+pub mod motions;
 mod myers;
 pub mod patch;
 mod patch_ansi;
 pub mod reducer;
 mod reducer_keys;
+mod reducer_motion;
 pub mod reducer_search;
 mod reducer_select;
 pub mod render;
@@ -35,14 +41,18 @@ mod render_locations;
 mod render_panes;
 mod render_sidebar;
 mod render_styled;
+mod row_geom;
+mod row_text;
 pub mod schema;
 pub mod selection;
 pub mod syntax;
 pub mod syntax_contrast;
 pub mod syntax_tables;
+pub mod textobj;
 pub mod virtual_index;
 mod virtual_nav;
 
+pub use cursor::{CharFindKind, CursorState, DiffPane, Pos};
 pub use hex::{
     HEX_BYTES_PER_ROW, HexByteDecode, HexDisplayRow, HexDocument, MIN_ZERO_FOLD_ROWS,
     ascii_preview_char, hex_byte_style, hex_offset_to_row_col, hex_row_col_to_offset,
@@ -82,9 +92,7 @@ pub use reducer::{
     FocusPane, LocateFormat, NavState, SeamAction, SeamEvent, SeamReducer, SeamState, SeamUiConfig,
     SearchState, StreamStatus, UiFlags,
 };
-pub use reducer_search::{
-    encode_base64, format_hunk_as_patch, osc52_sequence, search_virtual_rows,
-};
+pub use reducer_search::{format_hunk_as_patch, search_virtual_rows};
 pub use render::{
     SeamFrameMeta, SeamHankoSpan, SeamTableRegion, paint_seam_frame, paint_seam_frame_with_meta,
 };
@@ -95,16 +103,14 @@ pub use render_inline_table::{
 pub use render_sidebar::{
     SIDEBAR_DOCK_COLS, SIDEBAR_MIN_COLS, SIDEBAR_WIDE_DOCK_COLS, SIDEBAR_WIDE_MIN_COLS,
 };
+pub use row_text::{extract_visual_chars, extract_visual_lines};
 pub use schema::{
     ByteSpanV1, DiffAlgorithmV1, DiffLineV1, DiffSourceV1, FileMetaV1, FileStatusV1, HunkV1,
     KIND_DIFF_V1, KIND_FILE_DIFF_V1, KIND_TOTALS_V1, LineOriginV1, SeamDiffV1, SeamFileDiffV1,
     SeamTotalsV1, build_diff_envelope, build_file_envelope, build_totals_envelope, compute_totals,
     project_file_diff,
 };
-pub use selection::{
-    ScreenSelection, SelectionState, extract_grid_selection, extract_visual_lines,
-    format_copied_toast, pane_bounds_for_click,
-};
+pub use selection::{SelectionState, VisualKind, VisualSelection, pane_bounds_for_click};
 pub use syntax::{
     CHECKPOINT_STRIDE, LexCheckpoints, LineLexState, SyntaxRole, SyntaxSpan, advance_line_state,
     highlight_line, initial_hunk_state,

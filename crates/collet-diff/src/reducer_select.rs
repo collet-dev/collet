@@ -1,15 +1,29 @@
-//! Mouse drag selection & keyboard visual line-mode handlers for `SeamReducer`.
+//! Mouse wheel, click-to-place, and drag copy-on-release handlers for `SeamReducer`.
 //!
 //! Pure (`effects = []`), `#![forbid(unsafe_code)]`, zero panics, zero slice indexing.
 
-use collet_tui::MouseKind;
+use collet_tui::{MouseKind, ScreenSelection, ViewportGeom};
 
-use crate::reducer::{SeamAction, SeamState};
-use crate::reducer_search::osc52_sequence;
-use crate::selection::{
-    ScreenSelection, extract_visual_lines, format_copied_toast, pane_bounds_for_click,
-};
-use crate::virtual_index::{DocumentKind, clamp_viewport_scroll};
+use crate::cursor::{DiffPane, Pos};
+use crate::cursor_nav::{place_cursor, wheel_by};
+use crate::reducer::{FocusPane, SeamAction, SeamState};
+use crate::row_geom::{body_window, char_at_col, primary_span, split_code_span};
+use crate::selection::pane_bounds_for_click;
+use crate::virtual_index::{ViewMode, compute_split_geom};
+
+const WHEEL_ROWS: i32 = 3;
+
+fn begin_drag(state: &SeamState, col: u16, row: u16) -> ScreenSelection {
+    let (pane_start_col, pane_end_col) = pane_bounds_for_click(state, col, row);
+    ScreenSelection {
+        anchor_col: col,
+        anchor_row: row,
+        focus_col: col,
+        focus_row: row,
+        pane_start_col,
+        pane_end_col,
+    }
+}
 
 pub(crate) fn handle_mouse(
     state: &mut SeamState,
@@ -21,40 +35,25 @@ pub(crate) fn handle_mouse(
     match kind {
         MouseKind::ScrollUp => {
             state.selection.mouse = None;
-            state.scroll_by(-3);
+            wheel_by(state, -WHEEL_ROWS);
         }
         MouseKind::ScrollDown => {
             state.selection.mouse = None;
-            state.scroll_by(3);
+            wheel_by(state, WHEEL_ROWS);
         }
         MouseKind::LeftDown => {
             state.selection.visual = None;
-            let (p0, p1) = pane_bounds_for_click(state, col, row);
-            state.selection.mouse = Some(ScreenSelection {
-                anchor_col: col,
-                anchor_row: row,
-                focus_col: col,
-                focus_row: row,
-                pane_start_col: p0,
-                pane_end_col: p1,
-            });
+            state.selection.mouse = Some(begin_drag(state, col, row));
             state.toast = None;
         }
         MouseKind::LeftDrag => {
-            if let Some(ref mut sel) = state.selection.mouse {
-                sel.focus_col = col;
-                sel.focus_row = row;
-            } else {
-                let (p0, p1) = pane_bounds_for_click(state, col, row);
-                state.selection.mouse = Some(ScreenSelection {
-                    anchor_col: col,
-                    anchor_row: row,
-                    focus_col: col,
-                    focus_row: row,
-                    pane_start_col: p0,
-                    pane_end_col: p1,
-                });
-            }
+            let mut sel = state
+                .selection
+                .mouse
+                .unwrap_or_else(|| begin_drag(state, col, row));
+            sel.focus_col = col;
+            sel.focus_row = row;
+            state.selection.mouse = Some(sel);
         }
         MouseKind::LeftUp => {
             if let Some(mut sel) = state.selection.mouse.take() {
@@ -62,6 +61,8 @@ pub(crate) fn handle_mouse(
                 sel.focus_row = row;
                 if sel.has_span() {
                     actions.push(SeamAction::CopyScreenSelection(sel));
+                } else {
+                    place_cursor_at_click(state, col, row);
                 }
             }
         }
@@ -69,74 +70,34 @@ pub(crate) fn handle_mouse(
     }
 }
 
-pub(crate) fn move_visual_or_scroll(state: &mut SeamState, delta: i32) {
-    let Some((anchor, cursor)) = state.selection.visual else {
-        state.scroll_by(delta);
+/// Place the cursor (and active split half) on the clicked cell.
+fn place_cursor_at_click(state: &mut SeamState, col: u16, row: u16) {
+    let geom = ViewportGeom {
+        cols: state.nav.viewport_cols,
+        rows: state.nav.viewport_rows,
+    };
+    let window = body_window(state, geom);
+    let (base, pane_cols) = primary_span(state, geom.cols);
+    let Some(off) = row.checked_sub(window.screen_top) else {
         return;
     };
-    let mode = state.effective_mode();
-    let total = state.vidx.total_rows(mode);
-    if total == 0 {
+    if off >= window.height || state.ui.show_help || col < base {
         return;
     }
-    let max_row = total.saturating_sub(1);
-    let next = if delta >= 0 {
-        cursor.saturating_add(delta as u32).min(max_row)
-    } else {
-        cursor.saturating_sub(delta.unsigned_abs())
+    let Some(v_row) = window.row_at(off) else {
+        return;
     };
-    state.selection.visual = Some((anchor, next));
-    sync_scroll_to_visual_cursor(state, total, next);
-}
-
-pub(crate) fn jump_visual_or_scroll(state: &mut SeamState, target: u32) {
-    if let Some((anchor, _)) = state.selection.visual {
-        let total = state.vidx.total_rows(state.effective_mode());
-        let clamped = target.min(total.saturating_sub(1));
-        state.selection.visual = Some((anchor, clamped));
-        sync_scroll_to_visual_cursor(state, total, clamped);
-    } else {
-        state.nav.scroll_top = target;
-        state.clamp_scroll();
-        state.sync_active_hunk_from_scroll();
+    if state.effective_mode() == ViewMode::Split
+        && let Some(split) = compute_split_geom(pane_cols, state.vidx.max_lineno)
+    {
+        let (_, _, right_start) = split_code_span(base, split, DiffPane::Right);
+        state.cursor.active_pane = if col < right_start {
+            DiffPane::Left
+        } else {
+            DiffPane::Right
+        };
     }
-}
-
-fn sync_scroll_to_visual_cursor(state: &mut SeamState, total: u32, cursor: u32) {
-    if matches!(
-        state.doc,
-        DocumentKind::Locations(_) | DocumentKind::JsonStream(_)
-    ) {
-        state.nav.scroll_top = cursor;
-        state.clamp_scroll();
-    } else {
-        let h = state.body_rows();
-        state.nav.scroll_top = clamp_viewport_scroll(total, h, cursor, state.nav.scroll_top);
-        state.sync_active_hunk_from_scroll();
-    }
-}
-
-pub(crate) fn toggle_visual_select(state: &mut SeamState) {
-    if state.selection.visual.is_some() {
-        state.selection.visual = None;
-    } else {
-        state.selection.mouse = None;
-        let row = state.nav.scroll_top;
-        state.selection.visual = Some((row, row));
-    }
-    state.toast = None;
-}
-
-pub(crate) fn yank_visual_selection(state: &mut SeamState, actions: &mut Vec<SeamAction>) -> bool {
-    let Some((lo, hi)) = state.selection.visual_range() else {
-        return false;
-    };
-    let (text, lines) = extract_visual_lines(state, lo, hi);
-    state.selection.visual = None;
-    if !text.is_empty() {
-        let chars = text.chars().count();
-        actions.push(SeamAction::YankOsc52(osc52_sequence(&text)));
-        state.toast = Some(format_copied_toast(lines, chars));
-    }
-    true
+    state.ui.focus_pane = FocusPane::Diff;
+    let char_idx = char_at_col(state, geom, v_row, col);
+    place_cursor(state, Pos::new(v_row, char_idx));
 }

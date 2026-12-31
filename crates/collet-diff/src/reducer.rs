@@ -7,19 +7,21 @@ use std::collections::BTreeSet;
 
 use collet_schema::ColletLocV1;
 use collet_tui::{
-    ColSpan, DockLayout, DockSide, InputEvent, KeyPress, LineField, Reducer, resolve_split_dock,
+    ColSpan, CountPrefix, DockLayout, DockSide, InputEvent, KeyPress, LineField, Reducer,
+    ScreenSelection, format_copied_toast, resolve_split_dock,
 };
 
+use crate::cursor::{CursorState, Pos};
+use crate::cursor_nav::{cursor_file, cursor_hunk, rebuild_index, relayout, settle};
 use crate::hex_render::{hex_decode_dock_rows, hex_ruler_rows};
 use crate::model::FileDiff;
+use crate::motions::normalize;
 use crate::reducer_keys::handle_input;
 use crate::render_sidebar::{
     SIDEBAR_DOCK_COLS, SIDEBAR_MIN_COLS, SIDEBAR_WIDE_DOCK_COLS, SIDEBAR_WIDE_MIN_COLS,
 };
-use crate::selection::{ScreenSelection, SelectionState, format_copied_toast};
-use crate::virtual_index::{
-    BlockKind, DocumentKind, MIN_SPLIT_COLS, ViewMode, VirtualDocIndex, clamp_viewport_scroll,
-};
+use crate::selection::{SelectionState, VisualKind};
+use crate::virtual_index::{DocumentKind, MIN_SPLIT_COLS, ViewMode, VirtualDocIndex};
 
 /// Active keyboard focus target.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -46,7 +48,7 @@ pub struct SeamUiConfig {
     pub locate: Option<LocateFormat>,
 }
 
-/// Navigation coordinates & viewport geometry (`7` fields <= 12).
+/// Navigation coordinates & viewport geometry (`8` fields <= 12).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NavState {
     pub scroll_top: u32,
@@ -56,6 +58,8 @@ pub struct NavState {
     pub viewport_cols: u16,
     pub viewport_rows: u16,
     pub pending_prefix: Option<KeyPress>,
+    /// Count typed before a pending `y` operator; `Some` while `y` awaits its motion.
+    pub pending_yank: Option<CountPrefix>,
 }
 
 impl Default for NavState {
@@ -68,6 +72,7 @@ impl Default for NavState {
             viewport_cols: 120,
             viewport_rows: 30,
             pending_prefix: None,
+            pending_yank: None,
         }
     }
 }
@@ -79,7 +84,6 @@ pub struct UiFlags {
     pub show_sidebar: bool,
     pub sidebar_explicit: bool,
     pub focus_pane: FocusPane,
-    pub wrap_lines: bool,
     pub show_help: bool,
     pub pick_hunk: bool,
     pub locate: Option<LocateFormat>,
@@ -111,12 +115,13 @@ pub struct StreamStatus {
     pub truncated: bool,
 }
 
-/// Complete pure interactive state for `seam` (`9` fields <= 12).
+/// Complete pure interactive state for `seam` (`10` fields <= 12).
 #[derive(Debug, Clone)]
 pub struct SeamState {
     pub doc: DocumentKind,
     pub vidx: VirtualDocIndex,
     pub nav: NavState,
+    pub cursor: CursorState,
     pub ui: UiFlags,
     pub search: SearchState,
     pub stream: StreamStatus,
@@ -135,12 +140,12 @@ impl SeamState {
             doc,
             vidx,
             nav: NavState::default(),
+            cursor: CursorState::default(),
             ui: UiFlags {
                 view_mode: cfg.initial_mode,
                 show_sidebar: has_diff && !cfg.hide_sidebar,
                 sidebar_explicit: cfg.hide_sidebar,
                 focus_pane: FocusPane::Diff,
-                wrap_lines: false,
                 show_help: false,
                 pick_hunk: cfg.pick_hunk,
                 locate: cfg.locate,
@@ -232,119 +237,24 @@ impl SeamState {
         if r < 1 { 1 } else { r as u32 }
     }
 
-    pub(crate) fn clamp_scroll(&mut self) {
-        let mode = self.effective_mode();
-        let total = self.vidx.total_rows(mode);
-        let max_scroll = match self.doc {
-            DocumentKind::Locations(_) | DocumentKind::JsonStream(_) => total.saturating_sub(1),
-            _ => total.saturating_sub(self.body_rows()),
-        };
-        if self.nav.scroll_top > max_scroll {
-            self.nav.scroll_top = max_scroll;
-        }
+    /// Ordered visual selection `(start, end, kind)` between its anchor and the cursor (Law M-IV).
+    #[must_use]
+    pub fn visual_span(&self) -> Option<(Pos, Pos, VisualKind)> {
+        let v = self.selection.visual?;
+        let (lo, hi) = normalize(v.anchor, self.cursor.pos());
+        Some((lo, hi, v.kind))
     }
 
-    pub(crate) fn scroll_by(&mut self, delta: i32) {
-        let next = if delta >= 0 {
-            self.nav.scroll_top.saturating_add(delta as u32)
-        } else {
-            self.nav.scroll_top.saturating_sub(delta.unsigned_abs())
-        };
-        self.nav.scroll_top = next;
-        self.clamp_scroll();
-        self.sync_active_hunk_from_scroll();
-    }
-
-    pub(crate) fn sync_active_hunk_from_scroll(&mut self) {
-        if self.vidx.hunk_table.is_empty() {
-            return;
-        }
-        let mode = self.effective_mode();
-        let top = self.nav.scroll_top;
-        let mut best = 0usize;
-        for (idx, _) in self.vidx.hunk_table.iter().enumerate() {
-            if let Some(h_top) = self.vidx.hunk_top_row(mode, idx)
-                && h_top <= top.saturating_add(2)
-            {
-                best = idx;
-            }
-        }
-        self.nav.active_hunk = best;
-        if let Some(entry) = self.vidx.hunk_table.get(best) {
-            self.nav.sidebar_cursor = entry.file_idx as usize;
-        }
-    }
-
-    pub(crate) fn jump_to_hunk(&mut self, pos: usize) {
-        let mode = self.effective_mode();
-        let total = self.vidx.total_rows(mode);
-        let h = self.body_rows();
-        if let Some(row) = self.vidx.hunk_top_row(mode, pos) {
-            self.nav.active_hunk = pos;
-            self.nav.scroll_top = clamp_viewport_scroll(total, h, row, row);
-            if let Some(entry) = self.vidx.hunk_table.get(pos) {
-                self.nav.sidebar_cursor = entry.file_idx as usize;
-            }
-        }
-    }
-
-    pub(crate) fn jump_to_file(&mut self, file_idx: usize) {
-        let mode = self.effective_mode();
-        if let Some(row) = self.vidx.file_top_row(mode, file_idx) {
-            self.nav.sidebar_cursor = file_idx;
-            self.nav.scroll_top = row;
-            self.clamp_scroll();
-            self.sync_active_hunk_from_scroll();
-        }
-    }
-
-    pub(crate) fn step_file(&mut self, forward: bool) {
-        if let DocumentKind::Locations(ref loc) = self.doc {
-            if let Some(row) = loc.step_file_row(self.nav.scroll_top as usize, forward) {
-                self.nav.scroll_top = row;
-                self.clamp_scroll();
-            }
-            return;
-        }
-        let count = self.vidx.file_start_blocks.len();
-        if count == 0 {
-            return;
-        }
-        let next = if forward {
-            self.nav.sidebar_cursor.saturating_add(1) % count
-        } else if self.nav.sidebar_cursor == 0 {
-            count.saturating_sub(1)
-        } else {
-            self.nav.sidebar_cursor.saturating_sub(1)
-        };
-        self.jump_to_file(next);
-    }
-
-    pub(crate) fn toggle_gap_near_cursor(&mut self) {
-        let mode = self.effective_mode();
-        let start = self.nav.scroll_top;
-        let end = start.saturating_add(self.body_rows());
-        for (b_idx, blk) in self.vidx.blocks.iter().enumerate() {
-            let b_top = blk.cum_top(mode);
-            if b_top >= start && b_top < end && matches!(blk.kind, BlockKind::CollapsedGap { .. }) {
-                self.vidx.toggle_fold(b_idx);
-                self.clamp_scroll();
-                return;
-            }
-        }
-    }
-
+    /// File under the cursor, and its hunk when it has any.
     pub(crate) fn active_file_and_hunk(&self) -> Option<(&FileDiff, Option<&crate::model::Hunk>)> {
         let DocumentKind::Diff(ref d) = self.doc else {
             return None;
         };
-        if let Some(entry) = self.vidx.hunk_table.get(self.nav.active_hunk)
-            && let Some(file) = d.files.get(entry.file_idx as usize)
-        {
-            return Some((file, file.hunks().get(entry.hunk_idx as usize)));
-        }
-        let file = d.files.get(self.nav.sidebar_cursor)?;
-        Some((file, file.hunks().first()))
+        let file = d.files.get(cursor_file(self)?)?;
+        let hunk = cursor_hunk(self)
+            .and_then(|pos| self.vidx.hunk_table.get(pos))
+            .and_then(|entry| file.hunks().get(entry.hunk_idx as usize));
+        Some((file, hunk))
     }
 }
 
@@ -385,11 +295,12 @@ impl Reducer for SeamReducer {
             SeamEvent::ReplaceDoc(next_doc) => {
                 let is_diff = matches!(*next_doc, DocumentKind::Diff(_));
                 state.doc = *next_doc;
-                state.vidx = VirtualDocIndex::build(&state.doc);
+                rebuild_index(&mut state);
                 if !state.ui.sidebar_explicit {
                     state.ui.show_sidebar = is_diff;
                 }
-                state.clamp_scroll();
+                state.selection.visual = None;
+                settle(&mut state);
             }
             SeamEvent::SetDiffLabel(label) => {
                 if let DocumentKind::Diff(ref mut d) = state.doc {
@@ -401,8 +312,7 @@ impl Reducer for SeamReducer {
                     && !more.is_empty()
                 {
                     d.push_files(more);
-                    state.vidx = VirtualDocIndex::build(&state.doc);
-                    state.clamp_scroll();
+                    relayout(&mut state, rebuild_index);
                 }
             }
             SeamEvent::AppendPlainLines(more) => {
@@ -410,8 +320,8 @@ impl Reducer for SeamReducer {
                     && !more.is_empty()
                 {
                     p.push_lines(more);
-                    state.vidx = VirtualDocIndex::build(&state.doc);
-                    state.clamp_scroll();
+                    rebuild_index(&mut state);
+                    settle(&mut state);
                 }
             }
             SeamEvent::AppendLocations(more) => {
@@ -419,8 +329,8 @@ impl Reducer for SeamReducer {
                     && !more.is_empty()
                 {
                     l.push_items(more);
-                    state.vidx = VirtualDocIndex::build(&state.doc);
-                    state.clamp_scroll();
+                    rebuild_index(&mut state);
+                    settle(&mut state);
                 }
             }
             SeamEvent::StreamFinished { truncated } => {

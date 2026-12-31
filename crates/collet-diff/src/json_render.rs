@@ -68,7 +68,7 @@ fn paint_json_tree_row(
     ctx: PaintCtx<'_>,
 ) {
     let bg = if is_selected {
-        ctx.tokens.planes.selection
+        ctx.tokens.planes.cursorline
     } else {
         ctx.tokens.planes.ground
     };
@@ -254,7 +254,7 @@ fn paint_json_table_row(
     let bg = if vis_row == 0 {
         ctx.tokens.planes.surface
     } else if vis_row >= 2 && is_selected {
-        ctx.tokens.planes.selection
+        ctx.tokens.planes.cursorline
     } else {
         ctx.tokens.planes.ground
     };

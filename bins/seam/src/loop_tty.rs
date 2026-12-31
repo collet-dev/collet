@@ -8,12 +8,13 @@ use std::os::fd::BorrowedFd;
 
 use collet_diff::{
     DocumentKind, PlainDocument, SeamAction, SeamEvent, SeamReducer, SeamState, SeamUiConfig,
-    ViewMode, extract_grid_selection, osc52_sequence, paint_seam_frame,
+    ViewMode, paint_seam_frame,
 };
 use collet_term::{ColorTier, SemanticTokens};
 use collet_tty::TtyGuard;
 use collet_tui::{
-    CellGrid, InputEvent, KeyDecoder, Reducer, SurfaceMode, ViewportGeom, diff_frames,
+    CellGrid, InputEvent, KeyDecoder, Reducer, ScreenSelection, SurfaceMode, ViewportGeom,
+    diff_frames, extract_grid_selection, osc52_sequence,
 };
 use rustix::fs::{Mode, OFlags, open};
 use rustix::termios::tcgetwinsize;
@@ -265,7 +266,7 @@ fn pump_events(
 fn copy_screen_selection(
     state: SeamState,
     prev_grid: Option<&CellGrid>,
-    sel: collet_diff::ScreenSelection,
+    sel: ScreenSelection,
     guard: &mut TtyGuard,
 ) -> SeamState {
     let Some(grid) = prev_grid else {

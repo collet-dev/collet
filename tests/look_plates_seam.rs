@@ -292,6 +292,7 @@ fn build_s2_pick_hunk_state() -> SeamState {
     state.marked_hunks.insert(1);
     state.nav.active_hunk = 0;
     state.nav.scroll_top = 1; // Start directly at Hunk 1 header for clean S2 folio framing
+    state.cursor.row = 1;
     state
 }
 
@@ -430,7 +431,22 @@ fn build_s3b_json_state() -> SeamState {
     );
     state.nav.viewport_cols = 120;
     state.nav.viewport_rows = 29;
-    state.nav.scroll_top = u32::try_from(target_row).unwrap_or(0);
+    state.cursor.row = u32::try_from(target_row).unwrap_or(0);
+    state.nav.scroll_top = state.cursor.row.saturating_sub(13);
+    state
+}
+
+fn type_keys(mut state: SeamState, keys: &str) -> SeamState {
+    for c in keys.chars() {
+        let (next, _) = SeamReducer::reduce(
+            state,
+            SeamEvent::Input(InputEvent::Key {
+                code: KeyCode::Char(c),
+                mods: Modifiers::NONE,
+            }),
+        );
+        state = next;
+    }
     state
 }
 
@@ -615,14 +631,8 @@ fn seam_s3_hex_json_tree_and_inline_tables_match_plates_and_pass_full_audit() {
     assert_plate_golden("seam/s3a_hex.plate", "seam/s3a_hex", &grid_hex, &tokens);
     assert_matrix_clean("seam/s3a_hex", &hex_state, 29);
 
-    // INV-NO-COLOR paired state: `z` unfolds zero-run band
-    let (hex_unfolded, _) = SeamReducer::reduce(
-        hex_state,
-        SeamEvent::Input(InputEvent::Key {
-            code: KeyCode::Char('z'),
-            mods: Modifiers::NONE,
-        }),
-    );
+    // INV-NO-COLOR paired state: `za` unfolds zero-run band
+    let hex_unfolded = type_keys(hex_state, "za");
     let (grid_hex_unfolded, _) = render_seam_state(
         &hex_unfolded,
         ViewportGeom::new(120, 29),
@@ -647,14 +657,8 @@ fn seam_s3_hex_json_tree_and_inline_tables_match_plates_and_pass_full_audit() {
     );
     assert_matrix_clean("seam/s3b_json_tree", &json_state, 29);
 
-    // `t` toggles to interactive Auto-Table cleanly and passes FrameAuditor (including INV-ALIGN!)
-    let (json_tbl_state, _) = SeamReducer::reduce(
-        json_state,
-        SeamEvent::Input(InputEvent::Key {
-            code: KeyCode::Char('t'),
-            mods: Modifiers::NONE,
-        }),
-    );
+    // `gt` toggles to interactive Auto-Table cleanly and passes FrameAuditor (including INV-ALIGN!)
+    let json_tbl_state = type_keys(json_state, "gt");
     let (grid_json_tbl, _) = render_seam_state(
         &json_tbl_state,
         ViewportGeom::new(120, 29),
@@ -728,4 +732,30 @@ fn seam_s3_hex_json_tree_and_inline_tables_match_plates_and_pass_full_audit() {
         !hf_plain.contains('\x1b'),
         "ColorTier::NoColor inline output must contain zero ANSI escapes: {hf_plain:?}"
     );
+}
+
+/// RFC-0014: character cursor, active-row tint, `v` / `V` selections, and pending-key readout,
+/// audited on every palette and width.
+#[test]
+fn seam_s4_cursor_and_visual_modes_match_plates_and_pass_full_audit() {
+    let tokens = SemanticTokens::for_palette(PaletteId::StropCopper);
+    let split = build_s1_state(ViewMode::Split);
+    // (plate, starting state, keys)
+    let cases = [
+        ("s4_split_cursor", split.clone(), "3jw"),
+        ("s4_split_pending", split.clone(), "3jw2y3"),
+        ("s4_split_visual_char", split.clone(), "3jwvjj"),
+        ("s4_split_visual_line", split, "3jVjj"),
+        ("s4_hex_visual_char", build_s3a_hex_state(), "wvw"),
+        ("s4_json_visual_line", build_s3b_json_state(), "Vj"),
+    ];
+    for (name, start, keys) in cases {
+        let state = type_keys(start, keys);
+        let rows = state.nav.viewport_rows;
+        let id = format!("seam/{name}");
+        let geom = ViewportGeom::new(120, rows);
+        let (grid, _) = render_seam_state(&state, geom, &tokens, ColorTier::TrueColor);
+        assert_plate_golden(&format!("{id}.plate"), &id, &grid, &tokens);
+        assert_matrix_clean(&id, &state, rows);
+    }
 }

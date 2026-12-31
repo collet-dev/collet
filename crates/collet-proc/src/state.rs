@@ -6,10 +6,12 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use collet_tui::{
-    InputEvent, LineField, MouseKind, Reducer, ScrollState, ViewportHeight, clamp_scroll,
+    InputEvent, LineField, Reducer, ScreenSelection, ScrollState, ViewportHeight, clamp_scroll,
+    format_copied_toast,
 };
 
 use crate::attribute::{GroupKey, attribute_snapshot};
+use crate::nav::{ListNav, TableLayout, handle_mouse, table_rows};
 use crate::rates::{byte_rate_per_sec, cpu_unit_bps, group_rates, process_rates, tri_segment_bps};
 use crate::schema::{ComputedFrame, InspectorDetail, SystemSnapshot};
 use crate::signal::{SignalBarState, SignalKind, SignalOutcome, SignalScope};
@@ -101,7 +103,7 @@ impl Default for ViewConfig {
     }
 }
 
-/// Interactive selection, filter, inspector, and confirmation state (`10` fields).
+/// Interactive selection, filter, inspector, and confirmation state (`11` fields).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UiState {
     pub pinned_process: Option<ProcessRef>,
@@ -114,6 +116,7 @@ pub struct UiState {
     pub filter_editing: bool,
     pub signal_bar: Option<SignalBarState>,
     pub status_banner: Option<String>,
+    pub nav: ListNav,
 }
 
 /// Maximum rolling sparkline samples retained in [`HistoryState`] (60s at 1.0s cadence).
@@ -173,6 +176,12 @@ pub enum GaugeEvent {
     Input(InputEvent),
     InspectorLoaded(InspectorDetail),
     SignalCompleted(SignalOutcome),
+    /// Table geometry of the frame just painted.
+    TableLayout(TableLayout),
+    SelectionCopied {
+        lines: usize,
+        chars: usize,
+    },
 }
 
 /// Typed synchronous side effects requested by [`GaugeReducer::reduce`].
@@ -186,6 +195,8 @@ pub enum GaugeEffect {
         signal: SignalKind,
     },
     SetSampleIntervalMs(u64),
+    YankOsc52(String),
+    CopyScreenSelection(ScreenSelection),
 }
 
 /// Visible table entry projected from [`GaugeState`] for navigation and painting.
@@ -319,7 +330,7 @@ impl GaugeState {
     /// Re-synchronize scroll cursor to stay pinned to the selected `ProcessRef` or `GroupKey`.
     pub fn sync_selection(&mut self) {
         let rows = self.visible_rows();
-        let h = ViewportHeight::clamped(self.viewport_rows.saturating_sub(8).max(1));
+        let h = ViewportHeight::clamped(table_rows(self));
         if self.view.tab != GaugeTab::Ports {
             if let Some(target) = self.ui.pinned_process
                 && let Some(idx) = rows
@@ -371,7 +382,7 @@ impl GaugeState {
         } else {
             self.ui.scroll.cursor.saturating_add(delta.unsigned_abs())
         };
-        let h = ViewportHeight::clamped(self.viewport_rows.saturating_sub(8).max(1));
+        let h = ViewportHeight::clamped(table_rows(self));
         let next = ScrollState {
             offset: self.ui.scroll.offset,
             cursor: next_idx,
@@ -432,13 +443,13 @@ impl Reducer for GaugeReducer {
             GaugeEvent::Input(InputEvent::Key { code, mods }) => {
                 handle_key_event(&mut state, code, mods, &mut effects);
             }
-            GaugeEvent::Input(InputEvent::Mouse { kind, .. }) => match kind {
-                MouseKind::ScrollUp => state.move_cursor(-3, &mut effects),
-                MouseKind::ScrollDown => state.move_cursor(3, &mut effects),
-                _ => {}
-            },
+            GaugeEvent::Input(InputEvent::Mouse { kind, col, row, .. }) => {
+                handle_mouse(&mut state, kind, col, row, &mut effects);
+            }
             GaugeEvent::Input(InputEvent::Resize { rows, .. }) => {
                 state.viewport_rows = rows.max(1);
+                state.ui.nav.layout = None;
+                state.ui.nav.drag = None;
                 state.sync_selection();
             }
             GaugeEvent::Input(InputEvent::Paste(text)) if state.ui.filter_editing => {
@@ -452,6 +463,13 @@ impl Reducer for GaugeReducer {
                 state.ui.inspector_detail = Some(detail);
             }
             GaugeEvent::InspectorLoaded(_) => {}
+            GaugeEvent::TableLayout(layout) => {
+                state.ui.nav.layout = Some(layout);
+                state.sync_selection();
+            }
+            GaugeEvent::SelectionCopied { lines, chars } => {
+                state.ui.nav.toast = Some(format_copied_toast(lines, chars));
+            }
             GaugeEvent::SignalCompleted(outcome) => {
                 state.ui.status_banner = Some(format_signal_outcome(&outcome));
                 effects.push(GaugeEffect::RequestRescan);

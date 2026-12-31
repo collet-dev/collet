@@ -10,6 +10,7 @@ use collet_term::{
 };
 use collet_tui::{CellGrid, ColSpan, ColumnAlign, CursorPlacement, DockLayout, ViewportGeom, cut};
 
+use crate::cursor_render::paint_cursor_layer;
 use crate::hex_render::paint_hex_view;
 use crate::json_doc::{JsonViewMode, build_json_aligned_columns};
 use crate::json_render::paint_json_row;
@@ -26,7 +27,7 @@ use crate::render_panes::{
 };
 use crate::render_sidebar::paint_sidebar_dock;
 use crate::render_styled::paint_styled_plain_line;
-use crate::selection::paint_selection_overlay;
+use crate::row_geom::body_window;
 use crate::syntax_contrast::clamp_fg_for_bg;
 use crate::syntax_tables::LangId;
 use crate::virtual_index::{
@@ -167,7 +168,7 @@ pub fn paint_seam_frame_with_meta(
         _ => paint_document_body(state, cols, body_rows, ctx, grid),
     }
 
-    paint_selection_overlay(state, geom, tokens, tier, grid);
+    paint_cursor_layer(state, geom, (tokens, tier), &mut meta, grid);
 
     if rows >= 2 {
         paint_status_bar(state, cols, rows.saturating_sub(1), tokens, &mut meta, grid);
@@ -201,7 +202,7 @@ pub fn paint_seam_frame(
 fn paint_json_body(
     state: &SeamState,
     doc: &crate::json_doc::JsonStreamDoc,
-    _cols: u16,
+    cols: u16,
     body_rows: u16,
     ctx: PaintCtx<'_>,
     meta: &mut SeamFrameMeta,
@@ -212,20 +213,13 @@ fn paint_json_body(
     if total == 0 || data_rows == 0 {
         return;
     }
-    let cursor = state.nav.scroll_top.min(total.saturating_sub(1));
-    let scroll_top = if doc.view_mode == JsonViewMode::Table {
-        0u32
-    } else {
-        cursor
-            .saturating_sub(u32::from(data_rows) / 2)
-            .min(total.saturating_sub(u32::from(data_rows)))
-    };
+    let cursor = state.cursor.row;
+    let window = body_window(state, ViewportGeom::new(cols, body_rows.saturating_add(3)));
 
     for off in 0..data_rows {
-        let vis_row = scroll_top.saturating_add(u32::from(off));
-        if vis_row >= total {
+        let Some(vis_row) = window.row_at(off) else {
             break;
-        }
+        };
         let screen_y = 2u16.saturating_add(off);
         let is_selected = vis_row == cursor;
         let row_ctx = PaintCtx {
@@ -510,7 +504,7 @@ fn paint_gap_row(
         ctx.pane_cols,
         SgrStyle::PLAIN.with_bg(bg),
     );
-    let label = format!("  {line_count} unchanged lines  ·  z to expand  ");
+    let label = format!("  {line_count} unchanged lines  ·  za to expand  ");
     let fitted = cut::fit_back(usize::from(ctx.pane_cols.saturating_sub(4)), &label);
     let w = u16::try_from(display_width_sanitized(&fitted)).unwrap_or(0);
     let wing_end = ctx.pane_cols.saturating_sub(w) / 2;
