@@ -12,6 +12,7 @@ use collet_term::{
 use collet_tui::{CellGrid, HankoStamp, KeycapRail, cut};
 
 use crate::cursor::pending_keys_text;
+use crate::folding::{cursor_fold, hunk_ordinal};
 use crate::json_doc::JsonViewMode;
 use crate::keymap::{SEAM_KEYMAP, seam_mode_for};
 use crate::reducer::SeamState;
@@ -94,22 +95,20 @@ fn position_text(state: &SeamState) -> String {
 }
 
 fn diff_status_right(state: &SeamState, d: &crate::virtual_index::DiffDocument) -> String {
-    let h_tot = state.vidx.hunk_table.len();
+    let (h_cur, h_tot) = hunk_ordinal(&state.vidx, state.nav.active_hunk);
     if state.ui.pick_hunk {
         return format!(
             "{}/{h_tot} marked · stdout patch ready",
             state.marked_hunks.len()
         );
     }
-    let h_cur = if h_tot == 0 {
-        0
-    } else {
-        state.nav.active_hunk.saturating_add(1).min(h_tot)
-    };
     let base = d
         .files
         .get(state.nav.sidebar_cursor)
         .map_or("", |f| f.effective_path().rsplit('/').next().unwrap_or(""));
+    if cursor_fold(state).is_some() {
+        return format!("{} · folded", sanitize(base));
+    }
     let mut out = format!("hunk {h_cur}/{h_tot}");
     if !base.is_empty() {
         let _ = write!(out, " · {}", sanitize(base));

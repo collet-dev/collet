@@ -519,6 +519,7 @@ The visual layout, semantic token hierarchy, and keybindings match the interacti
 | `h` / `l`, `←` / `→`, `0` | Pan horizontally by 8 grapheme columns (`0` resets horizontal scroll to column 0). |
 | `w` | Toggle grapheme-safe horizontal clipping $\leftrightarrow$ continuation soft-wrap (`↪`). |
 | `z` / `Enter` (on gap), `+` / `-` | Expand collapsed context gap around cursor (`z`), or grow/shrink context radius (`+` / `-`). |
+| `za` / `Enter` (on a generated file) | Open or close a folded lock file. Interactive reviews start with them folded unless every file is one; `--pick-hunk`, `--locate` and non-interactive output are unchanged ([ADR-0006](../decisions/0006-fold-generated-lock-files.md)). |
 | `/` / `?`, `N` | Incremental forward/backward smart-case search (`Enter` confirms, `Esc` cancels, `n`/`N` steps hits while search highlight is active; `Esc` clears search so `n`/`p` return to hunk navigation). |
 | `y` / `yf` / `Y` | `y`: Yank active hunk as clean unified patch via OSC 52; `yf`: yank `path:line` via OSC 52; `Y`: emit clean active hunk to `stdout` and exit (`0`). |
 | `?` (Shift-`/`) / `F1` | Toggle concise 1-card keybinding reference overlay. |

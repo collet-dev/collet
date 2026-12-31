@@ -760,3 +760,56 @@ fn seam_s4_cursor_and_visual_modes_match_plates_and_pass_full_audit() {
         assert_matrix_clean(&id, &state, rows);
     }
 }
+
+fn build_folded_lock_state(cols: u16, rows: u16) -> SeamState {
+    let mut old_lock = String::new();
+    let mut new_lock = String::new();
+    for i in 0..40 {
+        old_lock.push_str(&format!("name = \"dep{i}\"\nversion = \"0.5.0\"\n"));
+        new_lock.push_str(&format!("name = \"dep{i}\"\nversion = \"0.6.0\"\n"));
+    }
+    let files = vec![
+        make_file_diff("Cargo.lock", &old_lock, &new_lock),
+        make_file_diff(
+            "Cargo.toml",
+            "[workspace.package]\nversion = \"0.5.0\"\n",
+            "[workspace.package]\nversion = \"0.6.0\"\n",
+        ),
+        make_file_diff(
+            "crates/collet-diff/src/render.rs",
+            "fn paint() {\n    paint_help_card(cols, rows, tokens, grid);\n}\n",
+            "fn paint() {\n    paint_help_card(tokens, grid);\n}\n",
+        ),
+        make_file_diff(
+            "web/package-lock.json",
+            "{ \"version\": \"1\" }\n",
+            "{ \"version\": \"2\" }\n",
+        ),
+    ];
+    let doc = DocumentKind::Diff(DiffDocument::new("git diff HEAD~2", files));
+    let mut state = SeamState::new(doc, SeamUiConfig::default(), false);
+    state.nav.viewport_cols = cols;
+    state.nav.viewport_rows = rows;
+    state.start_review();
+    state
+}
+
+#[test]
+fn seam_s5_folded_lock_files_match_plates_and_pass_full_audit() {
+    let tokens = SemanticTokens::for_palette(PaletteId::StropCopper);
+    for (name, cols, rows) in [
+        ("s5_folded_lock", 120, 30),
+        ("s5_folded_lock_80x24", 80, 24),
+    ] {
+        let state = build_folded_lock_state(cols, rows);
+        let (grid, _) = render_seam_state(
+            &state,
+            ViewportGeom::new(cols, rows),
+            &tokens,
+            ColorTier::TrueColor,
+        );
+        let id = format!("seam/{name}");
+        assert_plate_golden(&format!("{id}.plate"), &id, &grid, &tokens);
+        assert_matrix_clean(&id, &state, rows);
+    }
+}

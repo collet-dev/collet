@@ -13,6 +13,7 @@ use collet_tui::{
 
 use crate::cursor::{CursorState, Pos};
 use crate::cursor_nav::{cursor_file, cursor_hunk, rebuild_index, relayout, settle};
+use crate::folding::{ReviewFolding, cursor_fold, fold_appended};
 use crate::hex_render::{hex_decode_dock_rows, hex_ruler_rows};
 use crate::model::FileDiff;
 use crate::motions::normalize;
@@ -115,7 +116,7 @@ pub struct StreamStatus {
     pub truncated: bool,
 }
 
-/// Complete pure interactive state for `seam` (`10` fields <= 12).
+/// Complete pure interactive state for `seam` (`11` fields <= 12).
 #[derive(Debug, Clone)]
 pub struct SeamState {
     pub doc: DocumentKind,
@@ -128,6 +129,7 @@ pub struct SeamState {
     pub toast: Option<String>,
     pub marked_hunks: BTreeSet<usize>,
     pub selection: SelectionState,
+    pub folding: ReviewFolding,
 }
 
 impl SeamState {
@@ -158,6 +160,7 @@ impl SeamState {
             toast: None,
             marked_hunks: BTreeSet::new(),
             selection: SelectionState::default(),
+            folding: ReviewFolding::default(),
         }
     }
 
@@ -251,6 +254,9 @@ impl SeamState {
             return None;
         };
         let file = d.files.get(cursor_file(self)?)?;
+        if cursor_fold(self).is_some() {
+            return Some((file, None));
+        }
         let hunk = cursor_hunk(self)
             .and_then(|pos| self.vidx.hunk_table.get(pos))
             .and_then(|entry| file.hunks().get(entry.hunk_idx as usize));
@@ -301,6 +307,7 @@ impl Reducer for SeamReducer {
                 }
                 state.selection.visual = None;
                 settle(&mut state);
+                fold_appended(&mut state, 0);
             }
             SeamEvent::SetDiffLabel(label) => {
                 if let DocumentKind::Diff(ref mut d) = state.doc {
@@ -311,8 +318,10 @@ impl Reducer for SeamReducer {
                 if let DocumentKind::Diff(ref mut d) = state.doc
                     && !more.is_empty()
                 {
+                    let first_new = d.files.len();
                     d.push_files(more);
                     relayout(&mut state, rebuild_index);
+                    fold_appended(&mut state, first_new);
                 }
             }
             SeamEvent::AppendPlainLines(more) => {
@@ -340,7 +349,10 @@ impl Reducer for SeamReducer {
             SeamEvent::SelectionCopied { lines, chars } => {
                 state.toast = Some(format_copied_toast(lines, chars));
             }
-            SeamEvent::Input(ev) => handle_input(&mut state, ev, &mut actions),
+            SeamEvent::Input(ev) => {
+                state.folding.touched |= !matches!(ev, InputEvent::Resize { .. });
+                handle_input(&mut state, ev, &mut actions);
+            }
         }
         (state, actions)
     }
