@@ -24,6 +24,7 @@ mod patch_ansi;
 pub mod reducer;
 mod reducer_keys;
 pub mod reducer_search;
+mod reducer_select;
 pub mod render;
 mod render_banners;
 mod render_chrome;
@@ -35,6 +36,7 @@ mod render_panes;
 mod render_sidebar;
 mod render_styled;
 pub mod schema;
+pub mod selection;
 pub mod syntax;
 pub mod syntax_contrast;
 pub mod syntax_tables;
@@ -98,6 +100,10 @@ pub use schema::{
     KIND_DIFF_V1, KIND_FILE_DIFF_V1, KIND_TOTALS_V1, LineOriginV1, SeamDiffV1, SeamFileDiffV1,
     SeamTotalsV1, build_diff_envelope, build_file_envelope, build_totals_envelope, compute_totals,
     project_file_diff,
+};
+pub use selection::{
+    ScreenSelection, SelectionState, extract_grid_selection, extract_visual_lines,
+    format_copied_toast, pane_bounds_for_click,
 };
 pub use syntax::{
     CHECKPOINT_STRIDE, LexCheckpoints, LineLexState, SyntaxRole, SyntaxSpan, advance_line_state,

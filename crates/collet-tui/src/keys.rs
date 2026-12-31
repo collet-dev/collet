@@ -72,6 +72,7 @@ pub enum MouseKind {
     ScrollUp,
     ScrollDown,
     LeftDown,
+    LeftDrag,
     LeftUp,
     RightDown,
 }
@@ -437,10 +438,18 @@ fn decode_sgr_mouse(params: &[u8], final_byte: u8) -> Option<InputEvent> {
         }
     } else if final_byte == b'm' {
         MouseKind::LeftUp
+    } else if (btn & 32) != 0 {
+        if (btn & 3) == 0 {
+            MouseKind::LeftDrag
+        } else {
+            return None;
+        }
     } else if (btn & 3) == 2 {
         MouseKind::RightDown
-    } else {
+    } else if (btn & 3) == 0 {
         MouseKind::LeftDown
+    } else {
+        return None;
     };
     Some(InputEvent::Mouse {
         kind,
@@ -494,6 +503,35 @@ mod tests {
                 code: KeyCode::Char('漢'),
                 mods: Modifiers::NONE,
             }]
+        );
+    }
+
+    #[test]
+    fn decodes_sgr_mouse_drag_and_release() {
+        let mut dec = KeyDecoder::new();
+        let evs = dec.feed(b"\x1b[<0;5;3M\x1b[<32;12;6M\x1b[<0;12;6m");
+        assert_eq!(
+            evs,
+            vec![
+                InputEvent::Mouse {
+                    kind: MouseKind::LeftDown,
+                    col: 4,
+                    row: 2,
+                    mods: Modifiers::NONE,
+                },
+                InputEvent::Mouse {
+                    kind: MouseKind::LeftDrag,
+                    col: 11,
+                    row: 5,
+                    mods: Modifiers::NONE,
+                },
+                InputEvent::Mouse {
+                    kind: MouseKind::LeftUp,
+                    col: 11,
+                    row: 5,
+                    mods: Modifiers::NONE,
+                },
+            ]
         );
     }
 

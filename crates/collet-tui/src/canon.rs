@@ -35,6 +35,7 @@ pub const CANON_NEXT_FILE: u8 = 251;
 pub const CANON_PREV_FILE: u8 = 252;
 pub const CANON_MARK_ALL: u8 = 253;
 pub const CANON_ACTIVATE_RUN: u8 = 254;
+pub const CANON_VISUAL_SELECT: u8 = 255;
 pub const CANON_DELETE_WORD: u8 = 255;
 
 /// Surface interaction posture (RFC-0009 §3).

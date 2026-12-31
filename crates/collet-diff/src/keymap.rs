@@ -5,8 +5,8 @@
 use collet_tui::{
     BindingEntry, CANON_FOCUS_NEXT, CANON_FOCUS_PREV, CANON_FOLD, CANON_HALF_PAGE_DOWN,
     CANON_HALF_PAGE_UP, CANON_NEXT_CHANGE, CANON_NEXT_FILE, CANON_PAN_LEFT, CANON_PAN_RESET,
-    CANON_PAN_RIGHT, CANON_PREV_CHANGE, CANON_PREV_FILE, CANON_YANK_REF, FooterHint, Intent,
-    KeyCode, KeyMap, KeyPress, Posture, mode_bit,
+    CANON_PAN_RIGHT, CANON_PREV_CHANGE, CANON_PREV_FILE, CANON_VISUAL_SELECT, CANON_YANK_REF,
+    FooterHint, Intent, KeyCode, KeyMap, KeyPress, Posture, mode_bit,
 };
 
 use crate::reducer::SeamState;
@@ -317,6 +317,20 @@ const SEAM_ENTRIES: &[BindingEntry] = &[
         "edit / loc",
     )
     .with_footer(FooterHint::new("e/↵", "edit", None, 0, M_LOC)),
+    BindingEntry::canon(
+        M_ALL,
+        KeyPress::char('v'),
+        Intent::Local(CANON_VISUAL_SELECT),
+        "v/V",
+        "visual select",
+    ),
+    BindingEntry::canon(
+        M_ALL,
+        KeyPress::char('V'),
+        Intent::Local(CANON_VISUAL_SELECT),
+        "v/V",
+        "visual select",
+    ),
     // --- Canon Focus / Pan / Top-Bottom ---
     BindingEntry::canon(
         M_ALL,

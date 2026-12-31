@@ -5,8 +5,8 @@ use collet_schema::format_loc_text;
 use collet_tui::{
     CANON_FOCUS_NEXT, CANON_FOCUS_PREV, CANON_FOLD, CANON_HALF_PAGE_DOWN, CANON_HALF_PAGE_UP,
     CANON_NEXT_CHANGE, CANON_NEXT_FILE, CANON_PAN_LEFT, CANON_PAN_RESET, CANON_PAN_RIGHT,
-    CANON_PREV_CHANGE, CANON_PREV_FILE, CANON_YANK_REF, FieldKeyOutcome, InputEvent, Intent,
-    KeyCode, KeyPress, Modifiers, MouseKind, Resolution, handle_field_key,
+    CANON_PREV_CHANGE, CANON_PREV_FILE, CANON_VISUAL_SELECT, CANON_YANK_REF, FieldKeyOutcome,
+    InputEvent, Intent, KeyCode, KeyPress, Modifiers, Resolution, handle_field_key,
 };
 
 use crate::keymap::{
@@ -17,6 +17,10 @@ use crate::reducer::{FocusPane, SeamAction, SeamState, SearchState};
 use crate::reducer_search::{
     active_location, format_hunk_as_patch, format_locate_target, format_marked_hunks,
     osc52_sequence, search_virtual_rows,
+};
+use crate::reducer_select::{
+    handle_mouse, jump_visual_or_scroll, move_visual_or_scroll, toggle_visual_select,
+    yank_visual_selection,
 };
 use crate::virtual_index::{
     DocumentKind, ViewMode, VirtualDocIndex, clamp_viewport_scroll, next_hunk_index,
@@ -30,11 +34,7 @@ pub(crate) fn handle_input(state: &mut SeamState, ev: InputEvent, actions: &mut 
             state.nav.viewport_rows = rows.max(1);
             state.clamp_scroll();
         }
-        InputEvent::Mouse { kind, .. } => match kind {
-            MouseKind::ScrollUp => state.scroll_by(-3),
-            MouseKind::ScrollDown => state.scroll_by(3),
-            _ => {}
-        },
+        InputEvent::Mouse { kind, col, row, .. } => handle_mouse(state, kind, col, row, actions),
         InputEvent::Key { code, mods } => handle_key(state, code, mods, actions),
         InputEvent::Paste(text) => {
             if state.search.editing && state.search.field.insert_str(&text) {
@@ -122,6 +122,9 @@ fn handle_back(state: &mut SeamState) {
         state.ui.show_help = false;
     } else if state.nav.pending_prefix.is_some() {
         state.nav.pending_prefix = None;
+    } else if state.selection.mouse.is_some() || state.selection.visual.is_some() {
+        state.selection.clear();
+        state.toast = None;
     } else if state.search.active {
         state.search = SearchState::default();
     } else if !state.marked_hunks.is_empty() {
@@ -195,21 +198,19 @@ fn dispatch_intent(state: &mut SeamState, intent: Intent, actions: &mut Vec<Seam
     let page = i32::try_from(state.body_rows()).unwrap_or(20);
     match intent {
         Intent::Quit => actions.push(SeamAction::Quit),
-        Intent::MoveDown => state.scroll_by(1),
-        Intent::MoveUp => state.scroll_by(-1),
-        Intent::PageDown => state.scroll_by(page),
-        Intent::PageUp => state.scroll_by(-page),
-        Intent::Top => {
-            state.nav.scroll_top = 0;
-            state.sync_active_hunk_from_scroll();
-        }
+        Intent::MoveDown => move_visual_or_scroll(state, 1),
+        Intent::MoveUp => move_visual_or_scroll(state, -1),
+        Intent::PageDown => move_visual_or_scroll(state, page),
+        Intent::PageUp => move_visual_or_scroll(state, -page),
+        Intent::Top => jump_visual_or_scroll(state, 0),
         Intent::Bottom => {
             let total = state.vidx.total_rows(state.effective_mode());
-            state.nav.scroll_top = match state.doc {
+            let target = match state.doc {
                 DocumentKind::Locations(_) | DocumentKind::JsonStream(_) => total.saturating_sub(1),
+                _ if state.selection.visual.is_some() => total.saturating_sub(1),
                 _ => total.saturating_sub(state.body_rows()),
             };
-            state.sync_active_hunk_from_scroll();
+            jump_visual_or_scroll(state, target);
         }
         Intent::Search => {
             state.search.editing = true;
@@ -242,8 +243,8 @@ fn dispatch_intent(state: &mut SeamState, intent: Intent, actions: &mut Vec<Seam
 fn dispatch_local_intent(state: &mut SeamState, id: u8, actions: &mut Vec<SeamAction>) {
     let half = i32::try_from((state.body_rows() / 2).max(1)).unwrap_or(10);
     match id {
-        CANON_HALF_PAGE_DOWN => state.scroll_by(half),
-        CANON_HALF_PAGE_UP => state.scroll_by(-half),
+        CANON_HALF_PAGE_DOWN => move_visual_or_scroll(state, half),
+        CANON_HALF_PAGE_UP => move_visual_or_scroll(state, -half),
         CANON_PAN_LEFT => state.nav.h_scroll = state.nav.h_scroll.saturating_sub(8),
         CANON_PAN_RIGHT => state.nav.h_scroll = state.nav.h_scroll.saturating_add(8),
         CANON_PAN_RESET => state.nav.h_scroll = 0,
@@ -279,6 +280,7 @@ fn dispatch_local_intent(state: &mut SeamState, id: u8, actions: &mut Vec<SeamAc
         ACT_TOGGLE_WRAP => state.ui.wrap_lines = !state.ui.wrap_lines,
         ACT_TOGGLE_TABLE => toggle_json_table_view(state),
         ACT_EDIT_LOC => handle_edit_loc_key(state, actions),
+        CANON_VISUAL_SELECT => toggle_visual_select(state),
         _ => {}
     }
 }
@@ -340,6 +342,9 @@ fn handle_edit_loc_key(state: &mut SeamState, actions: &mut Vec<SeamAction>) {
 }
 
 fn handle_enter_key(state: &mut SeamState, actions: &mut Vec<SeamAction>) {
+    if yank_visual_selection(state, actions) {
+        return;
+    }
     if let Some(fmt) = state.ui.locate {
         if let Some(loc) = format_locate_target(state, fmt) {
             actions.push(SeamAction::LocateStdout(loc));
@@ -394,6 +399,9 @@ fn emit_pick_hunk(state: &mut SeamState, actions: &mut Vec<SeamAction>) {
 }
 
 fn yank_active_object(state: &mut SeamState, actions: &mut Vec<SeamAction>) {
+    if yank_visual_selection(state, actions) {
+        return;
+    }
     match &state.doc {
         DocumentKind::Hex(h) => {
             let row_txt = h.format_visible_row_plain(state.nav.scroll_top as usize);

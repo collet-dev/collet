@@ -16,6 +16,7 @@ use crate::reducer_keys::handle_input;
 use crate::render_sidebar::{
     SIDEBAR_DOCK_COLS, SIDEBAR_MIN_COLS, SIDEBAR_WIDE_DOCK_COLS, SIDEBAR_WIDE_MIN_COLS,
 };
+use crate::selection::{ScreenSelection, SelectionState, format_copied_toast};
 use crate::virtual_index::{
     BlockKind, DocumentKind, MIN_SPLIT_COLS, ViewMode, VirtualDocIndex, clamp_viewport_scroll,
 };
@@ -110,7 +111,7 @@ pub struct StreamStatus {
     pub truncated: bool,
 }
 
-/// Complete pure interactive state for `seam` (`8` fields <= 12).
+/// Complete pure interactive state for `seam` (`9` fields <= 12).
 #[derive(Debug, Clone)]
 pub struct SeamState {
     pub doc: DocumentKind,
@@ -121,6 +122,7 @@ pub struct SeamState {
     pub stream: StreamStatus,
     pub toast: Option<String>,
     pub marked_hunks: BTreeSet<usize>,
+    pub selection: SelectionState,
 }
 
 impl SeamState {
@@ -150,6 +152,7 @@ impl SeamState {
             },
             toast: None,
             marked_hunks: BTreeSet::new(),
+            selection: SelectionState::default(),
         }
     }
 
@@ -355,6 +358,7 @@ pub enum SeamEvent {
     AppendPlainLines(Vec<Vec<u8>>),
     AppendLocations(Vec<ColletLocV1>),
     StreamFinished { truncated: bool },
+    SelectionCopied { lines: usize, chars: usize },
 }
 
 /// Outbound synchronous edge actions executed by `bins/seam`.
@@ -362,6 +366,7 @@ pub enum SeamEvent {
 pub enum SeamAction {
     Quit,
     YankOsc52(String),
+    CopyScreenSelection(ScreenSelection),
     PickHunkStdout(String),
     LocateStdout(String),
 }
@@ -421,6 +426,9 @@ impl Reducer for SeamReducer {
             SeamEvent::StreamFinished { truncated } => {
                 state.stream.in_progress = false;
                 state.stream.truncated = truncated;
+            }
+            SeamEvent::SelectionCopied { lines, chars } => {
+                state.toast = Some(format_copied_toast(lines, chars));
             }
             SeamEvent::Input(ev) => handle_input(&mut state, ev, &mut actions),
         }

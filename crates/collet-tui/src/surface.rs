@@ -85,7 +85,7 @@ pub fn enter_surface_sequence(mode: SurfaceMode, out: &mut Vec<u8>) {
     match mode {
         SurfaceMode::AltScreen => {
             out.extend_from_slice(
-                b"\x1b[?1049h\x1b[?25l\x1b[?2004h\x1b[?1000h\x1b[?1006h\x1b[2J\x1b[H",
+                b"\x1b[?1049h\x1b[?25l\x1b[?2004h\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b[2J\x1b[H",
             );
         }
         SurfaceMode::InlineDrawer { height } => {
@@ -109,7 +109,9 @@ pub fn enter_surface_sequence(mode: SurfaceMode, out: &mut Vec<u8>) {
 pub fn leave_surface_sequence(mode: SurfaceMode, out: &mut Vec<u8>) {
     match mode {
         SurfaceMode::AltScreen => {
-            out.extend_from_slice(b"\x1b[0m\x1b[?1006l\x1b[?1000l\x1b[?2004l\x1b[?25h\x1b[?1049l");
+            out.extend_from_slice(
+                b"\x1b[0m\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?2004l\x1b[?25h\x1b[?1049l",
+            );
         }
         SurfaceMode::InlineDrawer { height } => {
             let rows = height.as_u16();

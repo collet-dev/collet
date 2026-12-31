@@ -8,7 +8,7 @@ use std::os::fd::BorrowedFd;
 
 use collet_diff::{
     DocumentKind, PlainDocument, SeamAction, SeamEvent, SeamReducer, SeamState, SeamUiConfig,
-    ViewMode, paint_seam_frame,
+    ViewMode, extract_grid_selection, osc52_sequence, paint_seam_frame,
 };
 use collet_term::{ColorTier, SemanticTokens};
 use collet_tty::TtyGuard;
@@ -199,14 +199,26 @@ fn run_tty_loop(
         if ready.tty_readable {
             let n = guard.read_bytes(&mut key_buf)?;
             let evs = decoder.feed(key_buf.get(..n).unwrap_or(&[]));
-            let (s, quit) = pump_events(state, evs, guard, &mut ctx.picked_stdout)?;
+            let (s, quit) = pump_events(
+                state,
+                evs,
+                guard,
+                bufs.prev_grid.as_ref(),
+                &mut ctx.picked_stdout,
+            )?;
             state = s;
             dirty = true;
             if quit {
                 break;
             }
         } else if let Some(esc) = decoder.flush_pending() {
-            let (s, quit) = pump_events(state, vec![esc], guard, &mut ctx.picked_stdout)?;
+            let (s, quit) = pump_events(
+                state,
+                vec![esc],
+                guard,
+                bufs.prev_grid.as_ref(),
+                &mut ctx.picked_stdout,
+            )?;
             state = s;
             dirty = true;
             if quit {
@@ -223,6 +235,7 @@ fn pump_events(
     mut state: SeamState,
     events: Vec<InputEvent>,
     guard: &mut TtyGuard,
+    prev_grid: Option<&CellGrid>,
     picked_stdout: &mut Option<String>,
 ) -> io::Result<(SeamState, bool)> {
     for ev in events {
@@ -234,6 +247,9 @@ fn pump_events(
                 SeamAction::YankOsc52(seq) => {
                     let _ = guard.flush_frame(seq.as_bytes());
                 }
+                SeamAction::CopyScreenSelection(sel) => {
+                    state = copy_screen_selection(state, prev_grid, sel, guard);
+                }
                 SeamAction::PickHunkStdout(patch) => {
                     *picked_stdout = Some(patch);
                 }
@@ -244,4 +260,25 @@ fn pump_events(
         }
     }
     Ok((state, false))
+}
+
+fn copy_screen_selection(
+    state: SeamState,
+    prev_grid: Option<&CellGrid>,
+    sel: collet_diff::ScreenSelection,
+    guard: &mut TtyGuard,
+) -> SeamState {
+    let Some(grid) = prev_grid else {
+        return state;
+    };
+    let text = extract_grid_selection(grid, sel);
+    if text.is_empty() {
+        return state;
+    }
+    let seq = osc52_sequence(&text);
+    let _ = guard.flush_frame(seq.as_bytes());
+    let lines = text.split('\n').count();
+    let chars = text.chars().count();
+    let (updated, _) = SeamReducer::reduce(state, SeamEvent::SelectionCopied { lines, chars });
+    updated
 }

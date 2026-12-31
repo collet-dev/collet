@@ -214,6 +214,40 @@ impl CellGrid {
         cur.saturating_sub(col)
     }
 
+    /// Update only the [`SgrStyle`] of the cell at `(col, row)` (and its wide pair if wide),
+    /// preserving the stored grapheme and wide-char continuation invariant.
+    pub fn restyle(&mut self, col: u16, row: u16, style: SgrStyle) {
+        let Some(idx) = cell_index(self.cols, self.rows, col, row) else {
+            return;
+        };
+        let width = match self.cells.get(idx) {
+            Some(c) => c.width,
+            None => return,
+        };
+        if let Some(slot) = self.cells.get_mut(idx) {
+            slot.style = style;
+        }
+        match width {
+            CellWidth::Narrow => {}
+            CellWidth::WideLead => {
+                if let Some(next_col) = col.checked_add(1)
+                    && let Some(next_idx) = cell_index(self.cols, self.rows, next_col, row)
+                    && let Some(slot) = self.cells.get_mut(next_idx)
+                {
+                    slot.style = style;
+                }
+            }
+            CellWidth::WideContinuation => {
+                if let Some(prev_col) = col.checked_sub(1)
+                    && let Some(prev_idx) = cell_index(self.cols, self.rows, prev_col, row)
+                    && let Some(slot) = self.cells.get_mut(prev_idx)
+                {
+                    slot.style = style;
+                }
+            }
+        }
+    }
+
     /// Fill an entire row with blank spaces in `style`.
     pub fn fill_row(&mut self, row: u16, style: SgrStyle) {
         if row >= self.rows {

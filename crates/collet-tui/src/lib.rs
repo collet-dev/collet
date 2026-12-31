@@ -27,10 +27,10 @@ pub use canon::{
     BackOutcome, BindingEntry, CANON_ACTIVATE_RUN, CANON_DELETE_WORD, CANON_FOCUS_NEXT,
     CANON_FOCUS_PREV, CANON_FOLD, CANON_HALF_PAGE_DOWN, CANON_HALF_PAGE_UP, CANON_MARK_ALL,
     CANON_NEXT_CHANGE, CANON_NEXT_FILE, CANON_PAN_LEFT, CANON_PAN_RESET, CANON_PAN_RIGHT,
-    CANON_PREV_CHANGE, CANON_PREV_FILE, CANON_YANK_REF, CanonConflict, FooterHint, Intent, KeyMap,
-    KeyPress, KeycapChord, MODE_ALL, Posture, Resolution, back_step, check_keymap,
-    check_keymap_with_posture, derive_footer_chords, derive_help_entries, is_reserved_command_key,
-    mode_bit, resolve_intent, resolve_step,
+    CANON_PREV_CHANGE, CANON_PREV_FILE, CANON_VISUAL_SELECT, CANON_YANK_REF, CanonConflict,
+    FooterHint, Intent, KeyMap, KeyPress, KeycapChord, MODE_ALL, Posture, Resolution, back_step,
+    check_keymap, check_keymap_with_posture, derive_footer_chords, derive_help_entries,
+    is_reserved_command_key, mode_bit, resolve_intent, resolve_step,
 };
 pub use cell::{Cell, CellWidth, INLINE_GRAPHEME_CAP, InlineGrapheme};
 pub use chrome::{

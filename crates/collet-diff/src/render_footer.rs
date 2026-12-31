@@ -45,6 +45,11 @@ pub(crate) fn paint_status_bar(
 }
 
 fn status_right_text(state: &SeamState) -> String {
+    if let Some((lo, hi)) = state.selection.visual_range() {
+        let count = hi.saturating_sub(lo).saturating_add(1);
+        let unit = if count == 1 { "line" } else { "lines" };
+        return format!("VISUAL · {count} {unit} · y copy · Esc cancel");
+    }
     if let Some(ref toast) = state.toast {
         return sanitize(toast);
     }

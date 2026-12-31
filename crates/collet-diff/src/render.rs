@@ -26,6 +26,7 @@ use crate::render_panes::{
 };
 use crate::render_sidebar::paint_sidebar_dock;
 use crate::render_styled::paint_styled_plain_line;
+use crate::selection::paint_selection_overlay;
 use crate::syntax_contrast::clamp_fg_for_bg;
 use crate::syntax_tables::LangId;
 use crate::virtual_index::{
@@ -165,6 +166,8 @@ pub fn paint_seam_frame_with_meta(
         }
         _ => paint_document_body(state, cols, body_rows, ctx, grid),
     }
+
+    paint_selection_overlay(state, geom, tokens, tier, grid);
 
     if rows >= 2 {
         paint_status_bar(state, cols, rows.saturating_sub(1), tokens, &mut meta, grid);

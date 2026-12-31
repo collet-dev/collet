@@ -883,6 +883,103 @@ printf 'diff --git a/two.rs b/two.rs\n--- a/two.rs\n+++ b/two.rs\n@@ -1,2 +1,3 @
     );
 }
 
+#[test]
+fn seam_pty_mouse_drag_copy_and_visual_line_yank() {
+    let bin = seam_bin_path();
+    let dir = TempDir::new().expect("tempdir");
+    let sample = dir.path().join("sample.txt");
+    std::fs::write(
+        &sample,
+        "alpha line one\nbeta line two\ngamma line three\ndelta line four\nepsilon line five\n",
+    )
+    .expect("write sample");
+
+    let pty_system = native_pty_system();
+    let pair = pty_system
+        .openpty(PtySize {
+            rows: 10,
+            cols: 80,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .expect("openpty");
+
+    let mut cmd = CommandBuilder::new(&bin);
+    cmd.arg(&sample);
+    cmd.env("TERM", "xterm-256color");
+
+    let mut reader = pair.master.try_clone_reader().expect("clone master reader");
+    let mut writer = pair.master.take_writer().expect("take master writer");
+    let mut child = pair.slave.spawn_command(cmd).expect("spawn seam in pty");
+    drop(pair.slave);
+
+    let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(64);
+    let reader_thread = std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        while let Ok(n @ 1..) = reader.read(&mut buf) {
+            if tx.send(buf[..n].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut pty_bytes = Vec::new();
+    let wait_for = |marker: &[u8], buf: &mut Vec<u8>| {
+        while !buf.windows(marker.len()).any(|w| w == marker) {
+            let left = deadline
+                .checked_duration_since(Instant::now())
+                .expect("deadline before marker");
+            let chunk = rx.recv_timeout(left).unwrap_or_else(|e| {
+                panic!(
+                    "{e} waiting for {:?}; pty={:?}",
+                    String::from_utf8_lossy(marker),
+                    String::from_utf8_lossy(buf)
+                )
+            });
+            buf.extend_from_slice(&chunk);
+        }
+    };
+
+    wait_for(b"alpha line one", &mut pty_bytes);
+
+    // 1. Mouse drag across row 3..4 (1-indexed: screen rows 2..3), starting in the code column (col 7 = 1-indexed 8)
+    //    should copy on release via OSC 52!
+    let expected_drag = collet_diff::osc52_sequence("alpha line one\nbeta line");
+    writer
+        .write_all(b"\x1b[<0;7;3M\x1b[<32;15;4M\x1b[<0;15;4m")
+        .expect("write mouse drag");
+    writer.flush().expect("flush mouse drag");
+    wait_for(expected_drag.as_bytes(), &mut pty_bytes);
+
+    // 2. Keyboard visual line selection (`v` -> `j` -> `y`) copies full lines via OSC 52!
+    let expected_visual = collet_diff::osc52_sequence("alpha line one\nbeta line two");
+    writer.write_all(b"vjy").expect("write v j y");
+    writer.flush().expect("flush v j y");
+    wait_for(expected_visual.as_bytes(), &mut pty_bytes);
+
+    writer.write_all(b"q").expect("write q");
+    writer.flush().expect("flush q");
+
+    let status = wait_for_exit(&mut *child, &rx, &mut pty_bytes, deadline).unwrap_or_else(|err| {
+        let _ = child.kill();
+        panic!("{err}");
+    });
+    drop(rx);
+    let _ = reader_thread.join();
+
+    let out_str = String::from_utf8_lossy(&pty_bytes);
+    assert!(status.success(), "seam PTY failed ({status:?})");
+    assert!(
+        out_str.contains("\x1b[?1002h"),
+        "missing SGR mouse button-drag enter"
+    );
+    assert!(
+        out_str.contains("\x1b[?1002l"),
+        "missing SGR mouse button-drag leave"
+    );
+}
+
 fn stride_bin_path() -> std::path::PathBuf {
     static PATH: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
     PATH.get_or_init(|| {
