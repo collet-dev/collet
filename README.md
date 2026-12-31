@@ -6,7 +6,7 @@ Collet is a tightly curated, distro-agnostic, multiplexer-free Rust monorepo of 
 
 [**Website & Interactive Tier 1 Mocks →**](https://collet-dev.github.io/) · [**Engineering Wiki (𝓑₂ & Proofs) →**](https://github.com/collet-dev/collet/wiki) · [Terminal Basis (𝓑₂)](docs/terminal-basis.md) · [Tier 1 Admission Charter](docs/tier-1-admission.md) · [Decision Records](docs/decisions/README.md)
 
-> **Status: `v0.6.0` shipped (`M0`–`M10`, `RFC-0001`–`0014`, `ADR-0001`–`0003`).** All 15 workspace crates pass **Tauten v2.11.1** (`0` errors, `0` warnings, empty `tauten-structure-ratchet.toml`, `TAU-P002` `0` uncovered serde boundaries) and **Lean 4** (**132 domain + 19 refinement theorems**, zero `sorry`, standard axioms only, `66` calibration claims / `130` perturbations / `failures=0`), plus **Sanzo Wada golden `.plate` fixtures** audited across all 7 palettes + `NoColor` × 8 widths (`48..180c`).
+> **Status: `v0.7.0` shipped (`M0`–`M10`, `RFC-0001`–`0014`, `ADR-0001`–`0011`).** All 15 workspace crates pass **Tauten v2.11.1** (`0` errors, `0` warnings, empty `tauten-structure-ratchet.toml`, `TAU-P002` `0` uncovered serde boundaries) and **Lean 4** (**132 domain + 19 refinement theorems**, zero `sorry`, standard axioms only, `66` calibration claims / `130` perturbations / `failures=0`), plus **Sanzo Wada golden `.plate` fixtures** audited across all 7 palettes + `NoColor` × 8 widths (`48..180c`).
 
 ## Tier 1 Instruments (`|Tier 1| = 4`, Three Structural Positions)
 
