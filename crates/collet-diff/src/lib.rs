@@ -17,6 +17,7 @@ mod json_table;
 pub mod model;
 mod myers;
 pub mod patch;
+mod patch_ansi;
 pub mod reducer;
 mod reducer_keys;
 pub mod reducer_search;

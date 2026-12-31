@@ -2134,3 +2134,187 @@ fn stride_libstride_stage_c_tab_popup_accept_and_dismiss_pty() {
     assert!(status.success(), "bash PTY exited non-zero: {out_str:?}");
     assert!(out_str.contains("TAB_STAGE_C_OK"));
 }
+
+#[test]
+fn seam_ansi_git_show_parses_as_diff_and_respects_one_screen() {
+    let seam_bin_pb = seam_bin_path();
+    let seam_bin = seam_bin_pb.to_str().expect("utf8 seam bin");
+    let colored_show = concat!(
+        "\x1b[33mcommit a74645fafe567c4acaf918d6b6df50918126e5b3\x1b[m\n",
+        "Author: Tarek Nawara <tarek@example.com>\n",
+        "Date:   Thu Dec 31 05:49:19 2026 +0000\n",
+        "\n",
+        "    Fix ANSI diff parsing\n",
+        "\n",
+        "\x1b[38;2;150;143;133mdiff --git a/src/demo.rs b/src/demo.rs\x1b[m\n",
+        "\x1b[38;2;150;143;133m--- a/src/demo.rs\x1b[m\n",
+        "\x1b[38;2;150;143;133m+++ b/src/demo.rs\x1b[m\n",
+        "\x1b[1;38;2;169;195;207m@@ -1,2 +1,2 @@\x1b[m \x1b[mfn demo()\x1b[m\n",
+        "\x1b[38;2;239;149;132m-let old_val = 1;\x1b[m\n",
+        "\x1b[38;2;164;211;189m+let new_val = 2;\x1b[m\n",
+        " fn end() {}\x1b[m\n",
+    );
+
+    // 1. Tall terminal (120x40): -F prints styled inline diff directly without AltScreen.
+    let pty_system = native_pty_system();
+    let pair = pty_system
+        .openpty(PtySize {
+            rows: 40,
+            cols: 120,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .expect("openpty one-screen");
+    let mut cmd = CommandBuilder::new("sh");
+    cmd.args([
+        "-c",
+        r#"printf '%s' "$2" | "$1" -F"#,
+        "sh",
+        seam_bin,
+        colored_show,
+    ]);
+    cmd.env("TERM", "xterm-256color");
+    cmd.env("COLORTERM", "truecolor");
+    let mut reader = pair.master.try_clone_reader().expect("reader");
+    let mut child = pair.slave.spawn_command(cmd).expect("spawn seam -F");
+    drop(pair.slave);
+    let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(32);
+    let rt = std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        while let Ok(n @ 1..) = reader.read(&mut buf) {
+            if tx.send(buf[..n].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+    let mut one_screen_bytes = Vec::new();
+    let status = wait_for_exit(
+        &mut *child,
+        &rx,
+        &mut one_screen_bytes,
+        Instant::now() + Duration::from_secs(8),
+    )
+    .expect("seam -F one-screen exit");
+    drop(rx);
+    let _ = rt.join();
+    let out = String::from_utf8_lossy(&one_screen_bytes);
+    assert!(status.success(), "seam -F failed: {out:?}");
+    assert!(
+        !out.contains("\x1b[?1049h"),
+        "one-screen -F must not flash AltScreen: {out:?}"
+    );
+    assert!(
+        out.contains("src/demo.rs") && out.contains("(+1"),
+        "expected parsed inline diff header: {out:?}"
+    );
+
+    // 2. Short terminal (120x4): exceeds one screen, opens interactive Split diff with commit summary (NOT Pager).
+    let pair2 = pty_system
+        .openpty(PtySize {
+            rows: 4,
+            cols: 120,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .expect("openpty short");
+    let mut cmd2 = CommandBuilder::new("sh");
+    cmd2.args([
+        "-c",
+        r#"printf '%s' "$2" | "$1" -F"#,
+        "sh",
+        seam_bin,
+        colored_show,
+    ]);
+    cmd2.env("TERM", "xterm-256color");
+    cmd2.env("COLORTERM", "truecolor");
+    let mut reader2 = pair2.master.try_clone_reader().expect("reader2");
+    let mut writer2 = pair2.master.take_writer().expect("writer2");
+    let mut child2 = pair2.slave.spawn_command(cmd2).expect("spawn seam short");
+    drop(pair2.slave);
+    let (tx2, rx2) = mpsc::sync_channel::<Vec<u8>>(32);
+    let rt2 = std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        while let Ok(n @ 1..) = reader2.read(&mut buf) {
+            if tx2.send(buf[..n].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+    let deadline2 = Instant::now() + Duration::from_secs(8);
+    let mut tui_bytes = Vec::new();
+    while !tui_bytes.windows(b"a74645f".len()).any(|w| w == b"a74645f") {
+        let left = deadline2
+            .checked_duration_since(Instant::now())
+            .expect("deadline waiting for commit header");
+        let chunk = rx2.recv_timeout(left).expect("recv seam frame");
+        tui_bytes.extend_from_slice(&chunk);
+    }
+    writer2.write_all(b"q").expect("quit seam");
+    writer2.flush().expect("flush q");
+    let status2 = wait_for_exit(&mut *child2, &rx2, &mut tui_bytes, deadline2).expect("seam quit");
+    drop(rx2);
+    let _ = rt2.join();
+    let out2 = String::from_utf8_lossy(&tui_bytes);
+    assert!(status2.success(), "seam interactive failed: {out2:?}");
+    assert!(
+        out2.contains("Split") && !out2.contains("Pager") && !out2.contains("0 files"),
+        "expected interactive Diff mode, not Pager or 0 files: {out2:?}"
+    );
+}
+
+#[test]
+fn stride_pick_drawer_cancels_on_lone_escape() {
+    let stride_bin_pb = stride_bin_path();
+    let stride_bin = stride_bin_pb.to_str().expect("utf8 stride bin");
+    let pty_system = native_pty_system();
+    let pair = pty_system
+        .openpty(PtySize {
+            rows: 24,
+            cols: 100,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .expect("openpty stride pick");
+    let mut cmd = CommandBuilder::new("sh");
+    cmd.args([
+        "-c",
+        r#"printf 'alpha\nbeta\ngamma\n' | "$1" pick"#,
+        "sh",
+        stride_bin,
+    ]);
+    cmd.env("TERM", "xterm-256color");
+    cmd.env("COLORTERM", "truecolor");
+    let mut reader = pair.master.try_clone_reader().expect("reader");
+    let mut writer = pair.master.take_writer().expect("writer");
+    let mut child = pair.slave.spawn_command(cmd).expect("spawn stride pick");
+    drop(pair.slave);
+    let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(32);
+    let rt = std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        while let Ok(n @ 1..) = reader.read(&mut buf) {
+            if tx.send(buf[..n].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+    let deadline = Instant::now() + Duration::from_secs(8);
+    let mut pty_bytes = Vec::new();
+    while !pty_bytes.windows(b"alpha".len()).any(|w| w == b"alpha") {
+        let left = deadline
+            .checked_duration_since(Instant::now())
+            .expect("deadline waiting for alpha");
+        let chunk = rx.recv_timeout(left).expect("recv drawer frame");
+        pty_bytes.extend_from_slice(&chunk);
+    }
+    // Send a single lone ESC byte (no follow-up key) — drawer must exit cleanly on timeout flush.
+    writer.write_all(b"\x1b").expect("send lone ESC");
+    writer.flush().expect("flush ESC");
+    let status =
+        wait_for_exit(&mut *child, &rx, &mut pty_bytes, deadline).expect("drawer exit on ESC");
+    drop(rx);
+    let _ = rt.join();
+    assert!(
+        matches!(status.exit_code(), 0 | 1 | 130),
+        "unexpected exit code on Esc cancel: {status:?}"
+    );
+}

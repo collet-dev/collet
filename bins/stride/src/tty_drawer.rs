@@ -278,6 +278,12 @@ fn drive_drawer_events(
                 return Ok(outcome);
             }
             dirty = true;
+        } else if let Some(esc) = decoder.flush_pending() {
+            let vis = usize::from(drawer_rows.saturating_sub(2)).max(1);
+            if let Some(outcome) = apply_drawer_events(&[esc], state, vis, refilter)? {
+                return Ok(outcome);
+            }
+            dirty = true;
         }
         if dirty {
             let rows_now = opts.height.clamp(4, 24).min(geom.rows.max(4));

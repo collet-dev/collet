@@ -37,6 +37,12 @@ fn state_lock() -> &'static Mutex<GlobalState> {
     })
 }
 
+fn lock_state() -> std::sync::MutexGuard<'static, GlobalState> {
+    state_lock()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 static BUILTIN_NAME: &[u8] = b"stride\0";
 static SHORT_DOC: &[u8] = b"stride [attach|detach|status]\0";
 static LONG_DOC_LINE: &[u8] = b"Collet Stride Bash 5.x zero-fork Readline companion.\0";
@@ -84,9 +90,7 @@ fn stride_builtin_inner(list: *mut WordList) -> c_int {
 }
 
 fn do_attach() -> c_int {
-    let Ok(mut guard) = state_lock().lock() else {
-        return EXECUTION_FAILURE;
-    };
+    let mut guard = lock_state();
     if guard.session.attached {
         return EXECUTION_SUCCESS;
     }
@@ -109,9 +113,7 @@ fn do_attach() -> c_int {
 }
 
 fn do_detach() -> c_int {
-    let Ok(mut guard) = state_lock().lock() else {
-        return EXECUTION_FAILURE;
-    };
+    let mut guard = lock_state();
     if let Some(syms) = guard.syms.take() {
         // SAFETY: Restoring original Bash Readline hook pointers saved during `attach`.
         unsafe {
@@ -125,9 +127,7 @@ fn do_detach() -> c_int {
 }
 
 fn do_status() -> c_int {
-    let Ok(guard) = state_lock().lock() else {
-        return EXECUTION_FAILURE;
-    };
+    let guard = lock_state();
     let msg = if guard.session.attached {
         format!(
             "stride: attached (bash {}, index={} entries)\n",
@@ -151,9 +151,7 @@ unsafe extern "C" fn stride_startup_hook() -> c_int {
 
 fn stride_startup_inner() -> c_int {
     let orig = {
-        let Ok(mut guard) = state_lock().lock() else {
-            return 0;
-        };
+        let mut guard = lock_state();
         let env_and_orig = guard
             .syms
             .as_ref()
@@ -178,9 +176,7 @@ unsafe extern "C" fn stride_redisplay_hook() {
 
 fn stride_redisplay_inner() {
     let (call_orig, orig, outstream, bytes) = {
-        let Ok(mut guard) = state_lock().lock() else {
-            return;
-        };
+        let mut guard = lock_state();
         let Some((buf, cols, prompt_col, custom_prefix, orig_fn, out)) =
             guard.syms.as_ref().map(|s| {
                 let (b, _) = read_rl_line(s);
@@ -215,9 +211,7 @@ unsafe extern "C" fn stride_getc_hook(stream: *mut c_void) -> c_int {
 
 fn stride_getc_inner(stream: *mut c_void) -> c_int {
     let (orig_getc, has_replace) = {
-        let Ok(guard) = state_lock().lock() else {
-            return -1;
-        };
+        let guard = lock_state();
         match guard.syms.as_ref() {
             Some(s) => (s.orig.getc, s.opt.rl_replace_line.is_some()),
             None => (None, false),
@@ -251,9 +245,7 @@ fn read_next_decoded_event(stream: *mut c_void, read_byte: GetcFn) -> Option<boo
         return None;
     }
     let b0 = u8::try_from(first).unwrap_or(0);
-    let ready = state_lock()
-        .lock()
-        .is_ok_and(|mut g| g.session.input.feed_byte(b0));
+    let ready = lock_state().session.input.feed_byte(b0);
     if ready {
         return Some(true);
     }
@@ -263,11 +255,7 @@ fn read_next_decoded_event(stream: *mut c_void, read_byte: GetcFn) -> Option<boo
         steps = steps.saturating_add(1);
         let timeout_ms = if b0 == 0x1b && steps == 1 { 20 } else { 50 };
         if !stream_has_input(stream, timeout_ms) {
-            return Some(
-                state_lock()
-                    .lock()
-                    .is_ok_and(|mut g| g.session.input.flush_escape()),
-            );
+            return Some(lock_state().session.input.flush_escape());
         }
         // SAFETY: `stream_has_input` confirmed a follow-up byte is ready on `stream`.
         let next = unsafe { read_byte(stream) };
@@ -275,10 +263,7 @@ fn read_next_decoded_event(stream: *mut c_void, read_byte: GetcFn) -> Option<boo
             return None;
         }
         let bn = u8::try_from(next).unwrap_or(0);
-        if state_lock()
-            .lock()
-            .is_ok_and(|mut g| g.session.input.feed_byte(bn))
-        {
+        if lock_state().session.input.feed_byte(bn) {
             return Some(true);
         }
     }
@@ -288,9 +273,7 @@ fn read_next_decoded_event(stream: *mut c_void, read_byte: GetcFn) -> Option<boo
 fn drain_pending_events() -> Option<c_int> {
     loop {
         let step_and_out = {
-            let Ok(mut guard) = state_lock().lock() else {
-                return Some(-1);
-            };
+            let mut guard = lock_state();
             let ev = guard.session.input.pop_event()?;
             if let Some((cols, prompt_col, custom_prefix)) =
                 guard.syms.as_ref().map(read_layout_metrics)

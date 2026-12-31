@@ -7,47 +7,7 @@ use crate::model::{
     DiffAlgorithm, DiffLine, FileDiff, FileMeta, FilePayload, FileStatus, Hunk, LineOrigin,
     TextDiffPayload,
 };
-
-/// Auto-detected piped `stdin` stream format from the first available bytes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StreamKind {
-    Unknown,
-    UnifiedDiff,
-    JsonStream,
-    BinaryHex,
-    PlainText,
-}
-
-/// Sniff whether the opening chunk of a stream is a unified diff, binary payload, JSON/JSONL, or plain text.
-#[must_use]
-pub fn sniff_stream_kind(chunk: &[u8]) -> StreamKind {
-    if chunk.is_empty() {
-        return StreamKind::Unknown;
-    }
-    if crate::intern::is_binary_blob(chunk) {
-        return StreamKind::BinaryHex;
-    }
-    let mut saw_minus = false;
-    for raw_line in chunk.split(|&b| b == b'\n').take(64) {
-        let line = raw_line.strip_suffix(b"\r").unwrap_or(raw_line);
-        if line.starts_with(b"diff --git ")
-            || line.starts_with(b"@@ -")
-            || line.starts_with(b"GIT binary patch")
-            || (line.starts_with(b"Binary files ") && line.ends_with(b" differ"))
-        {
-            return StreamKind::UnifiedDiff;
-        }
-        if line.starts_with(b"--- ") {
-            saw_minus = true;
-        } else if saw_minus && line.starts_with(b"+++ ") {
-            return StreamKind::UnifiedDiff;
-        }
-    }
-    if crate::json_doc::sniff_json_stream(chunk) {
-        return StreamKind::JsonStream;
-    }
-    StreamKind::PlainText
-}
+pub use crate::patch_ansi::{StreamKind, sniff_stream_kind, strip_ansi_sgr};
 
 struct ActiveHunk {
     old_start: u32,
@@ -160,12 +120,15 @@ impl ActiveFile {
 /// Incremental, chunk-resumable unified diff parser.
 ///
 /// Feeding any byte stream in arbitrary chunk sizes produces the exact same `Vec<FileDiff>`
-/// as parsing the complete buffer at once.
+/// as parsing the complete buffer at once. Strips ANSI SGR escapes cleanly so colored
+/// `git show` / `git log -p` / `git diff --color=always` streams parse identically.
 #[derive(Default)]
 pub struct PatchParser {
     line_buf: Vec<u8>,
     active: Option<ActiveFile>,
     completed: Vec<FileDiff>,
+    commit_hash: Option<String>,
+    commit_subject: Option<String>,
 }
 
 impl PatchParser {
@@ -173,6 +136,16 @@ impl PatchParser {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Optional concise `"<short_sha> · <subject>"` captured from a `git show` preamble.
+    #[must_use]
+    pub fn commit_summary(&self) -> Option<String> {
+        let sha = self.commit_hash.as_deref()?;
+        match self.commit_subject.as_deref() {
+            Some(subj) if !subj.is_empty() => Some(format!("{sha} · {subj}")),
+            _ => Some(sha.to_string()),
+        }
     }
 
     /// Feed an arbitrary byte chunk into the parser.
@@ -215,10 +188,15 @@ impl PatchParser {
         self.active = Some(ActiveFile::new(old_path, new_path));
     }
 
-    fn process_line(&mut self, line: &[u8]) {
+    fn process_line(&mut self, raw_line: &[u8]) {
+        let clean = strip_ansi_sgr(raw_line);
+        let line = clean.as_ref();
         if let Some((old_p, new_p)) = parse_diff_git_header(line) {
             self.start_new_file(old_p, new_p);
             return;
+        }
+        if self.active.is_none() && self.completed.is_empty() {
+            self.capture_commit_preamble(line);
         }
         if let Some(ref mut file) = self.active
             && file
@@ -245,6 +223,31 @@ impl PatchParser {
             return;
         }
         self.process_header_line(line);
+    }
+
+    fn capture_commit_preamble(&mut self, line: &[u8]) {
+        let trimmed = line.strip_suffix(b"\r").unwrap_or(line);
+        if self.commit_hash.is_none()
+            && let Some(rest) = trimmed.strip_prefix(b"commit ")
+            && let Ok(text) = core::str::from_utf8(rest)
+            && let Some(tok) = text.split_whitespace().next()
+            && tok.len() >= 7
+            && tok.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            let short = tok.get(..7).unwrap_or(tok);
+            self.commit_hash = Some(short.to_string());
+            return;
+        }
+        if self.commit_hash.is_some()
+            && self.commit_subject.is_none()
+            && let Some(rest) = trimmed.strip_prefix(b"    ")
+            && let Ok(text) = core::str::from_utf8(rest)
+        {
+            let subj = collet_term::sanitize(text.trim());
+            if !subj.is_empty() {
+                self.commit_subject = Some(subj);
+            }
+        }
     }
 
     fn process_header_line(&mut self, line: &[u8]) {
@@ -574,5 +577,59 @@ mod tests {
             let chunked = p.finish();
             assert_eq!(chunked, whole, "mismatch for chunk size {step}");
         }
+    }
+
+    #[test]
+    fn ansi_colored_git_show_sniffs_and_parses_identically() {
+        let colored = concat!(
+            "\x1b[33mcommit a74645fafe567c4acaf918d6b6df50918126e5b3\x1b[m\n",
+            "Author: Tarek Nawara <tarek@example.com>\n",
+            "Date:   Thu Dec 31 05:49:19 2026 +0000\n",
+            "\n",
+            "    Fix libstride dispatch\n",
+            "\n",
+            "\x1b[38;2;150;143;133mdiff --git a/src/old.rs b/src/new.rs\x1b[m\n",
+            "\x1b[38;2;150;143;133m--- a/src/old.rs\x1b[m\n",
+            "\x1b[38;2;150;143;133m+++ b/src/new.rs\x1b[m\n",
+            "\x1b[1;38;2;169;195;207m@@ -1,3 +1,4 @@\x1b[m \x1b[mfn main()\x1b[m\n",
+            " fn main() {\x1b[m\n",
+            "\x1b[38;2;239;149;132m-    let a = 1;\x1b[m\n",
+            "\x1b[38;2;164;211;189m+\x1b[m\x1b[38;2;164;211;189m    let a = 2;\x1b[m\n",
+            "\x1b[38;2;164;211;189m+    let b = 3;\x1b[m\n",
+            " }\x1b[m\n",
+        )
+        .as_bytes();
+
+        assert_eq!(sniff_stream_kind(colored), StreamKind::UnifiedDiff);
+        let mut p = PatchParser::new();
+        p.feed(colored);
+        let files = p.finish();
+        assert_eq!(
+            p.commit_summary().as_deref(),
+            Some("a74645f · Fix libstride dispatch")
+        );
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].lines_added, 2);
+        assert_eq!(files[0].lines_deleted, 1);
+
+        for step in [1usize, 3, 11, 29] {
+            let mut cp = PatchParser::new();
+            for chunk in colored.chunks(step) {
+                cp.feed(chunk);
+            }
+            assert_eq!(cp.finish(), files, "colored chunk mismatch {step}");
+        }
+    }
+
+    #[test]
+    fn long_commit_message_still_sniffs_as_unified_diff() {
+        let mut buf = String::from("commit 1234567890abcdef\nAuthor: Test\n\n");
+        for i in 0..90 {
+            buf.push_str(&format!("    long commit body line {i}\n"));
+        }
+        buf.push_str(
+            "\x1b[1mdiff --git a/a.rs b/a.rs\x1b[m\n--- a/a.rs\n+++ b/a.rs\n@@ -1 +1 @@\n-a\n+b\n",
+        );
+        assert_eq!(sniff_stream_kind(buf.as_bytes()), StreamKind::UnifiedDiff);
     }
 }

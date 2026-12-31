@@ -12,6 +12,7 @@ mod git_rename;
 mod git_tree;
 mod loop_tty;
 mod output;
+mod stdin_stream;
 
 use std::io::{self, Write};
 use std::os::fd::AsFd;
@@ -31,11 +32,12 @@ use crate::cli::{CliConfig, HELP_TEXT, OutputMode, parse_args};
 use crate::git_loader::{load_git_diff, looks_like_git_revspec};
 use crate::git_rename::build_file_diff_from_bytes;
 use crate::git_tree::DiffOpts;
-use crate::loop_tty::{init_stdin_stream, read_all_stdin, run_interactive};
+use crate::loop_tty::run_interactive;
 use crate::output::{
     SeamClock, emit_diff_json, emit_diff_jsonl, emit_inline, read_target_at,
     write_stdout_epipe_safe,
 };
+use crate::stdin_stream::{init_stdin_stream, read_all_stdin};
 
 const MAX_PAGER_FILE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -174,7 +176,8 @@ fn dispatch_stdin_mode(cfg: &CliConfig, renv: RenderEnv) -> io::Result<bool> {
             renv,
         );
     }
-    let (doc, streamer) = init_stdin_stream(stdin_fd, renv.clock, cfg.flags.hex)?;
+    let (doc, streamer) =
+        init_stdin_stream(stdin_fd, renv.clock, cfg.flags.hex, cfg.quit_if_one_screen)?;
     let ui_cfg = SeamUiConfig {
         initial_mode: cfg.initial_mode,
         hide_sidebar: cfg.flags.no_sidebar,

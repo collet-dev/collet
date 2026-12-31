@@ -6,7 +6,7 @@ use std::os::fd::BorrowedFd;
 
 use collet_diff::{
     DiffSourceV1, DocumentKind, FileDiff, build_diff_envelope, build_file_envelope,
-    build_totals_envelope, compute_totals, format_hunk_as_patch, render_inline,
+    build_totals_envelope, compute_totals, render_inline,
 };
 use collet_schema::{to_canonical_json, to_jsonl_line};
 use collet_term::{ColorTier, SemanticTokens};
@@ -140,28 +140,29 @@ pub fn emit_inline(
     Ok(())
 }
 
-/// Print a small document directly to `stdout` for `-F` / `--quit-if-one-screen`.
-pub fn print_one_screen_plain(doc: &DocumentKind) -> io::Result<()> {
-    let mut out = String::new();
+/// Render a one-screen document directly to `stdout` for `-F` / `--quit-if-one-screen`.
+///
+/// Preserves raw bytes (including existing ANSI colors) for `PlainText` streams such as
+/// `git show --stat` / `git log --oneline`, and renders styled inline output for diffs,
+/// hex dumps, and JSON streams.
+pub fn emit_one_screen(
+    doc: &DocumentKind,
+    cols: u16,
+    tokens: &SemanticTokens,
+    tier: ColorTier,
+) -> io::Result<()> {
     match doc {
         DocumentKind::PlainText(p) => {
+            let mut out = Vec::new();
             for line in &p.lines {
-                out.push_str(&String::from_utf8_lossy(line));
-                out.push('\n');
+                out.extend_from_slice(line);
+                out.push(b'\n');
             }
+            let _ = write_stdout_epipe_safe(&out)?;
+            Ok(())
         }
-        DocumentKind::Diff(d) => {
-            for f in &d.files {
-                for h in f.hunks() {
-                    out.push_str(&format_hunk_as_patch(f, h));
-                }
-            }
-        }
-        DocumentKind::Hex(_) | DocumentKind::JsonStream(_) => {
-            let tokens = SemanticTokens::for_palette(collet_term::PaletteId::AnsiInherited);
-            out = render_inline(doc, 100, &tokens, ColorTier::NoColor);
+        DocumentKind::Diff(_) | DocumentKind::Hex(_) | DocumentKind::JsonStream(_) => {
+            emit_inline(doc, cols, tokens, tier)
         }
     }
-    let _ = write_stdout_epipe_safe(out.as_bytes())?;
-    Ok(())
 }

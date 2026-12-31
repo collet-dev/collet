@@ -320,6 +320,8 @@ impl SeamState {
 #[derive(Debug, Clone)]
 pub enum SeamEvent {
     Input(InputEvent),
+    ReplaceDoc(Box<DocumentKind>),
+    SetDiffLabel(String),
     AppendFiles(Vec<FileDiff>),
     AppendPlainLines(Vec<Vec<u8>>),
     StreamFinished { truncated: bool },
@@ -345,6 +347,20 @@ impl Reducer for SeamReducer {
     fn reduce(mut state: Self::State, event: Self::Event) -> (Self::State, Vec<Self::Action>) {
         let mut actions = Vec::new();
         match event {
+            SeamEvent::ReplaceDoc(next_doc) => {
+                let is_diff = matches!(*next_doc, DocumentKind::Diff(_));
+                state.doc = *next_doc;
+                state.vidx = VirtualDocIndex::build(&state.doc);
+                if !state.ui.sidebar_explicit {
+                    state.ui.show_sidebar = is_diff;
+                }
+                state.clamp_scroll();
+            }
+            SeamEvent::SetDiffLabel(label) => {
+                if let DocumentKind::Diff(ref mut d) = state.doc {
+                    d.source_label = label;
+                }
+            }
             SeamEvent::AppendFiles(more) => {
                 if let DocumentKind::Diff(ref mut d) = state.doc
                     && !more.is_empty()
