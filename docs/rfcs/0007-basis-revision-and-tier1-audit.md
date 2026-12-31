@@ -20,7 +20,7 @@ Result:
 3. **The minimality argument does not hold.** "Every plausible fourth binary duplicates ~90% of one of the three" is false for any tool that sits *above* the shell: none of the three can observe another command's output, so such a tool duplicates nothing.
 4. **Tier 1 is uncovered in one of three structural positions.** Collet owns the position *inside* the shell (`libstride.so`) and *below* it (`stride`, `seam`, `gauge`). It owns nothing *above* it, which is where scrollback, copy, search and session state live.
 
-The RFC establishes the revised, **multiplexer-free** model (𝓑₂) in which completeness is a checkable statement, and gives a verdict on every candidate change to Tier 1 (§6). Short form: no rewrite of a Borrowed Giant is justified; **one new Tier 1 instrument is admitted**—an above-shell, zero-emulation, zero-TUI PTY transcript relay named **`reel`** ([RFC-0013](0013-reel-transcript-relay.md), `M9: v0.5.0`)—making `|Tier 1| = 4` (`gauge`, `seam`, `stride`, **`reel`**) both operationally complete and structurally minimal without assuming `tmux`.
+The RFC establishes the revised, **multiplexer-agnostic** model (𝓑₂) in which completeness is a checkable statement, and gives a verdict on every candidate change to Tier 1 (§6). Short form: no rewrite of a Borrowed Giant is justified; **one new Tier 1 instrument is admitted**—an above-shell, zero-emulation, zero-TUI PTY transcript relay named **`reel`** ([RFC-0013](0013-reel-transcript-relay.md), `M9: v0.5.0`)—making `|Tier 1| = 4` (`gauge`, `seam`, `stride`, **`reel`**) both operationally complete and structurally minimal whether or not a terminal multiplexer is present.
 
 ---
 
@@ -145,7 +145,7 @@ Two laws on $\sigma$ are worth stating because they are cheap to prove and make 
 
 | | Closure | Statement |
 | :--- | :--- | :--- |
-| **C1** | Zero-Scraping | No pipeline parses output formatted for a human. (Unchanged.) |
+| **C1** | Zero-Scraping | No pipeline parses output formatted for a human — with one explicit, audited opt-in carve-out: the single shared `Loc` extractor (`reel locs` and explicit `seam --lens=loc`), which is never auto-sniffed on arbitrary pipes and emits schema-locked `collet.loc.v1` records for compilers lacking JSON output (e.g., Lean 4 `lake build`). |
 | **C2** | Zero-Retyping | A human never re-types or re-locates a datum that a tool in the chain already held in structured form. |
 | **C3** | Latency | < 2 ms median per keystroke and per prompt process, < 16 ms per frame. Measured in CI, not asserted. |
 | **C4** | Coherence | Every $\mathcal{H}$ surface in the chain conforms to the experience invariants of RFC-0008. |
@@ -157,11 +157,13 @@ C2 is the human-plane dual of C1. C4 makes "looks, feels, behaves the same" a pr
 
 **Definition.** Fix a task catalogue $T$. Each task is a triple *(given, wanted, constraints)* over the objects of §3.1. 𝓑 is **complete for $T$ at bound $k$** iff every task has a witness chain of at most $k$ tool invocations whose adjacent types match and which satisfies C1 – C5.
 
-This is a finite reachability check over a typed graph, so it belongs in a test, not in Lean:
+**Explicit stage-counting rule ($k$):** Every distinct external command invocation in a task's witness chain (source, filter/picker, sink, or editor handoff) counts as `1` stage; shell redirection/pipe syntax and `0`-fork shell adapter functions (`__collet_edit_loc`, `xargs -r` argument passing) do not add a separate domain tool, whereas any intermediate data-reshaping process (`jq`, `cut`, `awk`) *does* count as a full stage.
+
+This is a finite reachability and irredundancy check over a typed graph, so it belongs in an executable test, not in Lean:
 
 - `docs/basis/tools.toml`: one entry per tool mode giving input type, output type, position, plane and effect class.
 - `docs/basis/tasks.toml`: the catalogue, each task with its witness chain.
-- `tests/basis.rs`: embeds `docs/basis/{tools,tasks}.toml` at compile time via `include_str!` (preserving `[components.collet_tests] effects = []` in `tauten.v2.toml`) and verifies every witness type-checks against `tools.toml`, respects $k$, and names only tools in the pinned basis. A task with no witness yet (e.g. `M8`/`M9` targets before landing) is listed with its milestone target and counted.
+- `tests/basis.rs`: embeds `docs/basis/{tools,tasks}.toml` at compile time via `include_str!` (preserving `[components.collet_tests] effects = []` in `tauten.v2.toml`), verifies every witness type-checks against `tools.toml` and respects $k$, runs a real **typed-morphism BFS** over `tools.toml` to verify reachability independently of hand-written witnesses, and runs an **irredundancy check** confirming that removing any Tier 1 instrument drops reachable catalogue tasks. A task with no witness yet (e.g. `M8`/`M9` targets before landing) is listed with its milestone target and counted.
 
 Completeness is then a number that moves, relative to a catalogue that grows from real friction. It cannot be more than that: no finite argument covers "every daily task".
 
@@ -186,7 +188,7 @@ $k$ counts tool invocations including the final surface. "Fails" names the closu
 | 11 | Open a path printed by the previous command | none without re-running | – | **no chain** (B7) |
 | 12 | Copy text from scrollback by keyboard | emulator or `tmux` copy-mode | 1 | **fails C4**; outside 𝓑 when not in `tmux` |
 | 13 | Commit | `git commit` → `$EDITOR` | 2 | ok |
-| 14 | Pick a commit from history and view its diff | `git log --format=… \| stride pick \| cut … \| seam` | 4 | **fails bound and C1** (B3) |
+| 14 | Pick a commit from history and view its diff *(note: inspecting a known commit/range directly is already `git show HEAD~1 \| seam` or `seam HEAD~2..HEAD~1`, $k \le 2$; Task 14 is interactive selection from history)* | `git log --format=… \| stride pick \| cut … \| seam` | 4 | **fails bound and C1** (B3) |
 | 15 | Inspect an HTTP JSON response | `xh … \| seam` | 2 | ok |
 | 16 | Compare two benchmarks | `hyperfine --export-json - … \| seam --inline` | 2 | ok |
 | 17 | Re-run tests on change | `watchexec -- cargo test` | 1 | ok (output then hits task 9) |
@@ -206,7 +208,7 @@ $k$ counts tool invocations including the final surface. "Fails" names the closu
 | :--- | :--- | :--- | :--- |
 | **R1.** $\sigma$ cannot show a projection and emit the record | 2, 14 | Record mode for `stride pick`; record-per-line outputs | RFC-0010 §5 |
 | **R2.** No surface understands machine formats that carry locations or ids | 5, 9, 25 | Unified `Locations` lens (`rg-json`, `cargo-json`, `collet.loc.v1`, `--lens=loc`) | RFC-0010 §3 |
-| **R3.** No recall of output | 11, 12 | Multiplexer-free above-shell PTY relay **`reel`** ($\rho$) | §6.1, [RFC-0013](0013-reel-transcript-relay.md) |
+| **R3.** No recall of output | 11, 12 | Multiplexer-agnostic above-shell PTY relay **`reel`** ($\rho$) | §6.1, [RFC-0013](0013-reel-transcript-relay.md) |
 | **R4.** Coherence is not modelled | 10, 12 | Canon, pager routing, bridge adoption | RFC-0008, 0009, 0012 |
 
 ---
@@ -238,20 +240,20 @@ Every candidate was considered without regard to the current charter's exclusion
 
 ### 6.1 The one admitted 4th Tier 1 instrument: `reel` ($\rho$, `M9: v0.5.0`)
 
-𝓑₂ is explicitly **multiplexer-free**. Relying on `tmux` copy-mode for recall fails immediately on plain Windows Terminal / Ghostty / Alacritty / `herdr` / `tuios` sessions where `tmux` is not running, captures only the rendered screen grid (losing wrapped lines and raw bytes), and discards exit codes.
+𝓑₂ is explicitly **multiplexer-agnostic**. Relying on `tmux` copy-mode for recall fails immediately on plain Windows Terminal / Ghostty / Alacritty / `herdr` / `tuios` sessions where `tmux` is not running, captures only the rendered screen grid (losing wrapped lines and raw bytes), and discards exit codes.
 
 Instead, Collet admits **`reel`** as the 4th and final Tier 1 instrument (**Position: Above**), specified completely in standalone Admission **[RFC-0013](0013-reel-transcript-relay.md)**:
 
 - **Naming:** renamed from the early draft working name `spool` to **`reel`** — zero `s<Tab>` collision with `seam`/`stride`/`sd`/`strop`, zero `$PATH` collision, crisp physical metaphor (an unedited tape reel of terminal output).
-- **Zero-emulation, zero-TUI Unix design:** opens a PTY pair, relays bytes transparently (`< 50 µs` hot path, passing `DA1`/`OSC 11`/`CSI u`/`OSC 52` untouched), keys per-pane rings by `fstat(0).st_rdev` in `$XDG_RUNTIME_DIR` (`0700` `tmpfs`, seamless isolation across `herdr`, `tuios`, and nested subshells), segments on `OSC 133` marks while pausing during `AltScreen` (`CSI ? 1049/1047/47 h/l`), and exposes pure pipe subcommands (`reel last`, `reel out`, `reel list`, `reel locs`) whose surfaces are `seam` and `stride pick`.
-- **Dual budgets & blast-radius isolation:** `4 MiB`/block + `64 MiB` total / `256` blocks ring, `ignorespace` drop + `collet-term::redact`, and `ENOSPC` / ring-write errors disable recording silently without ever dropping PTY forwarding.
-- **Formal proofs:** `crates/collet-reel` (`effects = []`) + `lean/Collet/Reel.lean` Laws `R-I`–`R-IV` + `collet-calc reel`.
+- **Zero-emulation, zero-TUI Unix design:** opt-in PTY relay (`COLLET_REEL=1` / `reel exec`, kill switch `COLLET_NO_REEL=1`, plain-shell fallback) that relays bytes transparently (`< 50 µs` hot path, passing `DA1`/`OSC 11`/`CSI u`/`OSC 52` untouched), keys per-pane rings by `tty_nr` from `/proc/self/stat` + relay start-ticks (never `fstat(/dev/tty)` `5:0`) in `$XDG_RUNTIME_DIR` (`0700` `tmpfs`, seamless isolation across `herdr`, `tuios`, `tmux`, and nested subshells), segments on `OSC 133` marks (`133;C;cmd=...` / `133;D;<exit>`) while pausing during `AltScreen` (`CSI ? 1049/1047/47 h/l`), and exposes pure pipe subcommands (`reel last`, `reel out`, `reel list`, `reel locs`) whose surfaces are `seam` and `stride pick`.
+- **Dual budgets & blast-radius isolation:** `4 MiB`/block + `64 MiB` total / `256` blocks ring, `ignorespace` drop + hoisted `collet-term::{redact, vt_line}`, `queries_served` self-metering in `stride doctor`, and `ENOSPC` / ring-write errors disable recording silently without ever dropping PTY forwarding.
+- **Formal proofs:** `crates/collet-reel` (`effects = []`) + `lean/Collet/Reel.lean` non-tautological Laws `R-I`–`R-IV` + `collet-calc reel`.
 
 ---
 
 ## 7. Amendments Adopted
 
-1. **`docs/terminal-basis.md` and the wiki page:** replace §1 – §3 with §3 of this RFC (`|Tier 1| = 4`, multiplexer-free 3 planes); fix the dead `basis.html` link to point to the wiki.
+1. **`docs/terminal-basis.md` and the wiki page:** replace §1 – §3 with §3 of this RFC (`|Tier 1| = 4`, multiplexer-agnostic 3 planes); fix the dead `basis.html` link to point to the wiki.
 2. **`docs/tier-1-admission.md` §1:** add criterion 4 (*"Occupies a position or closes a bridge that no Tier 1 tool can"*), require Admission RFCs to name the catalogue tasks moved from failing to passing, and record **`reel`** ([RFC-0013](0013-reel-transcript-relay.md)) as the 4th admitted Tier 1 instrument.
 3. **New (`M7`, #39):** `docs/basis/{tools,tasks}.toml` and `tests/basis.rs` (embedding TOML via `include_str!` to keep `collet_tests` at `effects = []`).
 4. **`stride init bash` (`M7`, #42):** emit Readline-framed `OSC 133;A/B` and raw `133;C/D`; replace `$(builtin jobs -p)` with zero-fork Bash 4.4+ `local _j='\j'; local job_count="${_j@P}"`, and gate `${ HISTTIMEFORMAT='' builtin history 1; }` on `BASH_VERSINFO` ≥ 5.3 (or Stage B builtin).
@@ -263,7 +265,7 @@ Instead, Collet admits **`reel`** as the 4th and final Tier 1 instrument (**Posi
 1. **Keep 𝓑₁ and add a task list as an appendix (rejected).** The model would still be unable to express six of the eight failures: it has no `Loc`, no notion of position, and no closure over the human plane.
 2. **Prove completeness in Lean (rejected).** The statement is a reachability check over a hand-maintained table. A proof would restate the table. A test that fails when a tool mode disappears is the stronger guarantee.
 3. **Count `jq` as free in $k$ (rejected).** It would make task 2 pass by definition. Needing `jq` between two Collet tools is a defect in the output shape of the first.
-4. **Delegate recall ($\rho$) to `tmux` copy-mode (rejected).** Forces a terminal multiplexer dependency onto a workstation that runs plain terminal tabs, `herdr`, or `tuios`, captures rendered grids instead of true byte streams, and loses exit status. Replaced cleanly by multiplexer-free `reel` ([RFC-0013](0013-reel-transcript-relay.md)).
+4. **Delegate recall ($\rho$) to `tmux` copy-mode (rejected).** Forces a terminal multiplexer dependency onto a workstation that runs plain terminal tabs, `herdr`, or `tuios`, captures rendered grids instead of true byte streams, and loses exit status. Replaced cleanly by multiplexer-agnostic `reel` ([RFC-0013](0013-reel-transcript-relay.md)).
 
 ---
 

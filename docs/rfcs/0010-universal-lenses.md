@@ -106,13 +106,13 @@ For Lean 4 (`lake build`) and other compilers without JSON diagnostics, users ex
 
 An earlier draft proposed `seam log` backed by `gix-revwalk`/`gix-traverse` and an 8-deep `DocumentStack`. **That design is explicitly cut** for violating Invariant E4 (*One picker: `stride pick`*) and duplicating git's own commit walker inside `seam`:
 
-- **Pick a commit and view its diff (Task 14, $k = 3$):**
+- **Pick a commit and view its diff (Task 14, $k = 3$; direct known commit/range is already `git show HEAD~1 | seam` or `seam HEAD~2..HEAD~1`):**
   ```sh
   git log --format=$'%h\t%cr\t%an\t%s' \
     | stride pick --delimiter=$'\t' --show 1,2,3,4 --emit 1 \
     | xargs -r seam
   ```
-  (or via the opt-in `gls` verb in §7, which calls `seam "$oid"` directly without `xargs`).
+  (or via the opt-in `gls` verb in §7, which loops cleanly after exiting `seam` while preserving the picker's cursor and query until the user cancels with `Esc`/`Ctrl-C`).
 - **Stream commit patches directly:** `git log -p | seam` (already supported with full ANSI styling via §3.1 and `v0.2.1` Issue `#38`).
 - **Yank a commit id (Task 25):** `stride pick` or `seam` `Y` on `git show` headers.
 
@@ -224,7 +224,7 @@ The compositions that make the tools one system currently live in the user's dot
 | `seame [args…]` | `seam --locate=nul "$@"` → `__collet_edit_loc` (treats exit `130` as clean cancel) | interactive edit handoff |
 | `rgs PATTERN [rg args…]` *(opt-in `--verbs`)* | `rg --json … \| seam --locate=nul` → `__collet_edit_loc` | task 5 |
 | `cks [cargo args…]` *(opt-in `--verbs`)* | `cargo check --message-format=json … \| seam --locate=nul` → `__collet_edit_loc` | task 9 |
-| `gls [REVSPEC]` *(opt-in `--verbs`)* | `git log --format=$'%h\t%cr\t%an\t%s' … \| stride pick --delimiter=$'\t' --show 1,2,3,4 --emit 1` → `seam "$oid"` | task 14 |
+| `gls [REVSPEC]` *(opt-in `--verbs`)* | looping `git log --format=$'%h\t%cr\t%an\t%s' … \| stride pick --delimiter=$'\t' --show 1,2,3,4 --emit 1` → `seam "$oid"`, preserving cursor & query across picks until `Esc`/`Ctrl-C` (`130`) | task 14 |
 | `Ctrl-T` widget | `fd -0 \| stride pick --read0 --print0 --multi` → insert quoted paths at Readline cursor | task 6 |
 | `Alt-C` widget | `fd -t d -0 \| stride pick --read0 --print0` → `cd` | directory choice |
 | `z`, `zi`, `pick` | as today (treating exit `130` as clean cancel) | task 7 |
@@ -256,7 +256,8 @@ Under Stage A, `Ctrl-T` and `Alt-C` are `bind -x` functions; under Stage B `libs
 | **L-I** | Non-injection | For all input, the bytes `seam` emits for a `styled` document contain `ESC` only inside sequences of the accepted SGR grammar. |
 | **L-II** | Overstrike preserves text | Decoding overstrike yields exactly the visible characters of the input, with the same total display width. |
 | **L-III** | Sniffing is total and ordered | `sniff` returns exactly one lens for every input, and returns `rg-json` or `cargo-json` whenever their predicates hold, regardless of whether `json` also holds. |
-| **L-IV** | Selection membership | In record mode, every line `pick` emits is byte-equal to an input line, and emitted lines preserve input order. |
+| **L-IVa** | Whole-record membership | In whole-record mode (`--jsonl` or `--emit all`), every line `pick` emits is byte-equal to an input line, and emitted lines preserve input order. |
+| **L-IVb** | Field projection soundness | In delimited field-emission mode (`--delimiter D --emit cols`), every emitted record equals the exact join (by `D`) of the valid 1-based projected columns from its corresponding original input record, in input order, with no out-of-bounds panic or cross-record bleed. |
 
 Grouping correctness for `rg-json` and `cargo-json` (hits per file equal `match` events per file; diagnostics equal `compiler-message` events) is covered by fixture and property tests, not Lean.
 
@@ -284,7 +285,7 @@ Grouping correctness for `rg-json` and `cargo-json` (hits per file equal `match`
 
 ## 12. Implementation Breakdown
 
-1. `stride pick` record (`--jsonl --show`, `--delimiter/--show/--emit`) & NUL (`--read0/--print0`) modes; `Lens.lean` L-IV; `gauge --ports/--procs --jsonl` (#44).
+1. `stride pick` record (`--jsonl --show`, `--delimiter/--show/--emit`) & NUL (`--read0/--print0`) modes; `Lens.lean` L-IVa / L-IVb; `gauge --ports/--procs --jsonl` (#44).
 2. `collet-term::sgr` and `PlainDocument` `StyleRuns` upgrade; `Lens.lean` L-I, L-II; pager routing in `bridges::env_vars` (#45).
 3. Unified `DocumentKind::Locations(LocationDoc)` (`collet.loc.v1`, `rg-json`, `cargo-json`, explicit `--lens=loc`), sniff order (`Lens.lean` L-III), `seam --locate=nul`, `__collet_edit_loc`, `seame`, `Ctrl-T`/`Alt-C`, and opt-in `stride init bash --verbs` (`rgs`, `cks`, `gls`) (#46).
 
