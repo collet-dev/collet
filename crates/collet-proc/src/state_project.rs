@@ -30,7 +30,7 @@ fn process_matches_filter(rec: &ProcessRecord, group: &GroupKey, state: &GaugeSt
     {
         return false;
     }
-    let query = state.ui.filter_text.trim();
+    let query = state.ui.filter_field.text().trim();
     if query.is_empty() {
         return true;
     }
@@ -131,7 +131,7 @@ fn compare_groups(a: &GroupRollup, b: &GroupRollup, state: &GaugeState) -> Order
 /// Project visible rows in `G` group-by-grove rollup mode.
 #[must_use]
 pub(crate) fn project_group_rows(state: &GaugeState, curr: &SystemSnapshot) -> Vec<VisibleRow> {
-    let query = state.ui.filter_text.trim();
+    let query = state.ui.filter_field.text().trim();
     let mut groups: Vec<&GroupRollup> = state
         .computed
         .groups
@@ -231,7 +231,7 @@ pub(crate) fn project_process_rows(state: &GaugeState, curr: &SystemSnapshot) ->
 /// Project visible rows in `F6` listening/bound Ports mode.
 #[must_use]
 pub(crate) fn project_port_rows(state: &GaugeState, curr: &SystemSnapshot) -> Vec<VisibleRow> {
-    let query = state.ui.filter_text.trim();
+    let query = state.ui.filter_field.text().trim();
     let by_ref: BTreeMap<ProcessRef, &ProcessRecord> =
         curr.tasks.processes.iter().map(|r| (r.id, r)).collect();
     let mut rows = Vec::new();

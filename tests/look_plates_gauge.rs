@@ -708,11 +708,11 @@ fn gauge_g1_broadsheet_signal_and_narrow_match_plates_and_pass_full_audit() {
     );
     assert_matrix_clean("gauge/g1_narrow_80x24", &state, 24);
 
-    // G1 Signal bar armed (`k`)
+    // G1 Signal bar armed (`x`)
     let (sig_state, _) = GaugeReducer::reduce(
         state.clone(),
         GaugeEvent::Input(InputEvent::Key {
-            code: KeyCode::Char('k'),
+            code: KeyCode::Char('x'),
             mods: Modifiers::NONE,
         }),
     );
@@ -730,11 +730,11 @@ fn gauge_g1_broadsheet_signal_and_narrow_match_plates_and_pass_full_audit() {
     );
     assert_matrix_clean("gauge/g1_signal", &sig_state, 31);
 
-    // INV-NO-COLOR paired state differentiation: live vs signal bar vs frozen
+    // INV-NO-COLOR paired state differentiation: live vs signal bar vs frozen (`Z`)
     let (frozen_state, _) = GaugeReducer::reduce(
         state,
         GaugeEvent::Input(InputEvent::Key {
-            code: KeyCode::Char(' '),
+            code: KeyCode::Char('Z'),
             mods: Modifiers::NONE,
         }),
     );
@@ -787,11 +787,11 @@ fn gauge_g2_tree_dossier_and_armed_signal_match_plates_and_pass_full_audit() {
     );
     assert_matrix_clean("gauge/g2_tree_dossier", &state, 31);
 
-    // Armed pidfd signal inside G2 Split Dossier
+    // Armed pidfd signal inside G2 Split Dossier (`x`)
     let (armed, _) = GaugeReducer::reduce(
         state,
         GaugeEvent::Input(InputEvent::Key {
-            code: KeyCode::Char('k'),
+            code: KeyCode::Char('x'),
             mods: Modifiers::NONE,
         }),
     );

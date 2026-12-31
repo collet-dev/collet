@@ -4,69 +4,16 @@
 //! Pure `effects = []`, `#![forbid(unsafe_code)]`, zero panics, zero indexing.
 
 use collet_term::{SemanticTokens, SgrStyle, display_width_sanitized};
-use collet_tui::{CellGrid, CursorPlacement, HankoStamp, KeyChord, KeycapRail, ViewportGeom, cut};
+use collet_tui::{CellGrid, CursorPlacement, HankoStamp, KeycapRail, ViewportGeom, cut};
 
 use crate::attribute::GroupKey;
+use crate::keymap::{GAUGE_KEYMAP, gauge_mode_for};
 use crate::schema::SystemSnapshot;
 use crate::signal::{SignalBarMode, SignalBarState, validate_cgroup_kill};
 use crate::state::{GaugeState, GaugeTab};
 use crate::view::{GaugeFrameMeta, GaugeHankoSpan};
 use crate::view_horizon::put_right;
 use crate::view_summary::{format_uptime, format_x100};
-
-const fn chord(
-    key: &'static str,
-    label: &'static str,
-    short_label: Option<&'static str>,
-    rank: u8,
-) -> KeyChord<'static> {
-    KeyChord {
-        key,
-        label,
-        short_label,
-        rank,
-    }
-}
-
-const FLAT_CHORDS: [KeyChord<'static>; 8] = [
-    chord("/", "filter", Some("find"), 0),
-    chord("F5", "tree", None, 1),
-    chord("F6", "ports", None, 2),
-    chord("G", "groves", Some("grv"), 1),
-    chord("k", "signal", Some("sig"), 0),
-    chord("↵", "dossier", Some("info"), 0),
-    chord("␣", "freeze", Some("frz"), 2),
-    chord("q", "quit", None, 0),
-];
-
-const DOSSIER_CHORDS: [KeyChord<'static>; 7] = [
-    chord("↑/↓", "select", Some("nav"), 1),
-    chord("↵", "toggle dossier", Some("close"), 0),
-    chord("k", "pidfd signal", Some("sig"), 0),
-    chord("c", "cgroup.kill", Some("cg"), 2),
-    chord("F5", "flat", None, 1),
-    chord("/", "filter", Some("find"), 2),
-    chord("q", "quit", None, 0),
-];
-
-const GROVES_CHORDS: [KeyChord<'static>; 7] = [
-    chord("↵", "expand/fold", Some("fold"), 0),
-    chord("g", "my-grove", Some("mine"), 1),
-    chord("c", "cgroup.kill", Some("cg"), 2),
-    chord("F6", "ports", None, 2),
-    chord("G", "flat", None, 0),
-    chord("/", "filter", Some("find"), 1),
-    chord("q", "quit", None, 0),
-];
-
-const PORTS_CHORDS: [KeyChord<'static>; 6] = [
-    chord("k", "signal owner", Some("sig"), 0),
-    chord("↵", "open dossier", Some("info"), 1),
-    chord("g", "my-grove", Some("mine"), 2),
-    chord("/", "filter port", Some("find"), 1),
-    chord("F6", "back to procs", Some("procs"), 0),
-    chord("q", "quit", None, 0),
-];
 
 fn format_compact_uptime(uptime_ms: u64) -> String {
     let total_mins = uptime_ms / 60_000;
@@ -272,6 +219,9 @@ fn paint_signal_footer(
 
     let mut x = sw.saturating_add(2);
     let scope_txt = match bar.mode {
+        SignalBarMode::Process if !bar.marked_targets.is_empty() => {
+            format!("MARKED {} tasks", bar.marked_targets.len())
+        }
         SignalBarMode::Process => format!("PID {} · {}", bar.target.pid.as_u32(), bar.comm),
         SignalBarMode::ProcessGroup => format!("PGID {}", bar.pgid),
         SignalBarMode::CgroupKill => format!("CGROUP.KILL {}", bar.cgroup.as_str()),
@@ -319,15 +269,19 @@ fn paint_signal_footer(
     }
 }
 
-fn footer_chords(tab: GaugeTab, dossier_open: bool) -> &'static [KeyChord<'static>] {
-    if dossier_open {
-        return &DOSSIER_CHORDS;
+fn format_derived_help_line() -> String {
+    let entries = GAUGE_KEYMAP.help_entries();
+    let mut out = String::from(" KEYS:");
+    for (idx, (key, desc)) in entries.iter().enumerate() {
+        if idx > 0 {
+            out.push_str(" ·");
+        }
+        out.push(' ');
+        out.push_str(key);
+        out.push(' ');
+        out.push_str(desc);
     }
-    match tab {
-        GaugeTab::Groups => &GROVES_CHORDS,
-        GaugeTab::Ports => &PORTS_CHORDS,
-        GaugeTab::Flat | GaugeTab::Tree => &FLAT_CHORDS,
-    }
+    out
 }
 
 fn footer_right_telemetry(state: &GaugeState, snap: &SystemSnapshot) -> String {
@@ -397,16 +351,19 @@ pub(crate) fn paint_bottom_chrome(
             start_col: 0,
             len: sw,
         });
-        let prompt = format!(" / {}", state.ui.filter_text);
-        let written = grid.put_str(
+        let prompt = format!(" / {}", state.ui.filter_field.text());
+        let _ = grid.put_str(
             sw,
             footer_y,
             geom.cols.saturating_sub(sw),
             &prompt,
             edit_st.with_bold(),
         );
+        let cur_offset = u16::try_from(state.ui.filter_field.visual_col()).unwrap_or(0);
         return CursorPlacement::visible_at(
-            sw.saturating_add(written).min(geom.cols.saturating_sub(1)),
+            sw.saturating_add(3)
+                .saturating_add(cur_offset)
+                .min(geom.cols.saturating_sub(1)),
             footer_y,
         );
     }
@@ -435,22 +392,23 @@ pub(crate) fn paint_bottom_chrome(
     if state.view.show_help {
         let help_st = SgrStyle::fg(tokens.inks.secondary).with_bg(tokens.planes.surface);
         grid.fill_row(footer_y, help_st);
-        let line = " KEYS: ↑/↓ move · / filter · P/M/I/N/T sort · F5 tree · F6 ports · G groves · g my-grove · k/F9 signal · Enter dossier · Space freeze · q quit";
+        let line = format_derived_help_line();
         grid.put_str(
             0,
             footer_y,
             geom.cols,
-            &cut::fit_back(usize::from(geom.cols), line),
+            &cut::fit_back(usize::from(geom.cols), &line),
             help_st,
         );
         return CursorPlacement::HIDDEN;
     }
 
     let right_txt = footer_right_telemetry(state, snap);
-    let chords = footer_chords(state.view.tab, state.ui.inspector_open);
+    let mode = gauge_mode_for(state.view.tab, state.ui.inspector_open);
+    let chords = GAUGE_KEYMAP.footer_chords(mode);
     KeycapRail {
         stamp: None,
-        chords,
+        chords: &chords,
         right_text: Some(&right_txt),
     }
     .paint(grid, footer_y, tokens, tokens.planes.surface);

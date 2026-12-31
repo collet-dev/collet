@@ -1,25 +1,41 @@
-//! Pure keyboard and signal-bar input transition helpers for [`crate::state::GaugeReducer`].
+//! Pure Key Canon & signal-bar input transition helpers for [`crate::state::GaugeReducer`]
+//! (RFC-0009 §4.3–§4.4, Issue #41).
 
-use collet_tui::{KeyCode, Modifiers};
+use collet_tui::{
+    CANON_HALF_PAGE_DOWN, CANON_HALF_PAGE_UP, FieldKeyOutcome, Intent, KeyCode, KeyPress,
+    Modifiers, Resolution, handle_field_key,
+};
 
 use crate::attribute::GroupKey;
+use crate::keymap::{
+    ACT_CORES, ACT_FASTER, ACT_FREEZE, ACT_GROVE_FOCUS, ACT_GROVE_FOLD, ACT_KERNEL_THREADS,
+    ACT_PORTS, ACT_SIGNAL, ACT_SLOWER, ACT_SOLARIS, ACT_SORT_CPU, ACT_SORT_IO, ACT_SORT_MEM,
+    ACT_SORT_NEXT, ACT_SORT_PREV, ACT_SORT_REVERSE, ACT_SORT_TIME, ACT_THREADS, ACT_TREE,
+    GAUGE_KEYMAP, gauge_mode_for,
+};
 use crate::signal::{SignalBarMode, SignalBarState, SignalKind, SignalScope, validate_cgroup_kill};
 use crate::state::{GaugeEffect, GaugeState, GaugeTab, SortColumn, VisibleRow};
 
-fn handle_filter_key(state: &mut GaugeState, code: KeyCode) {
-    match code {
-        KeyCode::Enter => state.ui.filter_editing = false,
-        KeyCode::Escape => {
-            state.ui.filter_editing = false;
-            state.ui.filter_text.clear();
+fn handle_filter_key(state: &mut GaugeState, code: KeyCode, mods: Modifiers) {
+    if !mods.ctrl && !mods.alt {
+        match code {
+            KeyCode::Enter => {
+                state.ui.filter_editing = false;
+                state.sync_selection();
+                return;
+            }
+            KeyCode::Escape => {
+                state.ui.filter_editing = false;
+                state.ui.filter_field.clear();
+                state.sync_selection();
+                return;
+            }
+            _ => {}
         }
-        KeyCode::Backspace => {
-            state.ui.filter_text.pop();
-        }
-        KeyCode::Char(c) if !collet_term::is_forbidden_control(c) => state.ui.filter_text.push(c),
-        _ => {}
     }
-    state.sync_selection();
+    if handle_field_key(&mut state.ui.filter_field, code, mods) == FieldKeyOutcome::Changed {
+        state.sync_selection();
+    }
 }
 
 fn build_confirmed_signal(state: &GaugeState, bar: &SignalBarState) -> GaugeEffect {
@@ -29,7 +45,13 @@ fn build_confirmed_signal(state: &GaugeState, bar: &SignalBarState) -> GaugeEffe
         .map(|c| c.tasks.processes.as_slice())
         .unwrap_or(&[]);
     let scope = match bar.mode {
-        SignalBarMode::Process => SignalScope::Process(bar.target),
+        SignalBarMode::Process => {
+            if !bar.marked_targets.is_empty() {
+                SignalScope::Marked(bar.marked_targets.clone())
+            } else {
+                SignalScope::Process(bar.target)
+            }
+        }
         SignalBarMode::ProcessGroup => {
             let members: Vec<_> = procs
                 .iter()
@@ -77,6 +99,9 @@ fn handle_signal_bar_key(state: &mut GaugeState, code: KeyCode, effects: &mut Ve
         KeyCode::Escape => return,
         KeyCode::Enter => {
             effects.push(build_confirmed_signal(state, &bar));
+            if !bar.marked_targets.is_empty() {
+                state.marked.clear();
+            }
             return;
         }
         KeyCode::Left => bar.signal = bar.signal.prev(),
@@ -115,15 +140,8 @@ fn handle_enter_key(state: &mut GaugeState, effects: &mut Vec<GaugeEffect>) {
             }
             state.sync_selection();
         }
-        Some(VisibleRow::Process { id, .. }) => {
-            state.ui.inspector_open = !state.ui.inspector_open;
-            if state.ui.inspector_open {
-                effects.push(GaugeEffect::InspectProcess(*id));
-            } else {
-                state.ui.inspector_detail = None;
-            }
-        }
-        Some(VisibleRow::Port {
+        Some(VisibleRow::Process { id, .. })
+        | Some(VisibleRow::Port {
             owner: Some(id), ..
         }) => {
             state.ui.inspector_open = !state.ui.inspector_open;
@@ -159,6 +177,18 @@ fn set_sort(state: &mut GaugeState, col: SortColumn) {
 }
 
 fn open_signal_bar(state: &mut GaugeState) {
+    if !state.marked.is_empty() {
+        let targets: Vec<_> = state.marked.iter().copied().collect();
+        let primary = targets.first().copied().or(state.ui.pinned_process);
+        if let Some(target) = primary
+            && let Some(rec) = state.find_process(target).cloned()
+        {
+            state.ui.signal_bar = Some(SignalBarState::open_marked(
+                rec.id, rec.comm, rec.pgid, rec.cgroup, targets,
+            ));
+        }
+        return;
+    }
     if let Some(target) = state.ui.pinned_process
         && let Some(rec) = state.find_process(target).cloned()
     {
@@ -166,54 +196,89 @@ fn open_signal_bar(state: &mut GaugeState) {
     }
 }
 
-fn handle_char_shortcut(state: &mut GaugeState, ch: char, effects: &mut Vec<GaugeEffect>) {
-    match ch {
-        'q' => effects.push(GaugeEffect::Quit),
-        '/' => state.ui.filter_editing = true,
-        't' => {
-            state.view.tab = if state.view.tab == GaugeTab::Tree {
-                GaugeTab::Flat
-            } else {
-                GaugeTab::Tree
-            };
-            state.sync_selection();
+/// Unwind strictly one dismissible modal layer per `Esc` press (Law C-V, RFC-0009 §4.4).
+fn handle_back(state: &mut GaugeState) {
+    if state.view.show_help {
+        state.view.show_help = false;
+    } else if state.ui.status_banner.is_some() {
+        state.ui.status_banner = None;
+    } else if state.ui.inspector_open {
+        state.ui.inspector_open = false;
+        state.ui.inspector_detail = None;
+    } else if !state.marked.is_empty() {
+        state.marked.clear();
+    } else if state.view.grove_filter.is_some() {
+        state.view.grove_filter = None;
+        state.sync_selection();
+    } else if !state.ui.filter_field.text().is_empty() {
+        state.ui.filter_field.clear();
+        state.sync_selection();
+    }
+}
+
+fn toggle_mark_current(state: &mut GaugeState, effects: &mut Vec<GaugeEffect>) {
+    if let Some(target) = state.ui.pinned_process {
+        if !state.marked.remove(&target) {
+            state.marked.insert(target);
         }
-        'G' => {
-            state.view.tab = if state.view.tab == GaugeTab::Groups {
-                GaugeTab::Flat
-            } else {
-                GaugeTab::Groups
-            };
-            state.sync_selection();
+        state.move_cursor(1, effects);
+    }
+}
+
+fn toggle_tab(state: &mut GaugeState, tab: GaugeTab) {
+    state.view.tab = if state.view.tab == tab {
+        GaugeTab::Flat
+    } else {
+        tab
+    };
+    state.sync_selection();
+}
+
+fn apply_local_intent(
+    state: &mut GaugeState,
+    id: u8,
+    half_page: isize,
+    effects: &mut Vec<GaugeEffect>,
+) {
+    match id {
+        CANON_HALF_PAGE_DOWN => state.move_cursor(half_page, effects),
+        CANON_HALF_PAGE_UP => state.move_cursor(-half_page, effects),
+        ACT_SIGNAL => open_signal_bar(state),
+        ACT_GROVE_FOCUS => toggle_current_grove_filter(state),
+        ACT_GROVE_FOLD => toggle_tab(state, GaugeTab::Groups),
+        ACT_TREE => toggle_tab(state, GaugeTab::Tree),
+        ACT_PORTS => {
+            toggle_tab(state, GaugeTab::Ports);
+            if state.view.tab == GaugeTab::Ports {
+                effects.push(GaugeEffect::RequestRescan);
+            }
         }
-        'g' => toggle_current_grove_filter(state),
-        'H' => {
-            state.view.show_threads = !state.view.show_threads;
-            effects.push(GaugeEffect::RequestRescan);
-        }
-        'K' => {
-            state.view.show_kernel_threads = !state.view.show_kernel_threads;
-            state.sync_selection();
-        }
-        'k' => open_signal_bar(state),
-        ' ' => state.view.frozen = !state.view.frozen,
-        'P' => set_sort(state, SortColumn::Cpu),
-        'M' => set_sort(state, SortColumn::Mem),
-        'I' | 'i' => set_sort(state, SortColumn::Io),
-        'N' => set_sort(state, SortColumn::Pid),
-        'T' => set_sort(state, SortColumn::Time),
-        'r' => {
+        ACT_FREEZE => state.view.frozen = !state.view.frozen,
+        ACT_SORT_CPU => set_sort(state, SortColumn::Cpu),
+        ACT_SORT_MEM => set_sort(state, SortColumn::Mem),
+        ACT_SORT_IO => set_sort(state, SortColumn::Io),
+        ACT_SORT_TIME => set_sort(state, SortColumn::Time),
+        ACT_SORT_PREV => set_sort(state, state.view.sort_col.prev()),
+        ACT_SORT_NEXT => set_sort(state, state.view.sort_col.next()),
+        ACT_SORT_REVERSE => {
             state.view.sort_desc = !state.view.sort_desc;
             state.sync_selection();
         }
-        'S' => state.view.solaris_mode = !state.view.solaris_mode,
-        'C' | '1' => state.view.expand_cores = !state.view.expand_cores,
-        '+' | '-' => {
-            let next = step_interval_ms(state.view.sample_interval_ms, ch == '+');
+        ACT_THREADS => {
+            state.view.show_threads = !state.view.show_threads;
+            effects.push(GaugeEffect::RequestRescan);
+        }
+        ACT_KERNEL_THREADS => {
+            state.view.show_kernel_threads = !state.view.show_kernel_threads;
+            state.sync_selection();
+        }
+        ACT_SOLARIS => state.view.solaris_mode = !state.view.solaris_mode,
+        ACT_CORES => state.view.expand_cores = !state.view.expand_cores,
+        ACT_FASTER | ACT_SLOWER => {
+            let next = step_interval_ms(state.view.sample_interval_ms, id == ACT_FASTER);
             state.view.sample_interval_ms = next;
             effects.push(GaugeEffect::SetSampleIntervalMs(next));
         }
-        '?' => state.view.show_help = !state.view.show_help,
         _ => {}
     }
 }
@@ -229,61 +294,34 @@ pub(crate) fn handle_key_event(
         return;
     }
     if state.ui.filter_editing {
-        handle_filter_key(state, code);
+        handle_filter_key(state, code, mods);
         return;
     }
     if state.ui.signal_bar.is_some() {
         handle_signal_bar_key(state, code, effects);
         return;
     }
-    let page = state.viewport_rows.saturating_sub(10).max(1) as isize;
-    if mods.ctrl {
-        match code {
-            KeyCode::Char('p') => state.move_cursor(-1, effects),
-            KeyCode::Char('n') => state.move_cursor(1, effects),
-            KeyCode::Char('u') => state.move_cursor(-(page / 2).max(1), effects),
-            KeyCode::Char('d') => state.move_cursor((page / 2).max(1), effects),
-            _ => {}
-        }
+    let mode = gauge_mode_for(state.view.tab, state.ui.inspector_open);
+    let Resolution::Intent(intent) = GAUGE_KEYMAP.resolve(mode, None, KeyPress::new(code, mods))
+    else {
         return;
-    }
-    match code {
-        KeyCode::Up => state.move_cursor(-1, effects),
-        KeyCode::Down => state.move_cursor(1, effects),
-        KeyCode::PageUp => state.move_cursor(-page, effects),
-        KeyCode::PageDown => state.move_cursor(page, effects),
-        KeyCode::Home => state.move_cursor(isize::MIN / 2, effects),
-        KeyCode::End => state.move_cursor(isize::MAX / 2, effects),
-        KeyCode::Enter => handle_enter_key(state, effects),
-        KeyCode::F(5) => {
-            state.view.tab = if state.view.tab == GaugeTab::Tree {
-                GaugeTab::Flat
-            } else {
-                GaugeTab::Tree
-            };
-            state.sync_selection();
-        }
-        KeyCode::F(6) => {
-            state.view.tab = if state.view.tab == GaugeTab::Ports {
-                GaugeTab::Flat
-            } else {
-                GaugeTab::Ports
-            };
-            state.sync_selection();
-            if state.view.tab == GaugeTab::Ports {
-                effects.push(GaugeEffect::RequestRescan);
-            }
-        }
-        KeyCode::F(9) => open_signal_bar(state),
-        KeyCode::F(1) => state.view.show_help = !state.view.show_help,
-        KeyCode::F(10) => effects.push(GaugeEffect::Quit),
-        KeyCode::Escape => {
-            state.view.show_help = false;
-            state.ui.inspector_open = false;
-            state.ui.inspector_detail = None;
-            state.ui.status_banner = None;
-        }
-        KeyCode::Char(ch) => handle_char_shortcut(state, ch, effects),
-        _ => {}
+    };
+    let page = state.viewport_rows.saturating_sub(10).max(1) as isize;
+    let half_page = (page / 2).max(1);
+    match intent {
+        Intent::MoveDown => state.move_cursor(1, effects),
+        Intent::MoveUp => state.move_cursor(-1, effects),
+        Intent::PageDown => state.move_cursor(page, effects),
+        Intent::PageUp => state.move_cursor(-page, effects),
+        Intent::Top => state.move_cursor(isize::MIN / 2, effects),
+        Intent::Bottom => state.move_cursor(isize::MAX / 2, effects),
+        Intent::Search => state.ui.filter_editing = true,
+        Intent::Mark => toggle_mark_current(state, effects),
+        Intent::Confirm => handle_enter_key(state, effects),
+        Intent::Back => handle_back(state),
+        Intent::Help => state.view.show_help = !state.view.show_help,
+        Intent::Quit => effects.push(GaugeEffect::Quit),
+        Intent::Local(id) => apply_local_intent(state, id, half_page, effects),
+        Intent::NextMatch | Intent::PrevMatch | Intent::Yank => {}
     }
 }

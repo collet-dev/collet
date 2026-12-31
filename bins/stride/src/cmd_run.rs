@@ -344,12 +344,13 @@ pub fn run_pick(env_snap: &StartupEnv, cfg: &PickArgs, clock: StrideClock) -> Re
         let mut st = DrawerState::new(DrawerKind::Pick { multi: cfg.multi }, &cfg.query);
         refilter_pick(&lines, &mut st);
         let cancelled = st.items.is_empty();
+        let final_query = st.query().to_string();
         (
             DrawerOutcome {
                 selected: st.items,
                 execute_now: false,
                 cancelled,
-                final_query: st.query,
+                final_query,
             },
             false,
         )
@@ -357,12 +358,13 @@ pub fn run_pick(env_snap: &StartupEnv, cfg: &PickArgs, clock: StrideClock) -> Re
         let mut preview = DrawerState::new(DrawerKind::Pick { multi: cfg.multi }, &cfg.query);
         refilter_pick(&lines, &mut preview);
         if cfg.select_one && preview.items.len() == 1 {
+            let final_query = preview.query().to_string();
             (
                 DrawerOutcome {
                     selected: preview.items,
                     execute_now: false,
                     cancelled: false,
-                    final_query: preview.query,
+                    final_query,
                 },
                 false,
             )

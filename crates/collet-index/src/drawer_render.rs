@@ -9,51 +9,12 @@ use collet_term::{
     MIN_WCAG_CONTRAST_X100, SemanticTokens, SgrStyle, TermColor, display_width_sanitized,
     grapheme_width, sanitize, wcag_contrast_x100,
 };
-use collet_tui::{CellGrid, CursorPlacement, CutMode, KeyChord, cut, fit_keycap_rail};
+use collet_tui::{CellGrid, CursorPlacement, CutMode, cut, fit_keycap_rail};
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::drawer::{DrawerCandidate, DrawerKind, DrawerState};
+use crate::drawer_keymap::{STRIDE_DRAWER_KEYMAP, drawer_mode_for};
 use crate::prompt::stride_measure_cols;
-
-const fn chord(
-    key: &'static str,
-    label: &'static str,
-    short_label: Option<&'static str>,
-    rank: u8,
-) -> KeyChord<'static> {
-    KeyChord {
-        key,
-        label,
-        short_label,
-        rank,
-    }
-}
-
-const HISTORY_CHORDS: [KeyChord<'static>; 6] = [
-    chord("↵", "insert", Some("ok"), 0),
-    chord("Alt+↵", "run", None, 1),
-    chord("^S", "scope", Some("scp"), 1),
-    chord("^O", "ok-only", Some("ok"), 2),
-    chord("^W", "del word", Some("del"), 2),
-    chord("Esc", "cancel", Some("esc"), 0),
-];
-
-const JUMP_CHORDS: [KeyChord<'static>; 2] = [
-    chord("↵", "cd", None, 0),
-    chord("Esc", "cancel", Some("esc"), 0),
-];
-
-const PICK_MULTI_CHORDS: [KeyChord<'static>; 4] = [
-    chord("Tab", "mark", None, 0),
-    chord("^A", "all", None, 1),
-    chord("↵", "confirm", Some("ok"), 0),
-    chord("Esc", "cancel", Some("esc"), 0),
-];
-
-const PICK_SINGLE_CHORDS: [KeyChord<'static>; 2] = [
-    chord("↵", "select", Some("ok"), 0),
-    chord("Esc", "cancel", Some("esc"), 0),
-];
 
 fn fill_row_width(grid: &mut CellGrid, row: u16, width: u16, style: SgrStyle) {
     let lim = width.min(grid.cols());
@@ -175,8 +136,10 @@ fn render_header_row(
     let query_budget = dw
         .saturating_sub(col)
         .saturating_sub(right_w.saturating_add(2));
-    let query_shown = cut::fit(CutMode::Back, usize::from(query_budget), &state.query);
-    col.saturating_add(grid.put_str(col, 0, query_budget, &query_shown, hdr_style))
+    let query_shown = cut::fit(CutMode::Back, usize::from(query_budget), state.query());
+    let _ = grid.put_str(col, 0, query_budget, &query_shown, hdr_style);
+    let cur_vis = u16::try_from(state.field.visual_col()).unwrap_or(0);
+    col.saturating_add(cur_vis.min(query_budget))
 }
 
 fn paint_header_pills_and_counts(
@@ -470,18 +433,20 @@ fn render_footer_row(
 ) {
     let bg = tokens.planes.surface;
     fill_row_width(grid, row, dw, SgrStyle::fg(tokens.inks.muted).with_bg(bg));
-    let (chords, right_text): (&[KeyChord<'static>], Option<&'static str>) = match state.kind {
-        DrawerKind::History => (&HISTORY_CHORDS, Some("SQLite WAL · FTS5")),
-        DrawerKind::Jump => (&JUMP_CHORDS, Some("frecency")),
-        DrawerKind::Pick { multi: true } => (&PICK_MULTI_CHORDS, Some("multi")),
-        DrawerKind::Pick { multi: false } => (&PICK_SINGLE_CHORDS, None),
+    let mode = drawer_mode_for(state.kind);
+    let chords = STRIDE_DRAWER_KEYMAP.footer_chords(mode);
+    let right_text: Option<&'static str> = match state.kind {
+        DrawerKind::History => Some("SQLite WAL · FTS5"),
+        DrawerKind::Jump => Some("frecency"),
+        DrawerKind::Pick { multi: true } => Some("multi"),
+        DrawerKind::Pick { multi: false } => None,
     };
     let r_margin: u16 = if dw >= 60 { 2 } else { 1 };
     let right_w = right_text.map_or(0, |s| {
         u16::try_from(display_width_sanitized(s)).unwrap_or(0)
     });
     let usable = dw.saturating_sub(r_margin.saturating_add(2));
-    let plan = fit_keycap_rail(usable, 0, chords, right_w);
+    let plan = fit_keycap_rail(usable, 0, &chords, right_w);
 
     let chip_st = SgrStyle::fg(tokens.accents.focus)
         .with_bg(tokens.planes.raised)

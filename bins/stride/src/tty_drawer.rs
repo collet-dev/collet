@@ -88,7 +88,7 @@ pub fn refilter_pick(lines: &[String], state: &mut DrawerState) {
     let t0 = monotonic_us();
     let mut ranked: Vec<DrawerCandidate> = Vec::new();
     for (idx, line) in lines.iter().enumerate() {
-        let Some(m) = eval_query(&state.query, line) else {
+        let Some(m) = eval_query(state.query(), line) else {
             continue;
         };
         ranked.push(DrawerCandidate {
@@ -114,7 +114,7 @@ fn refilter_history(
     state: &mut DrawerState,
 ) -> Result<(), String> {
     let (report, rows) = store.query_history(&HistoryQueryParams {
-        query: &state.query,
+        query: state.query(),
         scope: state.scope,
         exit_zero_only: state.exit_zero_only,
         cwd: &ctx.cwd,
@@ -159,7 +159,11 @@ fn refilter_jump(
     state: &mut DrawerState,
 ) -> Result<(), String> {
     let t0 = monotonic_us();
-    let terms: Vec<String> = state.query.split_whitespace().map(str::to_string).collect();
+    let terms: Vec<String> = state
+        .query()
+        .split_whitespace()
+        .map(str::to_string)
+        .collect();
     let report = store.query_directories(&terms, now_ms, 200, false)?;
     let candidates: Vec<DrawerCandidate> = report
         .items
@@ -167,7 +171,7 @@ fn refilter_jump(
         .enumerate()
         .map(|(i, item)| {
             let age = format_relative_age(now_ms, item.last_seen_unix_ms);
-            let positions = eval_query(&state.query, &item.dir_path).map_or_else(Vec::new, |m| {
+            let positions = eval_query(state.query(), &item.dir_path).map_or_else(Vec::new, |m| {
                 m.positions
                     .into_iter()
                     .filter_map(|p| u16::try_from(p).ok())
@@ -268,7 +272,7 @@ fn drive_drawer_events(
                     selected: Vec::new(),
                     execute_now: false,
                     cancelled: true,
-                    final_query: state.query.clone(),
+                    final_query: state.query().to_string(),
                 });
             }
             let slice = read_buf.get(..n).unwrap_or(b"");
@@ -303,14 +307,7 @@ fn apply_drawer_events(
     for ev in events {
         let action = match ev {
             InputEvent::Key { code, mods } => state.handle_key(*code, *mods, visible_rows),
-            InputEvent::Paste(text) => {
-                for ch in text.chars() {
-                    if !ch.is_control() {
-                        state.query.push(ch);
-                    }
-                }
-                DrawerAction::Refilter
-            }
+            InputEvent::Paste(text) => state.paste(text),
             _ => DrawerAction::Continue,
         };
         match action {
@@ -321,7 +318,7 @@ fn apply_drawer_events(
                     selected: Vec::new(),
                     execute_now: false,
                     cancelled: true,
-                    final_query: state.query.clone(),
+                    final_query: state.query().to_string(),
                 }));
             }
             DrawerAction::Accept {
@@ -338,7 +335,7 @@ fn apply_drawer_events(
                     selected,
                     execute_now,
                     cancelled: false,
-                    final_query: state.query.clone(),
+                    final_query: state.query().to_string(),
                 }));
             }
         }

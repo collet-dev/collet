@@ -211,7 +211,9 @@ pub fn deliver_signal(
             }
             Err(SignalPortError::Io(msg)) => SignalOutcome::Failed(msg),
         },
-        SignalScope::ProcessGroup { members, .. } => fanout_verified(port, members, signal),
+        SignalScope::Marked(members) | SignalScope::ProcessGroup { members, .. } => {
+            fanout_verified(port, members, signal)
+        }
         SignalScope::CgroupKill {
             path,
             fallback_members,

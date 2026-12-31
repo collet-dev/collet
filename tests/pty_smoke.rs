@@ -569,7 +569,7 @@ fn gauge_interactive_pty_alt_screen_keys_resize_and_termios_restore() {
     // Wait for initial AltScreen render.
     wait_for_marker(b"GAUGE", &mut pty_bytes);
 
-    // Exercise interactive keys: / filter + Esc, F5 tree, G groves, G back, Enter inspect, k signal + Esc cancel, Space freeze
+    // Exercise interactive keys: / filter + Esc, F5 tree, F groves, F back, F6 ports, Enter inspect, x signal + Esc cancel, Z freeze
     writer.write_all(b"/gauge\r").expect("filter");
     writer.flush().expect("flush filter");
     std::thread::sleep(Duration::from_millis(80));
@@ -577,8 +577,8 @@ fn gauge_interactive_pty_alt_screen_keys_resize_and_termios_restore() {
     writer.flush().expect("flush clear filter");
     std::thread::sleep(Duration::from_millis(80));
     writer
-        .write_all(b"\x1b[15~GG\x1b[17~")
-        .expect("F5 tree, G groves, F6 ports");
+        .write_all(b"\x1b[15~FF\x1b[17~")
+        .expect("F5 tree, F groves, F6 ports");
     writer.flush().expect("flush views");
     wait_for_marker(b"PROTO", &mut pty_bytes);
     writer
@@ -586,13 +586,13 @@ fn gauge_interactive_pty_alt_screen_keys_resize_and_termios_restore() {
         .expect("F6 back to flat, Enter inspector");
     writer.flush().expect("flush flat");
     std::thread::sleep(Duration::from_millis(80));
-    writer.write_all(b"k").expect("k signal bar");
-    writer.flush().expect("flush k");
+    writer.write_all(b"x").expect("x signal bar");
+    writer.flush().expect("flush x");
     std::thread::sleep(Duration::from_millis(80));
     writer.write_all(b"\x1b").expect("Esc cancel signal bar");
     writer.flush().expect("flush Esc");
     std::thread::sleep(Duration::from_millis(80));
-    writer.write_all(b" ").expect("Space freeze");
+    writer.write_all(b"Z").expect("Z freeze");
     writer.flush().expect("flush freeze");
 
     // Wait for [FROZEN] badge to appear, then resize (SIGWINCH) and quit with 'q'.
@@ -786,7 +786,7 @@ fn seam_pty_piped_streaming_patch_keys_osc52_pick_hunk_and_termios_restore() {
 printf 'diff --git a/one.rs b/one.rs\n--- a/one.rs\n+++ b/one.rs\n@@ -1,3 +1,3 @@ fn one()\n fn one() {\n-    let a = 1;\n+    let a = 2;\n }\n'
 sleep 0.08
 printf 'diff --git a/two.rs b/two.rs\n--- a/two.rs\n+++ b/two.rs\n@@ -1,2 +1,3 @@ fn two()\n fn two() {\n+    let b = 3;\n }\n'
-) | "$1" > "$2"; rc=$?; post=$(stty -g); if [ "$pre" != "$post" ]; then echo "TERMIOS_MISMATCH"; exit 99; fi; echo "TERMIOS_OK"; exit $rc"#,
+) | "$1" --pick-hunk > "$2"; rc=$?; post=$(stty -g); if [ "$pre" != "$post" ]; then echo "TERMIOS_MISMATCH"; exit 99; fi; echo "TERMIOS_OK"; exit $rc"#,
         "sh",
         bin.to_str().expect("utf8 bin"),
         picked_file.to_str().expect("utf8 picked_file"),
@@ -830,9 +830,9 @@ printf 'diff --git a/two.rs b/two.rs\n--- a/two.rs\n+++ b/two.rs\n@@ -1,2 +1,3 @
     wait_for(b"SEAM", &mut pty_bytes);
     wait_for(b"two.rs", &mut pty_bytes);
 
-    // Exercise split/unified toggle (`s`), sidebar toggle (`b`), hunk nav (`n`/`p`), OSC 52 yank (`y`),
-    // resize (`SIGWINCH`), and clean pick-hunk exit (`Y`).
-    writer.write_all(b"sbnp").expect("write s b n p");
+    // Exercise split/unified toggle (`s`), sidebar toggle (`b`), hunk nav (`n`/`N`), OSC 52 yank (`y`/`Y`),
+    // resize (`SIGWINCH`), and clean pick-hunk exit (`Enter`).
+    writer.write_all(b"sbnN").expect("write s b n N");
     writer.flush().expect("flush");
     std::thread::sleep(Duration::from_millis(60));
     writer.write_all(b"y").expect("write y for OSC 52");
@@ -849,8 +849,10 @@ printf 'diff --git a/two.rs b/two.rs\n--- a/two.rs\n+++ b/two.rs\n@@ -1,2 +1,3 @
         .expect("resize to narrow <80c auto-unified");
     std::thread::sleep(Duration::from_millis(60));
 
-    writer.write_all(b"Y").expect("write Y to pick hunk & quit");
-    writer.flush().expect("flush Y");
+    writer
+        .write_all(b"\r")
+        .expect("write Enter to pick hunk & quit");
+    writer.flush().expect("flush Enter");
 
     let status = wait_for_exit(&mut *child, &rx, &mut pty_bytes, deadline).unwrap_or_else(|err| {
         let _ = child.kill();

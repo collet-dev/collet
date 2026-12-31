@@ -264,6 +264,50 @@ def parseWadaPalette (args : List String) : Option Collet.Draw.WadaPalette :=
     }
   | _ => none
 
+def parseKeyPress (s : String) : Option Collet.Canon.KeyPress :=
+  match s.splitOn ":" with
+  | [c, m] => some { code := parseNat c, mods := parseNat m }
+  | _ => none
+
+def parseCanonBinding (s : String) : Option Collet.Canon.Binding :=
+  match s.splitOn "|" with
+  | [modeS, k1S, k2S, intS, isCanS, hintS] =>
+    match parseKeyPress k1S with
+    | none => none
+    | some k1 =>
+      let k2 := if k2S == "-" then none else parseKeyPress k2S
+      let hint :=
+        if hintS == "-" then none
+        else match hintS.splitOn ":" with
+          | [kw, lw, sw, rk] =>
+            let swOpt := if sw == "-" then none else some (parseNat sw)
+            some { keyWidth := parseNat kw, labelWidth := parseNat lw, shortLabelWidth := swOpt, rank := parseNat rk }
+          | _ => none
+      some {
+        mode := parseNat modeS,
+        chord := { first := k1, second := k2 },
+        intent := parseNat intS,
+        isCanon := parseBool01 isCanS,
+        hint := hint,
+      }
+  | _ => none
+
+def parseCanonBindings (s : String) : List Collet.Canon.Binding :=
+  if s.isEmpty || s == "-" then [] else (s.splitOn ";").filterMap parseCanonBinding
+
+def parseFieldOp (s : String) : Option Collet.Canon.FieldOp :=
+  if s.startsWith "I:" then
+    some (.insert (parseNat (s.drop 2).toString))
+  else
+    match s with
+    | "BS" => some .backspace
+    | "L" => some .moveLeft
+    | "R" => some .moveRight
+    | "H" => some .home
+    | "E" => some .endPos
+    | "CLR" => some .clear
+    | _ => none
+
 def main (args : List String) : IO UInt32 := do
   match args with
   | ["ping"] =>
@@ -543,6 +587,54 @@ def main (args : List String) : IO UInt32 := do
       let ok := if Collet.Draw.wadaPaletteAudit Collet.Term.relativeLuminanceMillionths pal then "1" else "0"
       IO.println ok
       return 0
+  | "canon" :: "check" :: [canonS, localS] =>
+    let km : Collet.Canon.KeyMap := {
+      canon := parseCanonBindings canonS,
+      localBindings := parseCanonBindings localS,
+    }
+    IO.println (if Collet.Canon.checkKeyMap km then "1" else "0")
+    return 0
+  | "canon" :: "resolve" :: [modeS, pendS, keyS, canonS, localS] =>
+    let km : Collet.Canon.KeyMap := {
+      canon := parseCanonBindings canonS,
+      localBindings := parseCanonBindings localS,
+    }
+    let pend := if pendS == "-" then none else parseKeyPress pendS
+    let key := (parseKeyPress keyS).getD { code := 0, mods := 0 }
+    match Collet.Canon.resolveKey km (parseNat modeS) pend key with
+    | .intent i => IO.println s!"intent:{i}"
+    | .pending => IO.println "pending"
+    | .unbound => IO.println "unbound"
+    return 0
+  | "canon" :: "footer" :: [modeS, colsS, stampS, rightS, canonS, localS] =>
+    let km : Collet.Canon.KeyMap := {
+      canon := parseCanonBindings canonS,
+      localBindings := parseCanonBindings localS,
+    }
+    let stampW := parseNat stampS
+    let rightW := parseNat rightS
+    let plan := Collet.Canon.deriveKeycapRail km (parseNat modeS) (parseNat colsS) stampW rightW
+    let rw := Collet.Draw.renderedRailWidth stampW rightW plan
+    let ss := if plan.showStamp then "1" else "0"
+    let sr := if plan.showRight then "1" else "0"
+    let keptStr := if plan.kept.isEmpty then "-" else String.intercalate "," (plan.kept.map formatKeptChord)
+    IO.println s!"{rw}|{ss}:{sr}|{keptStr}"
+    return 0
+  | "canon" :: "unwind" :: [depthS, stepsS] =>
+    let d := parseNat depthS
+    let n := parseNat stepsS
+    let st := match Collet.Canon.backStep d with
+      | .unwound nd => s!"unwound:{nd}"
+      | .atBase => "base"
+    let after := Collet.Canon.backRepeat n d
+    IO.println s!"{st}|{after}"
+    return 0
+  | "canon" :: "field" :: opArgs =>
+    let init : Collet.Canon.LineField := { chars := [], cursor := 0 }
+    let ops := opArgs.filterMap parseFieldOp
+    let final := ops.foldl Collet.Canon.fieldStep init
+    IO.println s!"{formatNatCsv final.chars}|{final.cursor}"
+    return 0
   | _ =>
-    IO.eprintln "usage: collet-calc <ping|term|tui|draw|proc|diff|index> ..."
+    IO.eprintln "usage: collet-calc <ping|term|tui|draw|canon|proc|diff|index> ..."
     return 2

@@ -275,7 +275,7 @@ fn main() -> ExitCode {
             let pidfds = RustixPidfds::from_caps(sig_proc, open_dir_cap("/sys/fs/cgroup").ok());
             let mut state = GaugeState::new(scanner.user_hz(), startup_env.active_grove, cfg.view);
             if let Some(q) = cfg.initial_filter {
-                state.ui.filter_text = collet_term::sanitize(&q);
+                state.ui.filter_field = collet_tui::LineField::from_text(&q);
             }
             run_interactive(state, &mut scanner, clock, &pidfds, tokens, color_tier)
         }

@@ -82,7 +82,7 @@ fn paint_masthead_hairline(
 fn resolve_search_params(state: &SeamState) -> (&str, Option<u32>) {
     if state.search.active || state.search.editing {
         (
-            state.search.query.as_str(),
+            state.search.query(),
             state.search.hits.get(state.search.hit_cursor).copied(),
         )
     } else {
@@ -169,7 +169,7 @@ pub fn paint_seam_frame_with_meta(
     }
 
     meta.cursor = if state.search.editing && rows >= 2 {
-        let q_w = u16::try_from(display_width_sanitized(&state.search.query)).unwrap_or(0);
+        let q_w = u16::try_from(state.search.field.visual_col()).unwrap_or(0);
         let cur_col = 10u16.saturating_add(q_w).min(cols.saturating_sub(1));
         CursorPlacement::visible_at(cur_col, rows.saturating_sub(1))
     } else {

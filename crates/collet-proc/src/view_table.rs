@@ -430,35 +430,33 @@ fn paint_proc_ledger_row(
         );
         g
     };
-
+    if ctx.state.marked.contains(&rec.id) && ctx.primary.len > 1 {
+        let st = SgrStyle::fg(ctx.tokens.accents.focus)
+            .with_bg(bg)
+            .with_bold();
+        grid.set(ctx.primary.start.saturating_add(1), y, "*", st);
+    }
     let (cpu_disp, cpu_str, io_str) = proc_cpu_display(ctx, rec.id);
     let pid_str = rec.id.pid.as_u32().to_string();
     let mem_str = format_bytes_compact(rec.mem.rss_bytes);
+    let inks = ctx.tokens.inks;
     let pid_st = if selected {
-        SgrStyle::fg(ctx.tokens.inks.ink).with_bg(bg).with_bold()
+        SgrStyle::fg(inks.ink).with_bg(bg).with_bold()
     } else {
-        SgrStyle::fg(ctx.tokens.inks.muted).with_bg(bg)
+        SgrStyle::fg(inks.muted).with_bg(bg)
     };
-    let sec_st = SgrStyle::fg(if selected {
-        ctx.tokens.inks.ink
-    } else {
-        ctx.tokens.inks.secondary
-    })
-    .with_bg(bg);
+    let sec_st = SgrStyle::fg(if selected { inks.ink } else { inks.secondary }).with_bg(bg);
     let cpu_st = cpu_value_style(cpu_disp, bg, selected, ctx.tokens);
+    let comm_st = if selected {
+        SgrStyle::fg(inks.ink).with_bg(bg).with_bold()
+    } else {
+        SgrStyle::fg(inks.ink).with_bg(bg)
+    };
+    let arg_st = SgrStyle::fg(if selected { inks.secondary } else { inks.muted }).with_bg(bg);
     let cmd_styles = CmdStyle {
-        prefix: SgrStyle::fg(ctx.tokens.inks.muted).with_bg(bg),
-        comm: if selected {
-            SgrStyle::fg(ctx.tokens.inks.ink).with_bg(bg).with_bold()
-        } else {
-            SgrStyle::fg(ctx.tokens.inks.ink).with_bg(bg)
-        },
-        arg: SgrStyle::fg(if selected {
-            ctx.tokens.inks.secondary
-        } else {
-            ctx.tokens.inks.muted
-        })
-        .with_bg(bg),
+        prefix: SgrStyle::fg(inks.muted).with_bg(bg),
+        comm: comm_st,
+        arg: arg_st,
     };
 
     if ctx.mode == TableMode::ProcsCompact {

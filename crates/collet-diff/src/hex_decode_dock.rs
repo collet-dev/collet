@@ -124,7 +124,7 @@ pub(crate) fn paint_decode_dock(
 
     let muted_fg = clamp_fg_for_bg(tokens.inks.muted, surf, tokens, MIN_MUTED_CONTRAST_X100);
     let muted_st = SgrStyle::fg(muted_fg).with_bg(surf);
-    let fields = build_decode_fields(&dec, &state.search.query, tokens);
+    let fields = build_decode_fields(&dec, state.search.query(), tokens);
     let det_x = 2u16.saturating_add(title_w).saturating_add(3);
     paint_decode_fields(
         grid,

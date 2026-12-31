@@ -378,6 +378,12 @@ const GAUGE_FLAGS: &[FlagSpec] = &[
     },
 ];
 
+pub(crate) const GAUGE_COMPLETION_SUBS: &[crate::specs::LiteSub] = &[crate::specs::LiteSub {
+    name: "signal",
+    about: "Deliver a 3-step pidfd-verified signal to (pid, start_ticks) target(s)",
+    flag_groups: &[GAUGE_SIGNAL_FLAGS],
+}];
+
 /// Canonical declarative specification for `gauge`.
 pub const GAUGE_SPEC: CommandSpec = CommandSpec {
     name: "gauge",

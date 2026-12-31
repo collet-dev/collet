@@ -456,7 +456,7 @@ mod tests {
         let (state, _) = GaugeReducer::reduce(
             state,
             GaugeEvent::Input(collet_tui::InputEvent::Key {
-                code: KeyCode::Char('k'),
+                code: KeyCode::Char('x'),
                 mods: Modifiers::NONE,
             }),
         );
@@ -473,6 +473,49 @@ mod tests {
             effects.as_slice(),
             [crate::state::GaugeEffect::SendSignal { .. }]
         ));
+
+        // Space marks pinned process; Z freezes; Esc unwinds layers one by one
+        let (state, _) = GaugeReducer::reduce(
+            state,
+            GaugeEvent::Input(collet_tui::InputEvent::Key {
+                code: KeyCode::Char(' '),
+                mods: Modifiers::NONE,
+            }),
+        );
+        assert_eq!(state.marked.len(), 1);
+        let (state, _) = GaugeReducer::reduce(
+            state,
+            GaugeEvent::Input(collet_tui::InputEvent::Key {
+                code: KeyCode::Char('Z'),
+                mods: Modifiers::NONE,
+            }),
+        );
+        assert!(state.view.frozen);
+        let (state, _) = GaugeReducer::reduce(
+            state,
+            GaugeEvent::Input(collet_tui::InputEvent::Key {
+                code: KeyCode::Char('?'),
+                mods: Modifiers::NONE,
+            }),
+        );
+        assert!(state.view.show_help);
+        let (state, _) = GaugeReducer::reduce(
+            state,
+            GaugeEvent::Input(collet_tui::InputEvent::Key {
+                code: KeyCode::Escape,
+                mods: Modifiers::NONE,
+            }),
+        );
+        assert!(!state.view.show_help);
+        assert_eq!(state.marked.len(), 1);
+        let (state, _) = GaugeReducer::reduce(
+            state,
+            GaugeEvent::Input(collet_tui::InputEvent::Key {
+                code: KeyCode::Escape,
+                mods: Modifiers::NONE,
+            }),
+        );
+        assert!(state.marked.is_empty());
     }
 
     #[test]
@@ -507,7 +550,7 @@ mod tests {
         let (state, _) = GaugeReducer::reduce(
             state,
             GaugeEvent::Input(collet_tui::InputEvent::Key {
-                code: KeyCode::Char('k'),
+                code: KeyCode::Char('x'),
                 mods: Modifiers::NONE,
             }),
         );

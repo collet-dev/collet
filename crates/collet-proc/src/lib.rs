@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod attribute;
+pub mod keymap;
 pub mod net;
 pub mod parse;
 pub mod parse_sys;
@@ -36,6 +37,7 @@ pub use attribute::{
     attribute_attr_procs, attribute_snapshot, best_hint, classify_cgroup_fallback,
     container_scope_prefix, unescape_systemd_name,
 };
+pub use keymap::{GAUGE_KEYMAP, gauge_mode_for};
 pub use net::{
     BoundPortRow, RawKernelSocket, SocketProto, SocketState, join_listening_sockets,
     parse_socket_inode_link,

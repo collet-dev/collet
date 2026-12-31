@@ -1085,6 +1085,87 @@ const STRIDE_SUBCOMMANDS: &[CommandSpec] = &[
     },
 ];
 
+const THEME_EXTRA_FLAGS: &[FlagSpec] = &[
+    fl(
+        stride_flags::DIR,
+        "dir",
+        None,
+        &["config-dir"],
+        ValueSpec::Required(ValueKind::Path),
+        "<PATH>",
+        "Bridge theme output directory",
+        HelpGroup::Option,
+    ),
+    fl(
+        stride_flags::DRY_RUN,
+        "dry-run",
+        None,
+        &[],
+        ValueSpec::None,
+        "",
+        "Preview target paths without writing files",
+        HelpGroup::Option,
+    ),
+];
+
+pub(crate) const STRIDE_COMPLETION_SUBS: &[crate::specs::LiteSub] = &[
+    crate::specs::LiteSub {
+        name: "prompt",
+        about: "Render sub-2ms zero-fork PS1 prompt",
+        flag_groups: &[PROMPT_FLAGS],
+    },
+    crate::specs::LiteSub {
+        name: "hook",
+        about: "Record command into SQLite WAL and render PS1 in one call",
+        flag_groups: &[HOOK_FLAGS],
+    },
+    crate::specs::LiteSub {
+        name: "record",
+        about: "Record a command into SQLite WAL without rendering PS1",
+        flag_groups: &[HOOK_FLAGS],
+    },
+    crate::specs::LiteSub {
+        name: "history",
+        about: "Query fuzzy shell history (plain, --json, --jsonl, or --inline)",
+        flag_groups: &[HISTORY_FLAGS],
+    },
+    crate::specs::LiteSub {
+        name: "search",
+        about: "Interactive Ctrl-R inline history drawer",
+        flag_groups: &[HISTORY_FLAGS],
+    },
+    crate::specs::LiteSub {
+        name: "jump",
+        about: "Frecency directory jumper (z / zi)",
+        flag_groups: &[HISTORY_FLAGS],
+    },
+    crate::specs::LiteSub {
+        name: "pick",
+        about: "Generic stdin fuzzy choice drawer",
+        flag_groups: &[PICK_FLAGS],
+    },
+    crate::specs::LiteSub {
+        name: "complete",
+        about: "Tier 2 native Rust shell completions (0 forks)",
+        flag_groups: &[COMPLETE_FLAGS],
+    },
+    crate::specs::LiteSub {
+        name: "theme",
+        about: "Manage Sanzo Wada & Carbon Canon theme bridges",
+        flag_groups: &[THEME_EXTRA_FLAGS],
+    },
+    crate::specs::LiteSub {
+        name: "import",
+        about: "Import bash_history or Atuin SQLite history into stride",
+        flag_groups: &[IMPORT_FLAGS],
+    },
+    crate::specs::LiteSub {
+        name: "init",
+        about: "Emit Bash Stage A + optional Stage B (libstride.so) integration script",
+        flag_groups: &[INIT_FLAGS],
+    },
+];
+
 /// Canonical declarative specification for `stride`.
 pub const STRIDE_SPEC: CommandSpec = CommandSpec {
     name: "stride",

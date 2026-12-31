@@ -1,9 +1,17 @@
-//! Keyboard & mouse input dispatch for `SeamReducer` (RFC-0003 §7.3).
-//!
-//! Separated from `reducer.rs` to keep every file well under `max_file_prod_sloc = 500`.
+//! Key Canon keyboard & mouse input dispatch for `SeamReducer`
+//! (RFC-0009 §4.3–§4.4, Issue #41).
 
-use collet_tui::{InputEvent, KeyCode, Modifiers, MouseKind};
+use collet_tui::{
+    CANON_FOCUS_NEXT, CANON_FOCUS_PREV, CANON_FOLD, CANON_HALF_PAGE_DOWN, CANON_HALF_PAGE_UP,
+    CANON_NEXT_CHANGE, CANON_NEXT_FILE, CANON_PAN_LEFT, CANON_PAN_RESET, CANON_PAN_RIGHT,
+    CANON_PREV_CHANGE, CANON_PREV_FILE, CANON_YANK_REF, FieldKeyOutcome, InputEvent, Intent,
+    KeyCode, KeyPress, Modifiers, MouseKind, Resolution, handle_field_key,
+};
 
+use crate::keymap::{
+    ACT_NEXT_FILE, ACT_PREV_FILE, ACT_TOGGLE_SIDEBAR, ACT_TOGGLE_SPLIT, ACT_TOGGLE_TABLE,
+    ACT_TOGGLE_WRAP, SEAM_KEYMAP, seam_mode_for,
+};
 use crate::reducer::{FocusPane, SeamAction, SeamState, SearchState};
 use crate::reducer_search::{format_hunk_as_patch, osc52_sequence, search_virtual_rows};
 use crate::virtual_index::{
@@ -25,8 +33,7 @@ pub(crate) fn handle_input(state: &mut SeamState, ev: InputEvent, actions: &mut 
         },
         InputEvent::Key { code, mods } => handle_key(state, code, mods, actions),
         InputEvent::Paste(text) => {
-            if state.search.editing {
-                state.search.query.push_str(&collet_term::sanitize(&text));
+            if state.search.editing && state.search.field.insert_str(&text) {
                 refresh_search(state);
             }
         }
@@ -44,51 +51,84 @@ fn handle_key(
         return;
     }
     if state.search.editing {
-        handle_search_edit_key(state, code);
+        handle_search_edit_key(state, code, mods);
         return;
     }
-    if state.ui.show_help && matches!(code, KeyCode::Escape | KeyCode::F(1) | KeyCode::Char('q')) {
+    if state.ui.show_help
+        && matches!(
+            code,
+            KeyCode::Escape | KeyCode::F(1) | KeyCode::Char('?' | 'q')
+        )
+    {
         state.ui.show_help = false;
         return;
     }
-    if let Some(prefix) = state.nav.pending_prefix.take() {
-        handle_prefixed_key(state, prefix, code, actions);
+    if code == KeyCode::Escape && !mods.ctrl && !mods.alt {
+        handle_back(state);
         return;
     }
-    state.toast = None;
-    if state.ui.focus_pane == FocusPane::Sidebar && handle_sidebar_key(state, code) {
-        return;
+    let key = KeyPress::new(code, mods);
+    let pending = state.nav.pending_prefix.take();
+    if pending.is_none() {
+        state.toast = None;
     }
-    handle_normal_key(state, code, mods, actions);
+    let mode = seam_mode_for(state, state.nav.viewport_cols);
+    match SEAM_KEYMAP.resolve(mode, pending, key) {
+        Resolution::Pending => {
+            state.nav.pending_prefix = Some(key);
+        }
+        Resolution::Unbound => {}
+        Resolution::Intent(intent) => {
+            if state.ui.focus_pane == FocusPane::Sidebar && handle_sidebar_intent(state, intent) {
+                return;
+            }
+            dispatch_intent(state, intent, actions);
+        }
+    }
 }
 
-fn handle_search_edit_key(state: &mut SeamState, code: KeyCode) {
-    match code {
-        KeyCode::Escape => state.search = SearchState::default(),
-        KeyCode::Enter => {
-            state.search.editing = false;
-            state.search.active = !state.search.query.is_empty();
-            refresh_search(state);
-            if let Some(&row) = state.search.hits.first() {
-                state.nav.scroll_top = row;
-                state.clamp_scroll();
+fn handle_search_edit_key(state: &mut SeamState, code: KeyCode, mods: Modifiers) {
+    if !mods.ctrl && !mods.alt {
+        match code {
+            KeyCode::Escape => {
+                state.search = SearchState::default();
+                return;
             }
+            KeyCode::Enter => {
+                state.search.editing = false;
+                state.search.active = !state.search.query().is_empty();
+                refresh_search(state);
+                if let Some(&row) = state.search.hits.first() {
+                    state.nav.scroll_top = row;
+                    state.clamp_scroll();
+                }
+                return;
+            }
+            _ => {}
         }
-        KeyCode::Backspace => {
-            state.search.query.pop();
-            refresh_search(state);
-        }
-        KeyCode::Char(c) => {
-            state.search.query.push(c);
-            refresh_search(state);
-        }
-        _ => {}
+    }
+    if handle_field_key(&mut state.search.field, code, mods) == FieldKeyOutcome::Changed {
+        refresh_search(state);
+    }
+}
+
+/// Unwind strictly one dismissible modal layer per `Esc` press (Law C-V, RFC-0009 §4.4).
+fn handle_back(state: &mut SeamState) {
+    if state.ui.show_help {
+        state.ui.show_help = false;
+    } else if state.nav.pending_prefix.is_some() {
+        state.nav.pending_prefix = None;
+    } else if state.search.active {
+        state.search = SearchState::default();
+    } else if !state.marked_hunks.is_empty() {
+        state.marked_hunks.clear();
+        state.toast = None;
     }
 }
 
 fn refresh_search(state: &mut SeamState) {
     let mode = state.effective_mode();
-    state.search.hits = search_virtual_rows(&state.doc, &state.vidx, mode, &state.search.query);
+    state.search.hits = search_virtual_rows(&state.doc, &state.vidx, mode, state.search.query());
     state.search.hit_cursor = 0;
 }
 
@@ -114,44 +154,27 @@ fn step_search_hit(state: &mut SeamState, forward: bool) {
     }
 }
 
-fn handle_prefixed_key(
-    state: &mut SeamState,
-    prefix: char,
-    code: KeyCode,
-    actions: &mut Vec<SeamAction>,
-) {
-    match (prefix, code) {
-        (']', KeyCode::Char('c')) => step_hunk(state, true),
-        ('[', KeyCode::Char('c')) => step_hunk(state, false),
-        (']', KeyCode::Char('f')) => state.step_file(true),
-        ('[', KeyCode::Char('f')) => state.step_file(false),
-        ('y', KeyCode::Char('f')) => yank_file_location(state, actions),
-        ('y', KeyCode::Char('y')) => yank_active_hunk(state, actions, false),
-        _ => {}
-    }
-}
-
-fn handle_sidebar_key(state: &mut SeamState, code: KeyCode) -> bool {
+fn handle_sidebar_intent(state: &mut SeamState, intent: Intent) -> bool {
     let count = state.vidx.file_start_blocks.len();
-    match code {
-        KeyCode::Char('j') | KeyCode::Down => {
+    match intent {
+        Intent::MoveDown => {
             if count > 0 {
                 state.nav.sidebar_cursor =
                     state.nav.sidebar_cursor.saturating_add(1).min(count - 1);
             }
             true
         }
-        KeyCode::Char('k') | KeyCode::Up => {
+        Intent::MoveUp => {
             state.nav.sidebar_cursor = state.nav.sidebar_cursor.saturating_sub(1);
             true
         }
-        KeyCode::Enter => {
+        Intent::Confirm => {
             let idx = state.nav.sidebar_cursor;
             state.jump_to_file(idx);
             state.ui.focus_pane = FocusPane::Diff;
             true
         }
-        KeyCode::Tab | KeyCode::BackTab => {
+        Intent::Local(CANON_FOCUS_NEXT | CANON_FOCUS_PREV) => {
             state.ui.focus_pane = FocusPane::Diff;
             true
         }
@@ -159,93 +182,61 @@ fn handle_sidebar_key(state: &mut SeamState, code: KeyCode) -> bool {
     }
 }
 
-fn handle_normal_key(
-    state: &mut SeamState,
-    code: KeyCode,
-    mods: Modifiers,
-    actions: &mut Vec<SeamAction>,
-) {
-    if mods.ctrl {
-        handle_ctrl_key(state, code);
-        return;
-    }
-    match code {
-        KeyCode::Char('q') => actions.push(SeamAction::Quit),
-        KeyCode::Char('j') | KeyCode::Down => state.scroll_by(1),
-        KeyCode::Char('k') | KeyCode::Up => state.scroll_by(-1),
-        KeyCode::Char(' ') => {
-            if state.ui.pick_hunk && matches!(state.doc, DocumentKind::Diff(_)) {
-                toggle_mark_active_hunk(state);
-            } else {
-                let step = i32::try_from(state.body_rows()).unwrap_or(20);
-                state.scroll_by(step);
-            }
-        }
-        KeyCode::PageDown => {
-            let step = i32::try_from(state.body_rows()).unwrap_or(20);
-            state.scroll_by(step);
-        }
-        KeyCode::PageUp => {
-            let step = i32::try_from(state.body_rows()).unwrap_or(20);
-            state.scroll_by(-step);
-        }
-        KeyCode::Char('g') | KeyCode::Home => {
+fn dispatch_intent(state: &mut SeamState, intent: Intent, actions: &mut Vec<SeamAction>) {
+    let page = i32::try_from(state.body_rows()).unwrap_or(20);
+    match intent {
+        Intent::Quit => actions.push(SeamAction::Quit),
+        Intent::MoveDown => state.scroll_by(1),
+        Intent::MoveUp => state.scroll_by(-1),
+        Intent::PageDown => state.scroll_by(page),
+        Intent::PageUp => state.scroll_by(-page),
+        Intent::Top => {
             state.nav.scroll_top = 0;
             state.sync_active_hunk_from_scroll();
         }
-        KeyCode::Char('G') | KeyCode::End => {
+        Intent::Bottom => {
             let total = state.vidx.total_rows(state.effective_mode());
             state.nav.scroll_top = total.saturating_sub(state.body_rows());
             state.sync_active_hunk_from_scroll();
         }
-        KeyCode::Char('n') => {
+        Intent::Search => {
+            state.search.editing = true;
+            state.search.backward = false;
+            state.search.field.clear();
+        }
+        Intent::NextMatch => {
             if state.search.active {
                 step_search_hit(state, !state.search.backward);
             } else {
                 step_hunk(state, true);
             }
         }
-        KeyCode::Char('N') => {
+        Intent::PrevMatch => {
             if state.search.active {
                 step_search_hit(state, state.search.backward);
             } else {
                 step_hunk(state, false);
             }
         }
-        KeyCode::Char('p') => step_hunk(state, false),
-        KeyCode::Char('J') => state.step_file(true),
-        KeyCode::Char('K') => state.step_file(false),
-        other => handle_view_and_action_key(state, other, actions),
+        Intent::Mark => toggle_mark_active_hunk(state),
+        Intent::Confirm => handle_enter_key(state, actions),
+        Intent::Back => handle_back(state),
+        Intent::Help => state.ui.show_help = !state.ui.show_help,
+        Intent::Yank => yank_active_object(state, actions),
+        Intent::Local(id) => dispatch_local_intent(state, id, actions),
     }
 }
 
-fn handle_ctrl_key(state: &mut SeamState, code: KeyCode) {
+fn dispatch_local_intent(state: &mut SeamState, id: u8, actions: &mut Vec<SeamAction>) {
     let half = i32::try_from((state.body_rows() / 2).max(1)).unwrap_or(10);
-    match code {
-        KeyCode::Char('d') => state.scroll_by(half),
-        KeyCode::Char('u') => state.scroll_by(-half),
-        _ => {}
-    }
-}
-
-fn handle_view_and_action_key(state: &mut SeamState, code: KeyCode, actions: &mut Vec<SeamAction>) {
-    match code {
-        KeyCode::Char('s') => {
-            state.ui.view_mode = match state.ui.view_mode {
-                ViewMode::Split => ViewMode::Unified,
-                ViewMode::Unified => ViewMode::Split,
-            };
-            state.clamp_scroll();
-        }
-        KeyCode::Char('b') => {
-            state.ui.show_sidebar = !state.ui.show_sidebar;
-            state.ui.sidebar_explicit = true;
-            if !state.sidebar_visible() {
-                state.ui.focus_pane = FocusPane::Diff;
-            }
-            state.clamp_scroll();
-        }
-        KeyCode::Tab | KeyCode::BackTab => {
+    match id {
+        CANON_HALF_PAGE_DOWN => state.scroll_by(half),
+        CANON_HALF_PAGE_UP => state.scroll_by(-half),
+        CANON_PAN_LEFT => state.nav.h_scroll = state.nav.h_scroll.saturating_sub(8),
+        CANON_PAN_RIGHT => state.nav.h_scroll = state.nav.h_scroll.saturating_add(8),
+        CANON_PAN_RESET => state.nav.h_scroll = 0,
+        CANON_FOLD => handle_fold_key(state),
+        CANON_FOCUS_NEXT | CANON_FOCUS_PREV => {
             if state.sidebar_visible() {
                 state.ui.focus_pane = match state.ui.focus_pane {
                     FocusPane::Diff => FocusPane::Sidebar,
@@ -253,28 +244,28 @@ fn handle_view_and_action_key(state: &mut SeamState, code: KeyCode, actions: &mu
                 };
             }
         }
-        KeyCode::Char('h') | KeyCode::Left => {
-            state.nav.h_scroll = state.nav.h_scroll.saturating_sub(8);
+        CANON_YANK_REF => yank_reference(state, actions),
+        CANON_NEXT_CHANGE => step_hunk(state, true),
+        CANON_PREV_CHANGE => step_hunk(state, false),
+        CANON_NEXT_FILE | ACT_NEXT_FILE => state.step_file(true),
+        CANON_PREV_FILE | ACT_PREV_FILE => state.step_file(false),
+        ACT_TOGGLE_SPLIT => {
+            state.ui.view_mode = match state.ui.view_mode {
+                ViewMode::Split => ViewMode::Unified,
+                ViewMode::Unified => ViewMode::Split,
+            };
+            state.clamp_scroll();
         }
-        KeyCode::Char('l') | KeyCode::Right => {
-            state.nav.h_scroll = state.nav.h_scroll.saturating_add(8);
+        ACT_TOGGLE_SIDEBAR => {
+            state.ui.show_sidebar = !state.ui.show_sidebar;
+            state.ui.sidebar_explicit = true;
+            if !state.sidebar_visible() {
+                state.ui.focus_pane = FocusPane::Diff;
+            }
+            state.clamp_scroll();
         }
-        KeyCode::Char('0') => state.nav.h_scroll = 0,
-        KeyCode::Char('w') => state.ui.wrap_lines = !state.ui.wrap_lines,
-        KeyCode::Char('t') => toggle_json_table_view(state),
-        KeyCode::Char('z') => handle_fold_key(state),
-        KeyCode::Enter => handle_enter_key(state, actions),
-        KeyCode::Char('/') => {
-            state.search.editing = true;
-            state.search.backward = false;
-            state.search.query.clear();
-        }
-        KeyCode::Char('?') | KeyCode::F(1) => state.ui.show_help = !state.ui.show_help,
-        KeyCode::Escape => state.search = SearchState::default(),
-        KeyCode::Char(']') => state.nav.pending_prefix = Some(']'),
-        KeyCode::Char('[') => state.nav.pending_prefix = Some('['),
-        KeyCode::Char('y') => yank_active_hunk(state, actions, false),
-        KeyCode::Char('Y') => yank_active_hunk(state, actions, true),
+        ACT_TOGGLE_WRAP => state.ui.wrap_lines = !state.ui.wrap_lines,
+        ACT_TOGGLE_TABLE => toggle_json_table_view(state),
         _ => {}
     }
 }
@@ -288,7 +279,7 @@ fn toggle_mark_active_hunk(state: &mut SeamState) {
         state.marked_hunks.insert(idx);
     }
     state.toast = Some(format!(
-        "{} hunk(s) marked (Y or Enter to emit)",
+        "{} hunk(s) marked (Enter to emit)",
         state.marked_hunks.len()
     ));
 }
@@ -329,7 +320,7 @@ fn handle_enter_key(state: &mut SeamState, actions: &mut Vec<SeamAction>) {
         return;
     }
     if state.ui.pick_hunk && matches!(state.doc, DocumentKind::Diff(_)) {
-        yank_active_hunk(state, actions, true);
+        emit_pick_hunk(state, actions);
         return;
     }
     handle_fold_key(state);
@@ -369,19 +360,33 @@ fn step_hunk(state: &mut SeamState, forward: bool) {
     }
 }
 
-fn yank_active_hunk(state: &mut SeamState, actions: &mut Vec<SeamAction>, to_stdout: bool) {
+fn emit_pick_hunk(state: &mut SeamState, actions: &mut Vec<SeamAction>) {
+    if !state.marked_hunks.is_empty() {
+        let patch = format_marked_hunks(state);
+        actions.push(SeamAction::PickHunkStdout(patch));
+        actions.push(SeamAction::Quit);
+        return;
+    }
+    let Some((file, Some(hunk))) = state.active_file_and_hunk() else {
+        state.toast = Some("no hunk selected".to_string());
+        return;
+    };
+    let patch = format_hunk_as_patch(file, hunk);
+    actions.push(SeamAction::PickHunkStdout(patch));
+    actions.push(SeamAction::Quit);
+}
+
+fn yank_active_object(state: &mut SeamState, actions: &mut Vec<SeamAction>) {
     match &state.doc {
         DocumentKind::Hex(h) => {
             let row_txt = h.format_visible_row_plain(state.nav.scroll_top as usize);
             actions.push(SeamAction::YankOsc52(osc52_sequence(&row_txt)));
             state.toast = Some("yanked hex row via OSC 52".to_string());
-            return;
         }
         DocumentKind::JsonStream(j) => {
             let path = j.jsonpath_for_visible_row(state.nav.scroll_top as usize);
             actions.push(SeamAction::YankOsc52(osc52_sequence(&path)));
             state.toast = Some(format!("yanked {path} via OSC 52"));
-            return;
         }
         DocumentKind::PlainText(p) => {
             if let Some(raw) = p.lines.get(state.nav.scroll_top as usize) {
@@ -389,34 +394,21 @@ fn yank_active_hunk(state: &mut SeamState, actions: &mut Vec<SeamAction>, to_std
                 actions.push(SeamAction::YankOsc52(osc52_sequence(&s)));
                 state.toast = Some("yanked line via OSC 52".to_string());
             }
-            return;
         }
-        DocumentKind::Diff(_) => {}
-    }
-
-    if (to_stdout || state.ui.pick_hunk) && !state.marked_hunks.is_empty() {
-        let patch = format_marked_hunks(state);
-        actions.push(SeamAction::PickHunkStdout(patch));
-        actions.push(SeamAction::Quit);
-        return;
-    }
-
-    let Some((file, Some(hunk))) = state.active_file_and_hunk() else {
-        state.toast = Some("no hunk selected".to_string());
-        return;
-    };
-    let patch = format_hunk_as_patch(file, hunk);
-    if to_stdout || state.ui.pick_hunk {
-        actions.push(SeamAction::PickHunkStdout(patch));
-        actions.push(SeamAction::Quit);
-    } else {
-        actions.push(SeamAction::YankOsc52(osc52_sequence(&patch)));
-        state.toast = Some(format!(
-            "yanked hunk ({} +{} -{}) via OSC 52",
-            file.effective_path(),
-            hunk.lines_added,
-            hunk.lines_deleted
-        ));
+        DocumentKind::Diff(_) => {
+            let Some((file, Some(hunk))) = state.active_file_and_hunk() else {
+                state.toast = Some("no hunk selected".to_string());
+                return;
+            };
+            let patch = format_hunk_as_patch(file, hunk);
+            actions.push(SeamAction::YankOsc52(osc52_sequence(&patch)));
+            state.toast = Some(format!(
+                "yanked hunk ({} +{} -{}) via OSC 52",
+                file.effective_path(),
+                hunk.lines_added,
+                hunk.lines_deleted
+            ));
+        }
     }
 }
 
@@ -436,12 +428,25 @@ fn format_marked_hunks(state: &SeamState) -> String {
     out
 }
 
-fn yank_file_location(state: &mut SeamState, actions: &mut Vec<SeamAction>) {
-    let Some((file, hunk_opt)) = state.active_file_and_hunk() else {
-        return;
+fn yank_reference(state: &mut SeamState, actions: &mut Vec<SeamAction>) {
+    let reference = match &state.doc {
+        DocumentKind::Diff(_) => {
+            let Some((file, hunk_opt)) = state.active_file_and_hunk() else {
+                return;
+            };
+            let line = hunk_opt.map_or(1, |h| h.new_start.max(1));
+            format!("{}:{line}", file.effective_path())
+        }
+        DocumentKind::PlainText(p) => {
+            let line = state.nav.scroll_top.saturating_add(1);
+            format!("{}:{line}", p.title)
+        }
+        DocumentKind::Hex(h) => {
+            let offset = h.selected_offset(state.nav.scroll_top as usize);
+            format!("{}:{offset}", h.title)
+        }
+        DocumentKind::JsonStream(j) => j.jsonpath_for_visible_row(state.nav.scroll_top as usize),
     };
-    let line = hunk_opt.map_or(1, |h| h.new_start.max(1));
-    let loc = format!("{}:{line}", file.effective_path());
-    actions.push(SeamAction::YankOsc52(osc52_sequence(&loc)));
-    state.toast = Some(format!("yanked {loc} via OSC 52"));
+    actions.push(SeamAction::YankOsc52(osc52_sequence(&reference)));
+    state.toast = Some(format!("yanked {reference} via OSC 52"));
 }

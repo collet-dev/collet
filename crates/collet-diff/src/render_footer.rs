@@ -1,5 +1,5 @@
-//! Bottom `KeycapRail`, `FIND` live search bar, and help overlay for `seam` v0.2
-//! (Studies `S1`, `S2`, `S3a`, `S3b`, RFC-0006 §3.2, Issue #34).
+//! Bottom `KeycapRail`, `FIND` live search bar, and derived help overlay for `seam`
+//! (RFC-0006 §3.2, RFC-0009 §6.3, Issues #34 & #41).
 //!
 //! Pure (`effects = []`), `#![forbid(unsafe_code)]`, zero panics, zero unchecked indexing.
 
@@ -7,84 +7,18 @@ use collet_term::{
     MIN_MUTED_CONTRAST_X100, MIN_WCAG_CONTRAST_X100, SemanticTokens, SgrStyle,
     display_width_sanitized, sanitize,
 };
-use collet_tui::{CellGrid, HankoStamp, KeyChord, KeycapRail, cut};
+use collet_tui::{CellGrid, HankoStamp, KeycapRail, cut};
 
 use crate::hex_render::format_usize_commas;
 use crate::json_doc::JsonViewMode;
+use crate::keymap::{SEAM_KEYMAP, seam_mode_for};
 use crate::reducer::SeamState;
 use crate::render::{SeamFrameMeta, SeamHankoSpan};
 use crate::render_panes::fill_span;
 use crate::syntax_contrast::clamp_fg_for_bg;
-use crate::virtual_index::{DocumentKind, ViewMode};
+use crate::virtual_index::DocumentKind;
 
-const fn chord(
-    key: &'static str,
-    label: &'static str,
-    short_label: Option<&'static str>,
-    rank: u8,
-) -> KeyChord<'static> {
-    KeyChord {
-        key,
-        label,
-        short_label,
-        rank,
-    }
-}
-
-const DIFF_SPLIT_CHORDS: [KeyChord<'static>; 7] = [
-    chord("n/p", "hunk", None, 0),
-    chord("s", "unified", Some("uni"), 0),
-    chord("b", "files", None, 1),
-    chord("Tab", "focus rail", Some("rail"), 2),
-    chord("/", "find", None, 1),
-    chord("y", "yank", None, 2),
-    chord("q", "quit", None, 0),
-];
-
-const DIFF_UNIFIED_CHORDS: [KeyChord<'static>; 7] = [
-    chord("n/p", "hunk", None, 0),
-    chord("s", "split", None, 0),
-    chord("b", "files", None, 1),
-    chord("z", "expand gap", Some("gap"), 2),
-    chord("/", "find", None, 1),
-    chord("y", "yank", None, 2),
-    chord("q", "quit", None, 0),
-];
-
-const PICK_HUNK_CHORDS: [KeyChord<'static>; 7] = [
-    chord("Space", "mark hunk", Some("mark"), 0),
-    chord("n/p", "next/prev", Some("hunk"), 0),
-    chord("z", "expand gap", Some("gap"), 2),
-    chord("/", "search", Some("find"), 1),
-    chord("Enter", "emit patch", Some("emit"), 0),
-    chord("s", "split", None, 2),
-    chord("q", "cancel", Some("quit"), 0),
-];
-
-const HEX_CHORDS: [KeyChord<'static>; 5] = [
-    chord("/", "hex / ascii find", Some("find"), 0),
-    chord("z", "fold zero-runs", Some("fold"), 0),
-    chord("g", "top", None, 2),
-    chord("y", "yank row", Some("yank"), 1),
-    chord("q", "quit", None, 0),
-];
-
-const JSON_CHORDS: [KeyChord<'static>; 5] = [
-    chord("z/↵", "fold/unfold", Some("fold"), 0),
-    chord("t", "auto-table", Some("tbl"), 0),
-    chord("/", "filter key", Some("find"), 1),
-    chord("y", "yank path", Some("yank"), 2),
-    chord("q", "quit", None, 0),
-];
-
-const PLAIN_CHORDS: [KeyChord<'static>; 4] = [
-    chord("j/k", "scroll", None, 0),
-    chord("/", "search", Some("find"), 0),
-    chord("y", "yank", None, 1),
-    chord("q", "quit", None, 0),
-];
-
-/// Paint the bottom rail: `FIND` raised bar during active/editing search, or `KeycapRail` otherwise.
+/// Paint the bottom rail: `FIND` raised bar during active/editing search, or derived `KeycapRail`.
 pub(crate) fn paint_status_bar(
     state: &SeamState,
     cols: u16,
@@ -93,30 +27,17 @@ pub(crate) fn paint_status_bar(
     meta: &mut SeamFrameMeta,
     grid: &mut CellGrid,
 ) {
-    if state.search.editing || (state.search.active && !state.search.query.is_empty()) {
+    if state.search.editing || (state.search.active && !state.search.query().is_empty()) {
         paint_find_bar(state, cols, row, tokens, meta, grid);
         return;
     }
 
-    let chords: &[KeyChord<'static>] = match &state.doc {
-        DocumentKind::Diff(_) => {
-            if state.ui.pick_hunk {
-                &PICK_HUNK_CHORDS
-            } else if state.effective_mode_for(cols) == ViewMode::Split {
-                &DIFF_SPLIT_CHORDS
-            } else {
-                &DIFF_UNIFIED_CHORDS
-            }
-        }
-        DocumentKind::Hex(_) => &HEX_CHORDS,
-        DocumentKind::JsonStream(_) => &JSON_CHORDS,
-        DocumentKind::PlainText(_) => &PLAIN_CHORDS,
-    };
-
+    let mode = seam_mode_for(state, cols);
+    let chords = SEAM_KEYMAP.footer_chords(mode);
     let right = status_right_text(state);
     KeycapRail {
         stamp: None,
-        chords,
+        chords: &chords,
         right_text: Some(&right),
     }
     .paint(grid, row, tokens, tokens.planes.surface);
@@ -221,7 +142,7 @@ fn paint_find_bar(
     };
 
     let qx = sw.saturating_add(2);
-    let clean_q = sanitize(&state.search.query);
+    let clean_q = sanitize(state.search.query());
     let query_txt = format!("/ {clean_q}");
     let q_avail = right_limit.saturating_sub(qx);
     let q_fit = cut::fit_back(usize::from(q_avail), &query_txt);
@@ -259,17 +180,23 @@ fn paint_find_bar(
     }
 }
 
+/// Paint the centered help card derived directly from [`SEAM_KEYMAP`].
 pub(crate) fn paint_help_card(cols: u16, rows: u16, tokens: &SemanticTokens, grid: &mut CellGrid) {
-    let lines = [
-        " seam — Keybindings (Esc / F1 to close) ",
-        " j/k ↑/↓     scroll   Ctrl-d/u  half-page ",
-        " n/p ]c/[c   hunk     ]f/[f J/K file      ",
-        " s           split    b / Tab   sidebar   ",
-        " h/l 0       pan      z / Enter expand gap",
-        " /           search   y/yf/Y    yank patch",
-    ];
+    let entries = SEAM_KEYMAP.help_entries();
+    let mut lines: Vec<String> = vec![" seam — Key Canon (Esc / ? / F1 to close) ".to_string()];
+    for pair in entries.chunks(2) {
+        let left = pair
+            .first()
+            .map_or_else(String::new, |(k, d)| format!("{k:<8} {d:<11}"));
+        let right = pair
+            .get(1)
+            .map_or_else(String::new, |(k, d)| format!("{k:<8} {d:<11}"));
+        lines.push(format!(" {left} {right} "));
+    }
     let card_w: u16 = 44;
-    let card_h = u16::try_from(lines.len()).unwrap_or(6);
+    let max_lines = usize::from(rows.saturating_sub(2)).max(1);
+    let shown = lines.get(..lines.len().min(max_lines)).unwrap_or(&[]);
+    let card_h = u16::try_from(shown.len()).unwrap_or(1);
     let x0 = cols.saturating_sub(card_w) / 2;
     let y0 = rows.saturating_sub(card_h) / 2;
     let fg = clamp_fg_for_bg(
@@ -279,9 +206,11 @@ pub(crate) fn paint_help_card(cols: u16, rows: u16, tokens: &SemanticTokens, gri
         MIN_WCAG_CONTRAST_X100,
     );
     let style = SgrStyle::fg(fg).with_bg(tokens.planes.raised);
-    for (i, text) in lines.iter().enumerate() {
+    let w = card_w.min(cols.saturating_sub(x0));
+    for (i, text) in shown.iter().enumerate() {
         let r = y0.saturating_add(u16::try_from(i).unwrap_or(0));
-        fill_span(grid, x0, r, card_w.min(cols.saturating_sub(x0)), style);
-        grid.put_str(x0, r, card_w.min(cols.saturating_sub(x0)), text, style);
+        fill_span(grid, x0, r, w, style);
+        let fit = cut::fit_back(usize::from(w), text);
+        grid.put_str(x0, r, w, &fit, style);
     }
 }

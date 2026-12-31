@@ -11,7 +11,7 @@
 |───────────────────────────────────────────────────────────────────────────────────────────────────────────────── |
 |  selected  cargo test --workspace --all-targets                                              ✓ 0  1.8s  4m ago   |
 |───────────────────────────────────────────────────────────────────────────────────────────────────────────────── |
-|   ↵  insert   Alt+↵  run   ^S  scope   ^O  ok-only   ^W  del word   Esc  cancel              SQLite WAL · FTS5   |
+|   ↵  insert   Alt+↵  run   ^W  del word   Esc  cancel   ^S  scope   ^O  ok-only              SQLite WAL · FTS5   |
 
 00: 1:focus/raised 1:-/raised 6:focus/raised+b 1:-/raised 4:focus/raised+b 2:-/raised 1:muted/raised 2:-/raised 5:ink/raised+b 1:-/raised 4:ink/raised+b 57:-/raised 1:-/surface 3:focus/surface+b 1:-/surface 4:focus/surface+b 1:-/surface 2:-/raised 1:-/surface 2:ok/surface+b 1:-/surface 2:-/raised 1:muted/raised 1:-/raised 1:muted/raised 1:-/raised 4:muted/raised 2:-/raised 1:-/ground
 01: 113:border/surface 1:-/ground
@@ -25,4 +25,4 @@
 09: 113:border/surface 1:-/ground
 10: 2:-/cursorline 8:muted/cursorline+b 2:-/cursorline 5:ink/cursorline 1:-/cursorline 4:ink/cursorline 1:-/cursorline 11:ink/cursorline 1:-/cursorline 13:ink/cursorline 46:-/cursorline 1:ok/cursorline 1:-/cursorline 1:ok/cursorline 2:-/cursorline 4:muted/cursorline 2:-/cursorline 2:muted/cursorline 1:-/cursorline 3:muted/cursorline 2:-/cursorline 1:-/ground
 11: 113:border/surface 1:-/ground
-12: 2:-/surface 1:-/raised 1:focus/raised+b 1:-/raised 1:-/surface 6:muted/surface 2:-/surface 1:-/raised 5:focus/raised+b 1:-/raised 1:-/surface 3:muted/surface 2:-/surface 1:-/raised 2:focus/raised+b 1:-/raised 1:-/surface 5:muted/surface 2:-/surface 1:-/raised 2:focus/raised+b 1:-/raised 1:-/surface 7:muted/surface 2:-/surface 1:-/raised 2:focus/raised+b 1:-/raised 1:-/surface 3:muted/surface 1:-/surface 4:muted/surface 2:-/surface 1:-/raised 3:focus/raised+b 1:-/raised 1:-/surface 6:muted/surface 14:-/surface 6:muted/surface 1:-/surface 3:muted/surface 1:-/surface 1:muted/surface 1:-/surface 4:muted/surface 2:-/surface 1:-/ground
+12: 2:-/surface 1:-/raised 1:focus/raised+b 1:-/raised 1:-/surface 6:muted/surface 2:-/surface 1:-/raised 5:focus/raised+b 1:-/raised 1:-/surface 3:muted/surface 2:-/surface 1:-/raised 2:focus/raised+b 1:-/raised 1:-/surface 3:muted/surface 1:-/surface 4:muted/surface 2:-/surface 1:-/raised 3:focus/raised+b 1:-/raised 1:-/surface 6:muted/surface 2:-/surface 1:-/raised 2:focus/raised+b 1:-/raised 1:-/surface 5:muted/surface 2:-/surface 1:-/raised 2:focus/raised+b 1:-/raised 1:-/surface 7:muted/surface 14:-/surface 6:muted/surface 1:-/surface 3:muted/surface 1:-/surface 1:muted/surface 1:-/surface 4:muted/surface 2:-/surface 1:-/ground

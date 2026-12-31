@@ -31,11 +31,13 @@ use collet_term::{
 };
 use collet_tests::vt_sim::VtLineSim;
 use collet_tui::{
-    CellGrid, CellWidth, ColSpan, ColumnAlign, ColumnSpec, CursorShape, CutMode, DockLayout,
-    DockSide, InlineOverlayState, KeyChordSpec, OverlayRequest, ScrollState, ViewportHeight,
-    apportion_table, clamp_scroll, cut, fit_keycap_specs, fractional_bar_cells,
-    layout_aligned_columns, place_aligned_cell, rendered_rail_width, resolve_split_dock,
-    spark_level, stacked_bar_segments, total_eighths,
+    BackOutcome, BindingEntry, CellGrid, CellWidth, ColSpan, ColumnAlign, ColumnSpec, CursorShape,
+    CutMode, DockLayout, DockSide, FooterHint, InlineOverlayState, Intent, KeyChordSpec, KeyCode,
+    KeyPress, LineField, MODE_ALL, OverlayRequest, Resolution, ScrollState, ViewportHeight,
+    apportion_table, back_step, check_keymap, clamp_scroll, cut, derive_footer_chords,
+    fit_keycap_rail, fit_keycap_specs, fractional_bar_cells, layout_aligned_columns, mode_bit,
+    place_aligned_cell, rendered_rail_width, resolve_split_dock, resolve_step, spark_level,
+    stacked_bar_segments, total_eighths,
 };
 use proptest::prelude::*;
 
@@ -1835,4 +1837,292 @@ proptest! {
         let lean_out = run_oracle(&args);
         prop_assert_eq!(rust_summary, lean_out);
     }
+}
+
+fn encode_canon_keypress(kp: KeyPress) -> String {
+    let code_num: u32 = match kp.code {
+        KeyCode::Char(c) => c as u32,
+        KeyCode::Enter => 0x10001,
+        KeyCode::Tab => 0x10002,
+        KeyCode::BackTab => 0x10003,
+        KeyCode::Backspace => 0x10004,
+        KeyCode::Escape => 0x10005,
+        KeyCode::Up => 0x10006,
+        KeyCode::Down => 0x10007,
+        KeyCode::Left => 0x10008,
+        KeyCode::Right => 0x10009,
+        KeyCode::Home => 0x1000A,
+        KeyCode::End => 0x1000B,
+        KeyCode::PageUp => 0x1000C,
+        KeyCode::PageDown => 0x1000D,
+        KeyCode::Delete => 0x1000E,
+        KeyCode::F(n) => 0x10010 + u32::from(n),
+    };
+    let mods_num: u32 =
+        u32::from(kp.mods.shift) | (u32::from(kp.mods.alt) << 1) | (u32::from(kp.mods.ctrl) << 2);
+    format!("{code_num}:{mods_num}")
+}
+
+fn encode_canon_intent(intent: Intent) -> u32 {
+    match intent {
+        Intent::MoveDown => 0,
+        Intent::MoveUp => 1,
+        Intent::PageDown => 2,
+        Intent::PageUp => 3,
+        Intent::Top => 4,
+        Intent::Bottom => 5,
+        Intent::Search => 6,
+        Intent::NextMatch => 7,
+        Intent::PrevMatch => 8,
+        Intent::Mark => 9,
+        Intent::Confirm => 10,
+        Intent::Back => 11,
+        Intent::Help => 12,
+        Intent::Quit => 13,
+        Intent::Yank => 14,
+        Intent::Local(id) => 100 + u32::from(id),
+    }
+}
+
+fn encode_canon_entries_for_mode(entries: &[BindingEntry], mode: u8, want_canon: bool) -> String {
+    let bit = mode_bit(mode);
+    let mut parts = Vec::new();
+    for e in entries {
+        if e.is_canon != want_canon || (e.modes & bit) == 0 {
+            continue;
+        }
+        let k1 = encode_canon_keypress(e.chord.first);
+        let k2 = e
+            .chord
+            .second
+            .map_or_else(|| "-".to_string(), encode_canon_keypress);
+        let int_id = encode_canon_intent(e.intent);
+        let is_c = if e.is_canon { "1" } else { "0" };
+        let hint = match e.footer {
+            Some(h) if (h.footer_modes & bit) != 0 => {
+                let kw = collet_term::display_width_sanitized(h.key);
+                let lw = collet_term::display_width_sanitized(h.label);
+                let sw = h.short_label.map_or_else(
+                    || "-".to_string(),
+                    |s| collet_term::display_width_sanitized(s).to_string(),
+                );
+                format!("{kw}:{lw}:{sw}:{}", h.rank)
+            }
+            _ => "-".to_string(),
+        };
+        parts.push(format!("{mode}|{k1}|{k2}|{int_id}|{is_c}|{hint}"));
+    }
+    if parts.is_empty() {
+        "-".to_string()
+    } else {
+        parts.join(";")
+    }
+}
+
+#[test]
+fn diff_canon_real_keymaps_and_conflicts_match_lean_oracle() {
+    let maps: &[(&[BindingEntry], &[u8])] = &[
+        (collet_proc::GAUGE_KEYMAP.entries, &[0, 1, 2, 3]),
+        (collet_diff::SEAM_KEYMAP.entries, &[0, 1, 2, 3, 4, 5]),
+        (collet_index::STRIDE_DRAWER_KEYMAP.entries, &[0, 1, 2, 3]),
+    ];
+    for &(entries, modes) in maps {
+        assert_eq!(check_keymap(entries), Ok(()));
+        for &mode in modes {
+            let c_csv = encode_canon_entries_for_mode(entries, mode, true);
+            let l_csv = encode_canon_entries_for_mode(entries, mode, false);
+            assert_eq!(
+                run_oracle(&["canon".into(), "check".into(), c_csv.clone(), l_csv.clone()]),
+                "1"
+            );
+
+            // Check every entry's resolution against Lean
+            let bit = mode_bit(mode);
+            for e in entries {
+                if (e.modes & bit) == 0 {
+                    continue;
+                }
+                let r1 = resolve_step(entries, mode, None, e.chord.first);
+                let r1_str = match r1 {
+                    Resolution::Intent(i) => format!("intent:{}", encode_canon_intent(i)),
+                    Resolution::Pending => "pending".to_string(),
+                    Resolution::Unbound => "unbound".to_string(),
+                };
+                let l1 = run_oracle(&[
+                    "canon".into(),
+                    "resolve".into(),
+                    mode.to_string(),
+                    "-".into(),
+                    encode_canon_keypress(e.chord.first),
+                    c_csv.clone(),
+                    l_csv.clone(),
+                ]);
+                assert_eq!(r1_str, l1);
+                if let Some(k2) = e.chord.second {
+                    let r2 = resolve_step(entries, mode, Some(e.chord.first), k2);
+                    let r2_str = match r2 {
+                        Resolution::Intent(i) => format!("intent:{}", encode_canon_intent(i)),
+                        Resolution::Pending => "pending".to_string(),
+                        Resolution::Unbound => "unbound".to_string(),
+                    };
+                    let l2 = run_oracle(&[
+                        "canon".into(),
+                        "resolve".into(),
+                        mode.to_string(),
+                        encode_canon_keypress(e.chord.first),
+                        encode_canon_keypress(k2),
+                        c_csv.clone(),
+                        l_csv.clone(),
+                    ]);
+                    assert_eq!(r2_str, l2);
+                }
+            }
+
+            // Check derived footer plan across narrow & wide budgets against Lean
+            let chords = derive_footer_chords(entries, mode);
+            for cols in [24u16, 48, 80, 120] {
+                let plan = fit_keycap_rail(cols, 0, &chords, 18);
+                let rw = rendered_rail_width(0, 18, &plan);
+                let kept = if plan.kept.is_empty() {
+                    "-".to_string()
+                } else {
+                    plan.kept
+                        .iter()
+                        .map(|kc| {
+                            format!(
+                                "{}:{}:{}",
+                                kc.index,
+                                if kc.use_short { "1" } else { "0" },
+                                kc.width
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join(",")
+                };
+                let rust_f = format!(
+                    "{rw}|{}:{}|{kept}",
+                    if plan.show_stamp { "1" } else { "0" },
+                    if plan.show_right { "1" } else { "0" }
+                );
+                let lean_f = run_oracle(&[
+                    "canon".into(),
+                    "footer".into(),
+                    mode.to_string(),
+                    cols.to_string(),
+                    "0".into(),
+                    "18".into(),
+                    c_csv.clone(),
+                    l_csv.clone(),
+                ]);
+                assert_eq!(rust_f, lean_f);
+            }
+        }
+    }
+
+    // Conflict rejection: local shadowing canon (`k`) and prefix collision (`y` + `yf`)
+    let conflict_shadow = [
+        BindingEntry::canon(MODE_ALL, KeyPress::char('k'), Intent::MoveUp, "k", "up")
+            .with_footer(FooterHint::new("k", "up", None, 0, MODE_ALL)),
+        BindingEntry::local(MODE_ALL, KeyPress::char('k'), Intent::Local(1), "k", "kill"),
+    ];
+    assert!(check_keymap(&conflict_shadow).is_err());
+    assert_eq!(
+        run_oracle(&[
+            "canon".into(),
+            "check".into(),
+            encode_canon_entries_for_mode(&conflict_shadow, 0, true),
+            encode_canon_entries_for_mode(&conflict_shadow, 0, false),
+        ]),
+        "0"
+    );
+
+    let conflict_prefix = [
+        BindingEntry::canon(MODE_ALL, KeyPress::char('y'), Intent::Yank, "y", "yank"),
+        BindingEntry::canon_pair(
+            MODE_ALL,
+            KeyPress::char('y'),
+            KeyPress::char('f'),
+            Intent::Local(1),
+            "yf",
+            "yank file",
+        ),
+    ];
+    assert!(check_keymap(&conflict_prefix).is_err());
+    assert_eq!(
+        run_oracle(&[
+            "canon".into(),
+            "check".into(),
+            encode_canon_entries_for_mode(&conflict_prefix, 0, true),
+            "-".into(),
+        ]),
+        "0"
+    );
+}
+
+#[test]
+fn diff_canon_unwind_and_line_field_match_lean_oracle() {
+    for depth in 0usize..=6 {
+        for steps in 0usize..=7 {
+            let st_str = match back_step(depth) {
+                BackOutcome::Unwound(nd) => format!("unwound:{nd}"),
+                BackOutcome::AtBase => "base".to_string(),
+            };
+            let mut cur = depth;
+            for _ in 0..steps {
+                cur = match back_step(cur) {
+                    BackOutcome::Unwound(nd) => nd,
+                    BackOutcome::AtBase => 0,
+                };
+            }
+            let lean_out = run_oracle(&[
+                "canon".into(),
+                "unwind".into(),
+                depth.to_string(),
+                steps.to_string(),
+            ]);
+            assert_eq!(format!("{st_str}|{cur}"), lean_out);
+        }
+    }
+
+    let ops = [
+        "I:99", "I:97", "I:114", "L", "I:103", "BS", "R", "I:111", "H", "I:33", "BS", "E", "I:32",
+        "I:116", "BS", "L", "L", "CLR", "I:120",
+    ];
+    let mut f = LineField::new();
+    let mut args = vec!["canon".into(), "field".into()];
+    for op in ops {
+        args.push(op.to_string());
+        if let Some(cp_s) = op.strip_prefix("I:") {
+            let ch = char::from_u32(cp_s.parse::<u32>().expect("cp")).expect("char");
+            let _ = f.insert_char(ch);
+        } else {
+            match op {
+                "BS" => {
+                    let _ = f.backspace();
+                }
+                "L" => {
+                    let _ = f.move_left();
+                }
+                "R" => {
+                    let _ = f.move_right();
+                }
+                "H" => f.home(),
+                "E" => f.end(),
+                "CLR" => f.clear(),
+                _ => {}
+            }
+        }
+    }
+    let rust_chars: Vec<usize> = f.text().chars().map(|c| c as usize).collect();
+    let rust_cursor_chars = f
+        .text()
+        .get(..f.cursor_byte())
+        .unwrap_or("")
+        .chars()
+        .count();
+    let lean_field = run_oracle(&args);
+    assert_eq!(
+        format!("{}|{rust_cursor_chars}", encode_nats(&rust_chars)),
+        lean_field
+    );
 }

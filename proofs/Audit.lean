@@ -62,6 +62,14 @@ private def auditedTheorems : List Name := [
   `Collet.Draw.overlayDiff_cursor_exact,
   `Collet.Draw.overlayDiff_trace_sound,
   `Collet.Draw.wadaPaletteAudit_sound,
+  -- Collet.Canon (RFC-0009 Laws C-I..C-V: 7 domain theorems)
+  `Collet.Canon.canon_uniqueness_iff,
+  `Collet.Canon.canon_binding_immutability,
+  `Collet.Canon.derived_footer_soundness,
+  `Collet.Canon.modal_dispatch_determinism,
+  `Collet.Canon.field_cursor_in_bounds,
+  `Collet.Canon.field_exact_ops,
+  `Collet.Canon.escape_layer_unwind,
   -- Collet.Proc (Clamps + Law Groups I–IV: 14 domain theorems)
   `Collet.Proc.clampBasisPoints_le_10000,
   `Collet.Proc.clampCoreCount_bounds,
@@ -262,6 +270,31 @@ private def colletSpecs : List ClaimSpec := [
   { fn := `Collet.Draw.wadaPaletteAudit,
     theorems := [`Collet.Draw.wadaPaletteAudit_sound],
     mutants := ["draw-wadaPaletteAudit"] },
+  -- Collet.Canon (RFC-0009 Laws C-I..C-V calibration)
+  { fn := `Collet.Canon.checkKeyMap,
+    theorems := [
+      `Collet.Canon.canon_uniqueness_iff,
+      `Collet.Canon.canon_binding_immutability,
+    ],
+    mutants := ["canon-checkKeyMap"] },
+  { fn := `Collet.Canon.resolveKey,
+    theorems := [
+      `Collet.Canon.canon_binding_immutability,
+      `Collet.Canon.modal_dispatch_determinism,
+    ],
+    mutants := ["canon-resolveKey"] },
+  { fn := `Collet.Canon.deriveKeycapRail,
+    theorems := [`Collet.Canon.derived_footer_soundness],
+    mutants := ["canon-deriveKeycapRail"] },
+  { fn := `Collet.Canon.fieldStep,
+    theorems := [
+      `Collet.Canon.field_cursor_in_bounds,
+      `Collet.Canon.field_exact_ops,
+    ],
+    mutants := ["canon-fieldStep"] },
+  { fn := `Collet.Canon.backStep,
+    theorems := [`Collet.Canon.escape_layer_unwind],
+    mutants := ["canon-backStep"] },
   -- Collet.Proc (6 RFC-0002 §7.3 calibration specs)
   { fn := `Collet.Proc.cpuUnitBps,
     theorems := [

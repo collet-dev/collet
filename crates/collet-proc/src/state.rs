@@ -5,7 +5,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use collet_tui::{InputEvent, MouseKind, Reducer, ScrollState, ViewportHeight, clamp_scroll};
+use collet_tui::{
+    InputEvent, LineField, MouseKind, Reducer, ScrollState, ViewportHeight, clamp_scroll,
+};
 
 use crate::attribute::{GroupKey, attribute_snapshot};
 use crate::rates::{byte_rate_per_sec, cpu_unit_bps, group_rates, process_rates, tri_segment_bps};
@@ -35,6 +37,34 @@ pub enum SortColumn {
     Pid,
     Time,
     Grove,
+}
+
+impl SortColumn {
+    /// Next sort column (`>`).
+    #[must_use]
+    pub const fn next(self) -> Self {
+        match self {
+            Self::Cpu => Self::Mem,
+            Self::Mem => Self::Io,
+            Self::Io => Self::Pid,
+            Self::Pid => Self::Time,
+            Self::Time => Self::Grove,
+            Self::Grove => Self::Cpu,
+        }
+    }
+
+    /// Previous sort column (`<`).
+    #[must_use]
+    pub const fn prev(self) -> Self {
+        match self {
+            Self::Cpu => Self::Grove,
+            Self::Mem => Self::Cpu,
+            Self::Io => Self::Mem,
+            Self::Pid => Self::Io,
+            Self::Time => Self::Pid,
+            Self::Grove => Self::Time,
+        }
+    }
 }
 
 /// Interactive display and sampling configuration (`11` fields, within budget).
@@ -80,7 +110,7 @@ pub struct UiState {
     pub expanded_groups: BTreeSet<GroupKey>,
     pub inspector_open: bool,
     pub inspector_detail: Option<InspectorDetail>,
-    pub filter_text: String,
+    pub filter_field: LineField,
     pub filter_editing: bool,
     pub signal_bar: Option<SignalBarState>,
     pub status_banner: Option<String>,
@@ -121,7 +151,7 @@ impl HistoryState {
     }
 }
 
-/// Pure application state for `gauge` (`9` fields, within budget).
+/// Pure application state for `gauge` (`10` fields, within budget).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GaugeState {
     pub prev: Option<SystemSnapshot>,
@@ -130,6 +160,7 @@ pub struct GaugeState {
     pub history: HistoryState,
     pub view: ViewConfig,
     pub ui: UiState,
+    pub marked: BTreeSet<ProcessRef>,
     pub user_hz: u64,
     pub active_grove: Option<String>,
     pub viewport_rows: u16,
@@ -254,6 +285,7 @@ impl GaugeState {
             history: HistoryState::default(),
             view,
             ui: UiState::default(),
+            marked: BTreeSet::new(),
             user_hz: user_hz.max(1),
             active_grove,
             viewport_rows: 24,
@@ -410,7 +442,7 @@ impl Reducer for GaugeReducer {
                 state.sync_selection();
             }
             GaugeEvent::Input(InputEvent::Paste(text)) if state.ui.filter_editing => {
-                state.ui.filter_text.push_str(&collet_term::sanitize(&text));
+                let _ = state.ui.filter_field.insert_str(&text);
                 state.sync_selection();
             }
             GaugeEvent::Input(InputEvent::Paste(_)) => {}

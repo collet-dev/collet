@@ -14,6 +14,7 @@ pub mod intraline;
 pub mod json_doc;
 mod json_render;
 mod json_table;
+pub mod keymap;
 pub mod model;
 mod myers;
 pub mod patch;
@@ -60,6 +61,7 @@ pub use json_doc::{
     JsonNodeKind, JsonStreamDoc, JsonTable, JsonTreeNode, JsonViewMode, apportion_json_table,
     build_json_aligned_columns, format_iec_byte_hint, sniff_json_stream,
 };
+pub use keymap::{SEAM_KEYMAP, seam_mode_for};
 pub use model::{
     ByteSpan, ContextRadius, DiffAlgorithm, DiffLine, EditOp, FileDiff, FileMeta, FilePayload,
     FileStatus, Hunk, LineId, LineOrigin, PaneCols, Region, SimilarityBps, TextDiffPayload,

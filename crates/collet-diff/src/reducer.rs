@@ -5,7 +5,9 @@
 
 use std::collections::BTreeSet;
 
-use collet_tui::{ColSpan, DockLayout, DockSide, InputEvent, Reducer, resolve_split_dock};
+use collet_tui::{
+    ColSpan, DockLayout, DockSide, InputEvent, KeyPress, LineField, Reducer, resolve_split_dock,
+};
 
 use crate::hex_render::{hex_decode_dock_rows, hex_ruler_rows};
 use crate::model::FileDiff;
@@ -43,7 +45,7 @@ pub struct NavState {
     pub sidebar_cursor: usize,
     pub viewport_cols: u16,
     pub viewport_rows: u16,
-    pub pending_prefix: Option<char>,
+    pub pending_prefix: Option<KeyPress>,
 }
 
 impl Default for NavState {
@@ -79,9 +81,17 @@ pub struct SearchState {
     pub active: bool,
     pub editing: bool,
     pub backward: bool,
-    pub query: String,
+    pub field: LineField,
     pub hits: Vec<u32>,
     pub hit_cursor: usize,
+}
+
+impl SearchState {
+    /// Current search query slice.
+    #[must_use]
+    pub fn query(&self) -> &str {
+        self.field.text()
+    }
 }
 
 /// Non-blocking streaming `stdin` progress flags.
@@ -439,7 +449,27 @@ mod tests {
         let (state, _) = SeamReducer::reduce(state, key(' '));
         assert_eq!(state.marked_hunks.len(), 2);
 
-        let (_, actions) = SeamReducer::reduce(state, key('Y'));
+        // Y yanks path:line reference via OSC 52 without quitting
+        let (state, ref_actions) = SeamReducer::reduce(state, key('Y'));
+        assert!(
+            ref_actions
+                .iter()
+                .any(|a| matches!(a, SeamAction::YankOsc52(_))),
+            "Y must yank reference via OSC 52"
+        );
+        assert!(
+            !ref_actions.iter().any(|a| matches!(a, SeamAction::Quit)),
+            "Y must not quit"
+        );
+
+        // Enter emits selected hunks & quits in --pick-hunk
+        let (_, actions) = SeamReducer::reduce(
+            state,
+            SeamEvent::Input(InputEvent::Key {
+                code: KeyCode::Enter,
+                mods: Modifiers::NONE,
+            }),
+        );
         let emitted = actions.iter().find_map(|a| match a {
             SeamAction::PickHunkStdout(p) => Some(p.as_str()),
             _ => None,

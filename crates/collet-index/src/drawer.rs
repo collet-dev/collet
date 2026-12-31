@@ -1,10 +1,17 @@
 //! Pure non-alt-screen `SurfaceMode::InlineDrawer` reducer for `Ctrl-R` history,
-//! `zi` jump, and `stride pick` (RFC-0004 §2.2, Issues #20, #25 & #30).
+//! `zi` jump, and `stride pick` governed by Key Canon Query posture & `LineField`
+//! (RFC-0004 §2.2, RFC-0009 §5, Issues #20, #25, #30 & #41).
 //!
 //! Strictly `effects = []`, `#![forbid(unsafe_code)]`, zero panics or slice indexing.
 
-use collet_tui::{KeyCode, Modifiers};
+use collet_tui::{
+    CANON_ACTIVATE_RUN, CANON_DELETE_WORD, CANON_MARK_ALL, FieldKeyOutcome, Intent, KeyCode,
+    KeyPress, LineField, Modifiers, Resolution, handle_field_key,
+};
 
+use crate::drawer_keymap::{
+    ACT_CYCLE_SCOPE, ACT_TOGGLE_OK_ONLY, STRIDE_DRAWER_KEYMAP, drawer_mode_for,
+};
 pub use crate::drawer_render::render_drawer_grid;
 use crate::schema::HistoryScopeWire;
 
@@ -42,7 +49,7 @@ pub enum DrawerAction {
 #[derive(Debug, Clone)]
 pub struct DrawerState {
     pub kind: DrawerKind,
-    pub query: String,
+    pub field: LineField,
     pub scope: HistoryScopeWire,
     pub exit_zero_only: bool,
     pub items: Vec<DrawerCandidate>,
@@ -59,7 +66,7 @@ impl DrawerState {
     pub fn new(kind: DrawerKind, initial_query: &str) -> Self {
         Self {
             kind,
-            query: initial_query.to_string(),
+            field: LineField::from_text(initial_query),
             scope: HistoryScopeWire::Global,
             exit_zero_only: false,
             items: Vec::new(),
@@ -68,6 +75,21 @@ impl DrawerState {
             marked_ids: Vec::new(),
             total_source: 0,
             elapsed_us: 0,
+        }
+    }
+
+    /// Current query text slice.
+    #[must_use]
+    pub fn query(&self) -> &str {
+        self.field.text()
+    }
+
+    /// Insert pasted text into the query [`LineField`].
+    pub fn paste(&mut self, text: &str) -> DrawerAction {
+        if self.field.insert_str(text) {
+            DrawerAction::Refilter
+        } else {
+            DrawerAction::Continue
         }
     }
 
@@ -90,110 +112,80 @@ impl DrawerState {
         self.marked_ids.contains(&id)
     }
 
-    /// Process one decoded keystroke and return the resulting [`DrawerAction`].
+    /// Process one decoded keystroke via [`STRIDE_DRAWER_KEYMAP`] and [`LineField`].
     pub fn handle_key(
         &mut self,
         code: KeyCode,
         mods: Modifiers,
         visible_rows: usize,
     ) -> DrawerAction {
-        if mods.ctrl {
-            return self.handle_ctrl_key(code, visible_rows);
+        let mode = drawer_mode_for(self.kind);
+        if let Resolution::Intent(intent) =
+            STRIDE_DRAWER_KEYMAP.resolve(mode, None, KeyPress::new(code, mods))
+        {
+            return self.dispatch_intent(intent, visible_rows);
         }
-        if mods.alt && code == KeyCode::Enter {
-            return self.accept_action(true);
+        match handle_field_key(&mut self.field, code, mods) {
+            FieldKeyOutcome::Changed => DrawerAction::Refilter,
+            FieldKeyOutcome::Moved | FieldKeyOutcome::Unhandled => DrawerAction::Continue,
         }
-        self.handle_plain_key(code, visible_rows)
     }
 
-    fn handle_ctrl_key(&mut self, code: KeyCode, visible_rows: usize) -> DrawerAction {
-        match code {
-            KeyCode::Char('c' | 'g') => DrawerAction::Cancel,
-            KeyCode::Char('p' | 'k') => {
-                self.move_cursor(-1, visible_rows);
-                DrawerAction::Continue
-            }
-            KeyCode::Char('n' | 'j') => {
+    fn dispatch_intent(&mut self, intent: Intent, visible_rows: usize) -> DrawerAction {
+        let page = i32::try_from(visible_rows.max(1)).unwrap_or(5);
+        match intent {
+            Intent::Back | Intent::Quit => DrawerAction::Cancel,
+            Intent::Confirm => self.accept_action(false),
+            Intent::Mark => {
+                self.toggle_current_mark();
                 self.move_cursor(1, visible_rows);
                 DrawerAction::Continue
             }
-            KeyCode::Char('u') => {
-                self.query.clear();
-                DrawerAction::Refilter
-            }
-            KeyCode::Char('w') => {
-                delete_query_word(&mut self.query);
-                DrawerAction::Refilter
-            }
-            KeyCode::Char('s') if self.kind == DrawerKind::History => {
-                self.scope = self.scope.next();
-                DrawerAction::Refilter
-            }
-            KeyCode::Char('o') if self.kind == DrawerKind::History => {
-                self.exit_zero_only = !self.exit_zero_only;
-                DrawerAction::Refilter
-            }
-            KeyCode::Char('a') if matches!(self.kind, DrawerKind::Pick { multi: true }) => {
-                self.toggle_mark_all();
+            Intent::MoveUp => {
+                self.move_cursor(-1, visible_rows);
                 DrawerAction::Continue
             }
+            Intent::MoveDown => {
+                self.move_cursor(1, visible_rows);
+                DrawerAction::Continue
+            }
+            Intent::PageUp => {
+                self.move_cursor(-page, visible_rows);
+                DrawerAction::Continue
+            }
+            Intent::PageDown => {
+                self.move_cursor(page, visible_rows);
+                DrawerAction::Continue
+            }
+            Intent::Local(id) => self.dispatch_local(id),
             _ => DrawerAction::Continue,
         }
     }
 
-    fn handle_plain_key(&mut self, code: KeyCode, visible_rows: usize) -> DrawerAction {
-        match code {
-            KeyCode::Escape => DrawerAction::Cancel,
-            KeyCode::Enter => self.accept_action(false),
-            KeyCode::Tab => self.handle_tab(visible_rows),
-            KeyCode::Up => {
-                self.move_cursor(-1, visible_rows);
+    fn dispatch_local(&mut self, id: u8) -> DrawerAction {
+        match id {
+            CANON_ACTIVATE_RUN => self.accept_action(true),
+            CANON_MARK_ALL => {
+                self.toggle_mark_all();
                 DrawerAction::Continue
             }
-            KeyCode::Down => {
-                self.move_cursor(1, visible_rows);
-                DrawerAction::Continue
-            }
-            KeyCode::PageUp => {
-                let step = i32::try_from(visible_rows.max(1)).unwrap_or(5);
-                self.move_cursor(-step, visible_rows);
-                DrawerAction::Continue
-            }
-            KeyCode::PageDown => {
-                let step = i32::try_from(visible_rows.max(1)).unwrap_or(5);
-                self.move_cursor(step, visible_rows);
-                DrawerAction::Continue
-            }
-            KeyCode::Backspace => {
-                if self.query.pop().is_some() {
+            CANON_DELETE_WORD => {
+                if self.field.delete_word() {
                     DrawerAction::Refilter
                 } else {
                     DrawerAction::Continue
                 }
             }
-            KeyCode::Char(' ')
-                if matches!(self.kind, DrawerKind::Pick { multi: true })
-                    && self.query.is_empty() =>
-            {
-                self.toggle_current_mark();
-                self.move_cursor(1, visible_rows);
-                DrawerAction::Continue
+            ACT_CYCLE_SCOPE => {
+                self.scope = self.scope.next();
+                DrawerAction::Refilter
             }
-            KeyCode::Char(ch) if !ch.is_control() => {
-                self.query.push(ch);
+            ACT_TOGGLE_OK_ONLY => {
+                self.exit_zero_only = !self.exit_zero_only;
                 DrawerAction::Refilter
             }
             _ => DrawerAction::Continue,
         }
-    }
-
-    fn handle_tab(&mut self, visible_rows: usize) -> DrawerAction {
-        if matches!(self.kind, DrawerKind::Pick { multi: true }) {
-            self.toggle_current_mark();
-            self.move_cursor(1, visible_rows);
-            return DrawerAction::Continue;
-        }
-        self.accept_action(false)
     }
 
     fn accept_action(&self, execute_now: bool) -> DrawerAction {
@@ -262,18 +254,6 @@ impl DrawerState {
     }
 }
 
-fn delete_query_word(query: &mut String) {
-    while query.ends_with(' ') {
-        query.pop();
-    }
-    while let Some(ch) = query.chars().last() {
-        if ch == ' ' {
-            break;
-        }
-        query.pop();
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -316,5 +296,44 @@ mod tests {
         let (grid, cursor) = render_drawer_grid(&st, 80, 10, &tokens);
         assert!(grid.is_well_formed());
         assert!(cursor.visible);
+    }
+
+    #[test]
+    fn pick_multi_uses_alt_a_for_mark_all_and_ctrl_a_for_line_home() {
+        let mut st = DrawerState::new(DrawerKind::Pick { multi: true }, "abc");
+        st.set_items(
+            vec![
+                DrawerCandidate {
+                    id: 1,
+                    label: "one".into(),
+                    meta: String::new(),
+                    score: 10,
+                    positions: vec![],
+                },
+                DrawerCandidate {
+                    id: 2,
+                    label: "two".into(),
+                    meta: String::new(),
+                    score: 5,
+                    positions: vec![],
+                },
+            ],
+            2,
+            10,
+        );
+        // Ctrl-A moves LineField cursor to start of query, NOT mark-all
+        assert_eq!(
+            st.handle_key(KeyCode::Char('a'), Modifiers::CTRL, 8),
+            DrawerAction::Continue
+        );
+        assert_eq!(st.field.cursor_byte(), 0);
+        assert!(st.marked_ids.is_empty());
+
+        // Alt-A marks all items
+        assert_eq!(
+            st.handle_key(KeyCode::Char('a'), Modifiers::ALT, 8),
+            DrawerAction::Continue
+        );
+        assert_eq!(st.marked_ids, vec![1, 2]);
     }
 }

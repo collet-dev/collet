@@ -117,6 +117,8 @@ impl SignalKind {
 pub enum SignalScope {
     /// Single pinned lifetime task identity (`pidfd_open` + 3-step verification).
     Process(ProcessRef),
+    /// Explicitly marked set of verified lifetime task identities (`Space` + `x`/`F9`).
+    Marked(Vec<ProcessRef>),
     /// Verified per-member `pidfd` fan-out across all live snapshot members of `pgid`.
     ProcessGroup { pgid: u32, members: Vec<ProcessRef> },
     /// Atomic Linux 5.14+ `cgroup.kill` (`SIGKILL` only, gated by [`validate_cgroup_kill`]),
@@ -186,7 +188,7 @@ pub fn validate_cgroup_kill(path: &CgroupPath) -> bool {
     !is_protected_leaf(leaf)
 }
 
-/// Pure state for the inline `k` / `F9` signal confirmation bar.
+/// Pure state for the inline `x` / `F9` signal confirmation bar (`7` fields <= 12).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SignalBarState {
     pub target: ProcessRef,
@@ -195,6 +197,7 @@ pub struct SignalBarState {
     pub cgroup: CgroupPath,
     pub signal: SignalKind,
     pub mode: SignalBarMode,
+    pub marked_targets: Vec<ProcessRef>,
 }
 
 /// Target scope selector inside the inline signal confirmation bar.
@@ -216,6 +219,27 @@ impl SignalBarState {
             cgroup,
             signal: SignalKind::Term,
             mode: SignalBarMode::Process,
+            marked_targets: Vec::new(),
+        }
+    }
+
+    /// Open a confirmation bar targeting a non-empty marked set of `ProcessRef`s.
+    #[must_use]
+    pub fn open_marked(
+        target: ProcessRef,
+        comm: String,
+        pgid: u32,
+        cgroup: CgroupPath,
+        marked_targets: Vec<ProcessRef>,
+    ) -> Self {
+        Self {
+            target,
+            comm,
+            pgid,
+            cgroup,
+            signal: SignalKind::Term,
+            mode: SignalBarMode::Process,
+            marked_targets,
         }
     }
 

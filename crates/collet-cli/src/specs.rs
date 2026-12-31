@@ -45,30 +45,64 @@ pub fn to_completion_specs() -> Vec<GeneratedCompletionSpec> {
         .collect()
 }
 
-/// Lightweight completion lookup projecting directly off `const` spec slices so `libstride.so`
-/// dead-strips unused help sections (`usage`, `examples`, `env_vars`, `exit_codes`).
+pub(crate) struct LiteSub {
+    pub name: &'static str,
+    pub about: &'static str,
+    pub flag_groups: &'static [&'static [crate::model::FlagSpec]],
+}
+
+/// Lightweight completion lookup projecting directly off `const` flag slices so `libstride.so`
+/// dead-strips unused `CommandSpec` help sections (`usage`, `examples`, `env_vars`, `exit_codes`).
 #[must_use]
 pub fn completion_for_command(name: &str) -> Option<GeneratedCompletionSpec> {
     match name {
-        "gauge" => Some(build_completion(
+        "gauge" => Some(build_completion_lite(
             "gauge",
-            GAUGE_SPEC.subcommands,
+            crate::spec_gauge::GAUGE_COMPLETION_SUBS,
             GAUGE_SPEC.flags,
             GAUGE_SPEC.completes_git_refs,
         )),
-        "seam" => Some(build_completion(
+        "seam" => Some(build_completion_lite(
             "seam",
-            SEAM_SPEC.subcommands,
+            &[],
             SEAM_SPEC.flags,
             SEAM_SPEC.completes_git_refs,
         )),
-        "stride" => Some(build_completion(
+        "stride" => Some(build_completion_lite(
             "stride",
-            STRIDE_SPEC.subcommands,
+            crate::spec_stride::STRIDE_COMPLETION_SUBS,
             STRIDE_SPEC.flags,
             STRIDE_SPEC.completes_git_refs,
         )),
         _ => None,
+    }
+}
+
+fn build_completion_lite(
+    name: &'static str,
+    subs: &'static [LiteSub],
+    top_flags: &'static [crate::model::FlagSpec],
+    completes_git_refs: bool,
+) -> GeneratedCompletionSpec {
+    let subcommands: Vec<CompletionEntry> = subs
+        .iter()
+        .map(|s| CompletionEntry {
+            label: s.name.to_string(),
+            desc: s.about,
+        })
+        .collect();
+    let mut flags = Vec::new();
+    push_unique_flags(top_flags, &mut flags);
+    for sub in subs {
+        for grp in sub.flag_groups {
+            push_unique_flags(grp, &mut flags);
+        }
+    }
+    GeneratedCompletionSpec {
+        name,
+        subcommands,
+        flags,
+        completes_git_refs,
     }
 }
 
@@ -151,6 +185,12 @@ mod tests {
         assert_eq!(generated.len(), ALL_SPECS.len());
 
         for spec in ALL_SPECS {
+            assert_eq!(
+                completion_for_command(spec.name),
+                Some(completion_from_spec(spec)),
+                "lite completion projection drifted from {} CommandSpec",
+                spec.name
+            );
             assert_eq!(
                 check_spec(spec),
                 Ok(()),
