@@ -3,8 +3,9 @@
 
 #![allow(unsafe_code)]
 
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int, c_uint, c_void};
 use core::ptr;
+use core::sync::atomic::{AtomicU64, Ordering};
 use std::ffi::CString;
 
 use collet_index::parse_keymap_mode;
@@ -204,6 +205,93 @@ pub(crate) fn deliver_pending_signal() {
             run();
         }
     }
+}
+
+/// Clean-room layout matching Bash 5.x `BUCKET_CONTENTS` (`hashlib.h`).
+#[repr(C)]
+struct HashBucket {
+    next: *const HashBucket,
+    key: *const c_char,
+    data: *const c_void,
+    khash: c_uint,
+    times_found: c_int,
+}
+
+/// Clean-room layout matching Bash 5.x `HASH_TABLE` (`hashlib.h`).
+#[repr(C)]
+struct HashTable {
+    buckets: *const *const HashBucket,
+    nbuckets: c_int,
+    nentries: c_int,
+}
+
+/// Bash's tables of aliases and of functions, keyed by name.
+const SHELL_TABLES: [&[u8]; 2] = [b"aliases\0", b"shell_functions\0"];
+
+/// Fingerprint of the names in [`SHELL_TABLES`] when they were last copied.
+static SHELL_NAMES_SEEN: AtomicU64 = AtomicU64::new(0);
+
+/// Visit every entry of one of Bash's hash tables, in bucket order.
+fn walk_shell_table(table: &'static [u8], visit: &mut dyn FnMut(&HashBucket)) {
+    let Some(var) = resolve_sym(table) else {
+        return;
+    };
+    // SAFETY: `aliases` and `shell_functions` are `HASH_TABLE *` globals of Bash, NULL until
+    // the first alias or function exists. They are read on Bash's thread from a Readline
+    // hook, when no command is running that could change them; nothing is written.
+    unsafe {
+        let table = *var.cast::<*const HashTable>();
+        if table.is_null() || (*table).buckets.is_null() {
+            return;
+        }
+        // A bucket count outside this range means the struct is not the one declared here.
+        let slots = usize::try_from((*table).nbuckets).unwrap_or(0);
+        if slots > 1 << 20 {
+            return;
+        }
+        for slot in 0..slots {
+            let mut item = *(*table).buckets.add(slot);
+            while !item.is_null() {
+                visit(&*item);
+                item = (*item).next;
+            }
+        }
+    }
+}
+
+/// Names of the aliases and of the functions this Bash holds, when they changed since the
+/// last call; `None` otherwise.
+///
+/// Bash looks a command word up as an alias, then a function, then a builtin, then on
+/// `$PATH`; without the first two an alias would be painted as an unknown command and
+/// never proposed. The names are read from Bash's own tables in memory: no fork, no I/O.
+/// A prompt pays one pass over the stored key hashes (measured: 40 µs for 500 names,
+/// 0.25 ms for 3,500); the names are copied only when that fingerprint differs.
+/// `all_aliases()` and `all_shell_functions()` are not used: they sort on every call,
+/// which took 23–33 ms for 3,500 functions.
+pub(crate) fn shell_command_names() -> Option<[Vec<String>; 2]> {
+    let mut seen: u64 = 0;
+    for table in SHELL_TABLES {
+        walk_shell_table(table, &mut |item| {
+            seen = (seen ^ u64::from(item.khash)).wrapping_mul(0x0100_0000_01b3);
+        });
+        // Keeps `alias x` and `x() { ...; }` apart.
+        seen = seen.wrapping_mul(31).wrapping_add(7);
+    }
+    if SHELL_NAMES_SEEN.swap(seen, Ordering::Relaxed) == seen {
+        return None;
+    }
+    Some(SHELL_TABLES.map(|table| {
+        let mut names = Vec::new();
+        walk_shell_table(table, &mut |item| {
+            if !item.key.is_null() {
+                // SAFETY: a bucket key is the NUL-terminated name Bash hashed.
+                let name = unsafe { CStr::from_ptr(item.key) };
+                names.push(name.to_string_lossy().into_owned());
+            }
+        });
+        names
+    }))
 }
 
 pub(crate) fn read_bash_var(get_sv: GetStringValueFn, name: &'static [u8]) -> Option<String> {

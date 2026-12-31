@@ -731,6 +731,55 @@ mod tests {
     }
 
     #[test]
+    fn aliases_and_functions_are_known_proposed_and_listed_ahead_of_path() {
+        use crate::path_cache::PathDir;
+
+        let mut session = StrideSession::new();
+        session.set_layout_metrics(120, 2, None);
+        session.path_cache.dirs = vec![PathDir::listing("/usr/bin", &["zq-gs", "zq-gsettings"])];
+        assert!(!session.is_known_cmd("zq-gst"));
+        assert_eq!(session.suggest_ghost("zq-mk"), None);
+
+        // What Bash reports at a prompt: aliases, then functions.
+        let names = |list: &[&str]| list.iter().map(ToString::to_string).collect::<Vec<_>>();
+        session
+            .path_cache
+            .set_shell_names([names(&["zq-gs", "zq-gst"]), names(&["zq-mkcd"])]);
+        assert!(session.is_known_cmd("zq-gst") && session.is_known_cmd("zq-mkcd"));
+        assert!(session.is_known_cmd("zq-gsettings"));
+        assert_eq!(session.suggest_ghost("zq-mk"), Some("cd"));
+
+        // `zq-gs` is an alias and a file on `$PATH`: Bash runs the alias, so that is shown.
+        session.editor.set_buffer("zq-");
+        let _ = session.handle_input_event(InputEvent::Key {
+            code: KeyCode::Tab,
+            mods: Modifiers::NONE,
+        });
+        let mut listed: Vec<String> = session
+            .popup
+            .items
+            .iter()
+            .map(|i| format!("{} {}", i.display, i.desc.trim_end()))
+            .collect();
+        listed.sort_unstable();
+        assert_eq!(
+            listed,
+            [
+                "zq-gs alias",
+                "zq-gsettings /usr/bin",
+                "zq-gst alias",
+                "zq-mkcd function"
+            ]
+        );
+
+        // An alias removed with `unalias` is unknown again at the next prompt.
+        session
+            .path_cache
+            .set_shell_names([names(&["zq-gs"]), names(&["zq-mkcd"])]);
+        assert!(!session.is_known_cmd("zq-gst"));
+    }
+
+    #[test]
     fn command_list_says_where_each_command_lives_and_whether_it_was_run() {
         use crate::bash_abi::realtime_ms;
         use crate::path_cache::PathDir;

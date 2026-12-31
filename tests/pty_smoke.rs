@@ -2382,6 +2382,22 @@ fn stride_libstride_ghost_and_tab_propose_never_run_path_executable_pty() {
     writer.flush().expect("flush Tab");
     wait_marker(b"LINKED_TOOL_RAN", &mut link_bytes);
 
+    // 4. An alias and a function defined in this shell are commands too: they get ghost
+    //    text and `Tab`, read from Bash's own tables at the next prompt.
+    let mut shell_bytes = Vec::new();
+    writer
+        .write_all(b"alias zqalias='echo ALIAS_RAN'; zqfunction() { echo FUNCTION_RAN; }\r")
+        .expect("define alias and function");
+    writer.write_all(b"zqa").expect("type zqa");
+    writer.flush().expect("flush zqa");
+    wait_marker(b"lias\x1b[0m", &mut shell_bytes);
+    writer.write_all(b"\x1b[C\r").expect("Right + Enter");
+    writer.flush().expect("flush alias");
+    wait_marker(b"ALIAS_RAN", &mut shell_bytes);
+    writer.write_all(b"zqfu\t\r").expect("Tab + Enter");
+    writer.flush().expect("flush function");
+    wait_marker(b"FUNCTION_RAN", &mut shell_bytes);
+
     writer.write_all(b"exit 0\r").expect("exit");
     writer.flush().expect("flush exit");
     let status = wait_for_exit(&mut *child, &rx, &mut link_bytes, deadline).expect("wait exit");

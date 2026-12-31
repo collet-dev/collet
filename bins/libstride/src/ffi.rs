@@ -17,7 +17,8 @@ use rustix::stdio::stdout;
 use crate::bash_abi::{
     BUILTIN_ENABLED, BashBuiltin, BashSyms, EXECUTION_FAILURE, EXECUTION_SUCCESS, GetcFn, WordList,
     collect_bash_env, deliver_pending_signal, first_arg, query_lazy_compreply, read_layout_metrics,
-    read_rl_line, resolve_bash_syms, stream_has_input, sync_rl_buffer, write_to_outstream,
+    read_rl_line, resolve_bash_syms, shell_command_names, stream_has_input, sync_rl_buffer,
+    write_to_outstream,
 };
 use crate::session::{SessionStep, StrideSession};
 
@@ -99,6 +100,9 @@ fn do_attach() -> c_int {
     };
     let env = collect_bash_env(syms.get_string_value);
     guard.session.bash_version = ver;
+    if let Some(names) = shell_command_names() {
+        guard.session.path_cache.set_shell_names(names);
+    }
     let _ = guard.session.on_prompt_start(&env);
     guard.session.attached = true;
 
@@ -157,6 +161,9 @@ fn stride_startup_inner() -> c_int {
             .as_ref()
             .map(|s| (collect_bash_env(s.get_string_value), s.orig.startup));
         if let Some((env, orig_fn)) = env_and_orig {
+            if let Some(names) = shell_command_names() {
+                guard.session.path_cache.set_shell_names(names);
+            }
             if guard.session.on_prompt_start(&env) {
                 let out = guard
                     .syms

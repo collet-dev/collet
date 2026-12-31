@@ -40,13 +40,17 @@ pub(crate) struct PathDir {
     stamp: DirStamp,
 }
 
-/// `$PATH` executables, per directory and as one merged sorted list (`3` fields <= 12).
+/// The commands Bash can run by name: `$PATH` executables per directory, the shell's own
+/// aliases and functions, and all of them as one merged sorted list (`4` fields <= 12).
 #[derive(Debug, Default)]
 pub(crate) struct PathCache {
     hash: (u64, u64),
     /// `$PATH` directories in lookup order, without duplicates.
     pub dirs: Vec<PathDir>,
-    /// Executable names found on `$PATH`, sorted ascending and deduplicated.
+    /// Aliases, then functions, each held like a directory named `alias` / `function`.
+    /// Bash looks a command word up in this order before it searches `$PATH`.
+    shell: [PathDir; 2],
+    /// Every command name known, sorted ascending and deduplicated.
     pub cmds: Vec<String>,
 }
 
@@ -89,6 +93,22 @@ impl PathCache {
         }
     }
 
+    /// Take the aliases and the functions Bash holds at this prompt, in any order.
+    /// Nothing is rebuilt unless a name was added or removed since the last prompt.
+    pub fn set_shell_names(&mut self, lists: [Vec<String>; 2]) {
+        let mut dirty = false;
+        for ((dir, names), kind) in self.shell.iter_mut().zip(lists).zip(["alias", "function"]) {
+            if dir.names != names {
+                dir.path = kind.to_string();
+                dir.names = names;
+                dirty = true;
+            }
+        }
+        if dirty {
+            self.merge();
+        }
+    }
+
     /// Read one slow-mount directory that this session has not read yet. Returns `false`
     /// when none is left, so the caller can stop asking.
     pub fn scan_pending(&mut self) -> bool {
@@ -109,12 +129,15 @@ impl PathCache {
             .is_ok()
     }
 
-    /// The first `$PATH` directory holding `cmd`, which is the one Bash would run it
-    /// from (`0` syscalls: a binary search per directory).
+    /// Where Bash would take `cmd` from: `alias`, `function`, or the first `$PATH`
+    /// directory holding it (`0` syscalls: a binary search per directory).
     pub fn home_of(&self, cmd: &str) -> Option<&str> {
-        self.dirs
-            .iter()
-            .find(|d| d.names.binary_search_by(|n| n.as_str().cmp(cmd)).is_ok())
+        let shell = self.shell.iter().find(|d| d.names.iter().any(|n| n == cmd));
+        shell
+            .or_else(|| {
+                let has = |d: &&PathDir| d.names.binary_search_by(|n| n.as_str().cmp(cmd)).is_ok();
+                self.dirs.iter().find(has)
+            })
             .map(|d| d.path.as_str())
     }
 
@@ -143,7 +166,7 @@ impl PathCache {
 
     fn merge(&mut self) {
         let mut all = BTreeSet::new();
-        for name in self.dirs.iter().flat_map(|d| d.names.iter()) {
+        for name in self.shell.iter().chain(&self.dirs).flat_map(|d| &d.names) {
             all.insert(name.clone());
         }
         self.cmds = all.into_iter().collect();
