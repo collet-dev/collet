@@ -47,7 +47,7 @@ fn is_emphasized_byte(spans: &[ByteSpan], byte_pos: u32) -> bool {
         .any(|s| byte_pos >= s.start && byte_pos < s.end)
 }
 
-fn find_search_ranges(clean: &str, query: &str) -> Vec<(usize, usize)> {
+pub(crate) fn find_search_ranges(clean: &str, query: &str) -> Vec<(usize, usize)> {
     if query.is_empty() || clean.is_empty() {
         return Vec::new();
     }
@@ -81,7 +81,7 @@ fn collect_needle_ranges(hay: &[u8], needle: &[u8], out: &mut Vec<(usize, usize)
     }
 }
 
-fn search_match_index(ranges: &[(usize, usize)], byte_pos: usize) -> Option<usize> {
+pub(crate) fn search_match_index(ranges: &[(usize, usize)], byte_pos: usize) -> Option<usize> {
     ranges
         .iter()
         .position(|&(s, e)| byte_pos >= s && byte_pos < e)
@@ -204,7 +204,7 @@ fn resolve_code_cell_style(
     style
 }
 
-fn format_lineno(n: Option<u32>, width: u16) -> String {
+pub(crate) fn format_lineno(n: Option<u32>, width: u16) -> String {
     let w = usize::from(width);
     match n {
         Some(v) => format!("{v:>w$}"),

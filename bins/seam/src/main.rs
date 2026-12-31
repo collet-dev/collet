@@ -12,6 +12,7 @@ mod git_rename;
 mod git_tree;
 mod loop_tty;
 mod output;
+mod stdin_init;
 mod stdin_stream;
 
 use std::io::{self, Write};
@@ -22,16 +23,16 @@ use std::process::ExitCode;
 use collet_cli::{SEAM_SPEC, render_help, render_version, resolve_env_theme};
 use collet_diff::{
     DiffDocument, DiffSourceV1, DocumentKind, FileDiff, HexDocument, JsonStreamDoc, PlainDocument,
-    SeamUiConfig, StreamKind, apply_intraline_to_hunk, is_binary_blob, parse_unified_patch,
-    sniff_json_stream, sniff_stream_kind, split_lines,
+    PlainStyleMode, SeamUiConfig, StreamKind, apply_intraline_to_hunk, is_binary_blob,
+    parse_unified_patch, sniff_json_stream, sniff_stream_kind, split_lines,
 };
 use collet_schema::{
     EXIT_FAILURE, EXIT_NEGATIVE, EXIT_OK, EXIT_USAGE, ErrorEnvelope, ToolName, to_canonical_json,
 };
-use collet_term::{ColorTier, SemanticTokens, TermCaps, TermEnv};
+use collet_term::{ColorTier, SemanticTokens, TermCaps, TermEnv, has_ansi_sgr, has_man_overstrike};
 use rustix::fs::{AtFlags, Mode, OFlags, fstat, open, statat};
 
-use crate::cli::{CliConfig, OutputMode, parse_args};
+use crate::cli::{CliConfig, LensChoice, OutputMode, parse_args};
 use crate::git_loader::{load_git_diff, looks_like_git_revspec};
 use crate::git_rename::build_file_diff_from_bytes;
 use crate::git_tree::DiffOpts;
@@ -78,7 +79,50 @@ fn is_readable_target_at(cwd_fd: std::os::fd::BorrowedFd<'_>, path: &str) -> boo
     })
 }
 
+fn split_owned_lines(bytes: &[u8]) -> (Vec<Vec<u8>>, bool) {
+    let fl = split_lines(bytes);
+    let owned: Vec<Vec<u8>> = fl.lines.into_iter().map(<[u8]>::to_vec).collect();
+    (owned, fl.eof_newline)
+}
+
 fn build_doc_from_bytes(cfg: &CliConfig, title: &str, bytes: Vec<u8>) -> DocumentKind {
+    match cfg.flags.lens {
+        LensChoice::Hex => return DocumentKind::Hex(HexDocument::new(title, bytes)),
+        LensChoice::Man => {
+            let (owned, eof) = split_owned_lines(&bytes);
+            return DocumentKind::PlainText(PlainDocument::from_styled_lines(
+                title,
+                owned,
+                eof,
+                PlainStyleMode::Man,
+            ));
+        }
+        LensChoice::Styled => {
+            let (owned, eof) = split_owned_lines(&bytes);
+            return DocumentKind::PlainText(PlainDocument::from_styled_lines(
+                title,
+                owned,
+                eof,
+                PlainStyleMode::Styled,
+            ));
+        }
+        LensChoice::Plain => {
+            let (owned, eof) = split_owned_lines(&bytes);
+            return DocumentKind::PlainText(PlainDocument::new(title, owned, eof));
+        }
+        LensChoice::Diff => {
+            let files = parse_stdin_patch_with_intraline(&bytes);
+            return DocumentKind::Diff(DiffDocument::new(title, files));
+        }
+        LensChoice::Json => {
+            if let Some(jdoc) = JsonStreamDoc::parse(title, &bytes) {
+                return DocumentKind::JsonStream(jdoc);
+            }
+            let (owned, eof) = split_owned_lines(&bytes);
+            return DocumentKind::PlainText(PlainDocument::new(title, owned, eof));
+        }
+        LensChoice::Auto => {}
+    }
     if cfg.flags.hex || is_binary_blob(&bytes) {
         return DocumentKind::Hex(HexDocument::new(title, bytes));
     }
@@ -87,9 +131,26 @@ fn build_doc_from_bytes(cfg: &CliConfig, title: &str, bytes: Vec<u8>) -> Documen
     {
         return DocumentKind::JsonStream(jdoc);
     }
-    let fl = split_lines(&bytes);
-    let owned: Vec<Vec<u8>> = fl.lines.into_iter().map(<[u8]>::to_vec).collect();
-    DocumentKind::PlainText(PlainDocument::new(title, owned, fl.eof_newline))
+    if has_man_overstrike(&bytes) {
+        let (owned, eof) = split_owned_lines(&bytes);
+        return DocumentKind::PlainText(PlainDocument::from_styled_lines(
+            title,
+            owned,
+            eof,
+            PlainStyleMode::Man,
+        ));
+    }
+    if has_ansi_sgr(&bytes) {
+        let (owned, eof) = split_owned_lines(&bytes);
+        return DocumentKind::PlainText(PlainDocument::from_styled_lines(
+            title,
+            owned,
+            eof,
+            PlainStyleMode::Styled,
+        ));
+    }
+    let (owned, eof) = split_owned_lines(&bytes);
+    DocumentKind::PlainText(PlainDocument::new(title, owned, eof))
 }
 
 #[derive(Clone, Copy)]
@@ -150,13 +211,18 @@ fn parse_stdin_patch_with_intraline(raw: &[u8]) -> Vec<FileDiff> {
 }
 
 fn dispatch_stdin_inline(cfg: &CliConfig, raw: Vec<u8>, renv: RenderEnv) -> io::Result<bool> {
-    let doc = if cfg.flags.hex {
-        DocumentKind::Hex(HexDocument::new("stdin (hex)", raw))
-    } else if sniff_stream_kind(&raw) == StreamKind::UnifiedDiff {
+    let doc = if cfg.flags.lens == LensChoice::Auto
+        && sniff_stream_kind(&raw) == StreamKind::UnifiedDiff
+    {
         let files = parse_stdin_patch_with_intraline(&raw);
         DocumentKind::Diff(DiffDocument::new("stdin (patch)", files))
     } else {
-        build_doc_from_bytes(cfg, "stdin", raw)
+        let title = if cfg.flags.lens == LensChoice::Man {
+            "man"
+        } else {
+            "stdin"
+        };
+        build_doc_from_bytes(cfg, title, raw)
     };
     emit_inline(&doc, renv.cols, &renv.tokens, renv.tier)?;
     Ok(false)
@@ -180,7 +246,7 @@ fn dispatch_stdin_mode(cfg: &CliConfig, renv: RenderEnv) -> io::Result<bool> {
         );
     }
     let (doc, streamer) =
-        init_stdin_stream(stdin_fd, renv.clock, cfg.flags.hex, cfg.quit_if_one_screen)?;
+        init_stdin_stream(stdin_fd, renv.clock, cfg.flags.lens, cfg.quit_if_one_screen)?;
     let ui_cfg = SeamUiConfig {
         initial_mode: cfg.initial_mode,
         hide_sidebar: cfg.flags.no_sidebar,
@@ -287,7 +353,8 @@ fn run_with_caps(
         && cfg.targets.len() == 1
         && !cfg.staged
         && is_readable_target_at(cwd_fd, first)
-        && !looks_like_git_revspec(Path::new(&env.cwd), first)
+        && (cfg.flags.lens != LensChoice::Auto
+            || !looks_like_git_revspec(Path::new(&env.cwd), first))
     {
         return dispatch_single_file(cfg, cwd_fd, first, renv);
     }

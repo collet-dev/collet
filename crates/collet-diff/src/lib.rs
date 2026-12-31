@@ -30,6 +30,7 @@ pub mod render_inline;
 pub mod render_inline_table;
 mod render_panes;
 mod render_sidebar;
+mod render_styled;
 pub mod schema;
 pub mod syntax;
 pub mod syntax_contrast;
@@ -102,8 +103,8 @@ pub use syntax_contrast::{
 pub use syntax_tables::{LANG_SPECS, LangId, LangSpec, detect_language};
 pub use virtual_index::{
     BlockKind, BlockSummary, DiffDocument, DocumentKind, HunkEntry, MIN_SPLIT_COLS, PlainDocument,
-    SplitGeom, SplitRow, ViewMode, VirtualDocIndex, clamp_viewport_scroll, compute_split_geom,
-    lineno_gutter_width, next_hunk_index, prev_hunk_index, split_pair_hunk,
+    PlainStyleMode, SplitGeom, SplitRow, ViewMode, VirtualDocIndex, clamp_viewport_scroll,
+    compute_split_geom, lineno_gutter_width, next_hunk_index, prev_hunk_index, split_pair_hunk,
 };
 
 /// Crate version marker for workspace harness verification.

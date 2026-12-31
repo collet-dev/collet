@@ -133,7 +133,10 @@ private def auditedTheorems : List Name := [
   `Collet.Index.editor_undo_restores_text_and_cursor,
   `Collet.Index.completeness_unclosed_quote_incomplete,
   `Collet.Index.completeness_compound_balance,
-  -- Collet.Lens (RFC-0010 Laws L-IVa, L-IVb)
+  -- Collet.Lens (RFC-0010 Laws L-I, L-II, L-III, L-IVa, L-IVb)
+  `Collet.Lens.parseSafeSgr_hygiene,
+  `Collet.Lens.parseManOverstrike_sound,
+  `Collet.Lens.sniffLens_priority_sound,
   `Collet.Lens.selectRecords_membership,
   `Collet.Lens.projectCols_sound,
   `Collet.Lens.selectProjected_sound,
@@ -415,7 +418,16 @@ private def colletSpecs : List ClaimSpec := [
       `Collet.Index.completeness_compound_balance,
     ],
     mutants := ["M_IDX_06-single-quote-escape"] },
-  -- Collet.Lens (RFC-0010 Laws L-IVa, L-IVb calibration)
+  -- Collet.Lens (RFC-0010 Laws L-I..L-IVb calibration)
+  { fn := `Collet.Lens.parseSafeSgr,
+    theorems := [`Collet.Lens.parseSafeSgr_hygiene],
+    mutants := ["lens-safe-sgr"] },
+  { fn := `Collet.Lens.parseManOverstrike,
+    theorems := [`Collet.Lens.parseManOverstrike_sound],
+    mutants := ["lens-man-overstrike"] },
+  { fn := `Collet.Lens.sniffLens,
+    theorems := [`Collet.Lens.sniffLens_priority_sound],
+    mutants := ["lens-sniff-priority"] },
   { fn := `Collet.Lens.selectRecordsAux,
     theorems := [`Collet.Lens.selectRecords_membership],
     mutants := ["lens-select-records"] },

@@ -103,7 +103,7 @@ name = "Read a manual page"
 start_carrier = "ManDb"
 goal_carrier = "CoherentPagerView"
 max_k = 3
-expected_m7_pass = false
+expected_m7_pass = true
 expected_m9_pass = true
 chain = ["man.render", "seam.styled_pager"]
 

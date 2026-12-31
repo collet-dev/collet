@@ -20,10 +20,11 @@ use crate::render::SeamFrameMeta;
 use crate::render_inline_table::{
     paint_inline_table_section, push_styled, render_json_table_inline,
 };
+use crate::render_styled::render_styled_line_inline;
 use crate::syntax::{LineLexState, highlight_line};
 use crate::syntax_contrast::role_style;
 use crate::syntax_tables::LangId;
-use crate::virtual_index::{DocumentKind, PlainDocument};
+use crate::virtual_index::{DocumentKind, PlainDocument, PlainStyleMode};
 
 /// Render any [`DocumentKind`] inline for `stdout` with `SGR 39/49` terminal ground inheritance.
 #[must_use]
@@ -171,6 +172,15 @@ fn render_plain_inline(p: &PlainDocument, tokens: &SemanticTokens, tier: ColorTi
     let div_st = SgrStyle::fg(tokens.inks.border);
     let mut lex_st = LineLexState::NORMAL;
     for (idx, line) in p.lines.iter().enumerate() {
+        if p.style_mode != PlainStyleMode::Syntax {
+            let runs = p
+                .styled_runs
+                .get(idx)
+                .map_or(&[] as &[collet_term::StyleRun], Vec::as_slice);
+            render_styled_line_inline(&mut out, line, runs, p.style_mode, tokens, tier);
+            out.push('\n');
+            continue;
+        }
         let n = idx.saturating_add(1);
         push_styled(&mut out, &format!("{n:>5} "), num_st, tier);
         push_styled(&mut out, "│ ", div_st, tier);

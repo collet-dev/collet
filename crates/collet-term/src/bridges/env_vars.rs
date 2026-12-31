@@ -130,13 +130,17 @@ pub fn render_env_exports(tokens: &SemanticTokens, config_dir: &str) -> String {
     let rg_path = format!("{base}/ripgreprc");
     let glamour_path = format!("{base}/glamour.json");
 
-    let vars: [(&str, String); 8] = [
+    let vars: [(&str, String); 12] = [
         ("COLLET_THEME", theme_name.to_string()),
         ("LS_COLORS", ls_colors(tokens)),
         ("EZA_COLORS", eza_colors(tokens)),
         ("JQ_COLORS", jq_colors(tokens)),
         ("BAT_THEME", "ansi".to_string()),
         ("RIPGREP_CONFIG_PATH", rg_path),
+        ("PAGER", "seam -F".to_string()),
+        ("MANPAGER", "seam --man".to_string()),
+        ("BAT_PAGER", "seam -F".to_string()),
+        ("SYSTEMD_PAGER", "seam -F".to_string()),
         ("GH_PAGER", "seam -F".to_string()),
         ("GLAMOUR_STYLE", glamour_path),
     ];

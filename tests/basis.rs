@@ -472,10 +472,10 @@ fn basis_b2_tier1_cardinality_borrowed_giants_and_closure_audit() {
             &tools,
             &ops,
             MilestoneStatus::Shipped,
-            None,
+            Some("seam"),
         ),
         None,
-        "BFS must reject C4-violating bat.man_pager_incoherent at M7"
+        "BFS must reject C4-violating bat.man_pager_incoherent even when seam is excluded"
     );
 }
 
@@ -562,8 +562,8 @@ fn basis_b2_bfs_reachability_proves_18_at_m7_and_26_at_m9() {
     }
 
     assert_eq!(
-        m7_pass_count, 20,
-        "expected exactly 20 BFS-reachable shipped tasks (M8 Phase A #44)"
+        m7_pass_count, 21,
+        "expected exactly 21 BFS-reachable shipped tasks (M8 Phase A #44+#45)"
     );
     assert_eq!(
         m9_pass_count, 26,

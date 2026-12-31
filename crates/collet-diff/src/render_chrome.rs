@@ -14,7 +14,7 @@ use crate::json_doc::JsonViewMode;
 use crate::reducer::SeamState;
 use crate::render::{SeamFrameMeta, SeamHankoSpan};
 use crate::syntax_contrast::clamp_fg_for_bg;
-use crate::virtual_index::{DocumentKind, ViewMode};
+use crate::virtual_index::{DocumentKind, PlainStyleMode, ViewMode};
 
 /// Paint Row `0` Wada masthead with `SEAM` hanko stamp, source title, optional `--pick-hunk`
 /// dot map or JSONPath breadcrumb, active view pill, and right summary.
@@ -179,7 +179,11 @@ fn paint_masthead_view_tabs(
             ("Tree", j.view_mode == JsonViewMode::Tree),
             ("Table", j.view_mode == JsonViewMode::Table),
         ],
-        DocumentKind::PlainText(_) => vec![("Pager", true)],
+        DocumentKind::PlainText(p) => match p.style_mode {
+            PlainStyleMode::Man => vec![("Man", true)],
+            PlainStyleMode::Styled => vec![("Styled", true)],
+            PlainStyleMode::Syntax => vec![("Pager", true)],
+        },
     };
 
     let gap: u16 = if cols >= 100 { 2 } else { 1 };

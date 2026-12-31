@@ -31,11 +31,14 @@ pub mod seam_flags {
     pub const NO_COLOR: FlagId = FlagId(19);
     pub const HELP: FlagId = FlagId(20);
     pub const VERSION: FlagId = FlagId(21);
+    pub const MAN: FlagId = FlagId(22);
+    pub const LENS: FlagId = FlagId(23);
 }
 
 const COLOR_VALUES: &[&str] = &["auto", "always", "never"];
 const JSON_MODES: &[&str] = &["compact", "full"];
 const PAGING_MODES: &[&str] = &["never", "auto", "always"];
+const LENS_VALUES: &[&str] = &["auto", "diff", "styled", "man", "hex", "json", "plain"];
 
 const SEAM_ARGS: &[ArgSpec] = &[ArgSpec {
     name: "[TARGET...]",
@@ -83,6 +86,26 @@ const SEAM_FLAGS: &[FlagSpec] = &[
         value: ValueSpec::None,
         value_name: "",
         help: "Force O(1) 16-byte Hex inspector view",
+        group: HelpGroup::Mode,
+    },
+    FlagSpec {
+        id: seam_flags::MAN,
+        long: "man",
+        short: None,
+        aliases: &[],
+        value: ValueSpec::None,
+        value_name: "",
+        help: "Format manual page groff overstrike & SGR streams (MANPAGER)",
+        group: HelpGroup::Mode,
+    },
+    FlagSpec {
+        id: seam_flags::LENS,
+        long: "lens",
+        short: None,
+        aliases: &[],
+        value: ValueSpec::Required(ValueKind::Enum(LENS_VALUES)),
+        value_name: "<LENS>",
+        help: "Select presentation lens: auto | diff | styled | man | hex | json | plain",
         group: HelpGroup::Mode,
     },
     FlagSpec {

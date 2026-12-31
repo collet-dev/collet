@@ -355,6 +355,10 @@ mod tests {
             assert!(env_out.contains("JQ_COLORS="));
             assert!(env_out.contains("38;2;"));
             assert!(env_out.contains("BAT_THEME='ansi'"));
+            assert!(env_out.contains("PAGER='seam -F'"));
+            assert!(env_out.contains("MANPAGER='seam --man'"));
+            assert!(env_out.contains("BAT_PAGER='seam -F'"));
+            assert!(env_out.contains("SYSTEMD_PAGER='seam -F'"));
             assert!(env_out.contains("GH_PAGER='seam -F'"));
 
             let osc = terminal::osc_palette_sequences(&tokens);

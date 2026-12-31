@@ -494,10 +494,10 @@ audited_loc_extractor = false
 [[operator]]
 id = "seam.styled_pager"
 tool = "seam"
-command = "seam"
+command = "seam --man"
 input = "ManStream"
 output = "CoherentPagerView"
-status = "planned_m8"
+status = "shipped"
 plane = "H"
 effect = "read_only"
 scrapes_structured_prose = false

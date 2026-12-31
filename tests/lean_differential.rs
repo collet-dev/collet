@@ -7,10 +7,10 @@ use std::process::Command;
 
 use collet_diff::{
     BlockKind, BlockSummary, ContextRadius, DiffLine, EditOp, JsonStreamDoc, LineId, LineInterner,
-    LineOrigin, ViewMode, VirtualDocIndex, WhitespaceMode, apply_edit_script,
+    LineOrigin, StreamKind, ViewMode, VirtualDocIndex, WhitespaceMode, apply_edit_script,
     clamp_viewport_scroll, coalesce_hunks, compute_split_geom, diff_ids, hex_offset_to_row_col,
-    hex_row_col_to_offset, next_hunk_index, prev_hunk_index, slide_ambiguous_clusters, split_lines,
-    split_pair_hunk, trim_prefix_suffix_bytes,
+    hex_row_col_to_offset, next_hunk_index, prev_hunk_index, slide_ambiguous_clusters,
+    sniff_stream_kind, split_lines, split_pair_hunk, trim_prefix_suffix_bytes,
 };
 use collet_index::{
     Completeness, F_MAX_Q16, GIT_STATUS_MODIFIED, GitPromptWire, HALF_LIFE_MS, IncompleteReason,
@@ -26,9 +26,10 @@ use collet_proc::{
     tri_segment_bps, validate_cgroup_kill, verify_signal_target,
 };
 use collet_term::{
-    PaletteId, PromptBuilder, Rgb, SemanticTokens, SgrStyle, TabWidth, ansi16_palette_contrast_ok,
-    is_forbidden_control, next_tab_stop, relative_luminance_millionths, sanitize,
-    strip_readline_ignored, wada_palette_audit, wcag_contrast_x100,
+    PaletteId, PromptBuilder, Rgb, SemanticTokens, SgrStyle, StyleRun, TabWidth, TermColor,
+    ansi16_palette_contrast_ok, is_forbidden_control, next_tab_stop, parse_man_overstrike,
+    parse_safe_sgr, relative_luminance_millionths, sanitize, strip_readline_ignored,
+    wada_palette_audit, wcag_contrast_x100,
 };
 use collet_tests::vt_sim::VtLineSim;
 use collet_tui::{
@@ -2187,4 +2188,182 @@ fn diff_lens_select_records_and_projected_match_lean_oracle() {
             "L-IVb mismatch for delim={delim:?}, cols={cols:?}, chosen={chosen:?}"
         );
     }
+}
+
+fn encode_rust_sgr_color(c: TermColor) -> String {
+    match c {
+        TermColor::Default => "d".to_string(),
+        TermColor::Ansi16(idx) => format!("a{idx}"),
+        TermColor::Ansi256(idx) => format!("x{idx}"),
+        TermColor::Rgb(Rgb { r, g, b }) => format!("r{r}.{g}.{b}"),
+    }
+}
+
+fn encode_rust_style_runs(plain: &str, runs: &[StyleRun]) -> String {
+    if runs.is_empty() {
+        return "-".to_string();
+    }
+    let byte_to_char = |b: u32| {
+        plain
+            .get(..(b as usize).min(plain.len()))
+            .unwrap_or("")
+            .chars()
+            .count()
+    };
+    runs.iter()
+        .map(|r| {
+            let s = byte_to_char(r.start);
+            let e = byte_to_char(r.end);
+            let b = u8::from(r.style.bold);
+            let d = u8::from(r.style.dim);
+            let i = u8::from(r.style.italic);
+            let u = u8::from(r.style.underline);
+            let rv = u8::from(r.style.reverse);
+            format!(
+                "{s}:{e}:{}:{}:{b}{d}{i}{u}{rv}",
+                encode_rust_sgr_color(r.style.fg),
+                encode_rust_sgr_color(r.style.bg)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(";")
+}
+
+#[test]
+fn diff_lens_safe_sgr_man_overstrike_and_sniff_match_lean_oracle() {
+    // 1. L-I: parse_safe_sgr vs Collet.Lens.parseSafeSgr
+    let sgr_corpus = [
+        "",
+        "plain ascii 123",
+        "\x1b[1;31merror\x1b[0m: normal",
+        "\x1b[38;5;208morange\x1b[48;2;10;20;30mbg\x1b[39;49mplain",
+        "\x1b[2;3;4;7mall\x1b[22;23;24;27mnone",
+        "\x1b]0;evil-title\x07\x1b[2J\x1bP1$r\x1b\\\x1b[92mok\x1b[0m\u{202E}\x00\x07",
+        "col1\t\x1b[33mcol2\x1b[m",
+    ];
+    for sample in sgr_corpus {
+        let (plain, runs) = parse_safe_sgr(sample.as_bytes());
+        assert!(plain.chars().all(|c| !is_forbidden_control(c)));
+        for r in &runs {
+            assert!(r.start <= r.end && (r.end as usize) <= plain.len());
+        }
+        let rust_enc = format!(
+            "{}|{}",
+            encode_codepoints(&plain),
+            encode_rust_style_runs(&plain, &runs)
+        );
+        let lean_enc = run_oracle(&["lens".into(), "safe-sgr".into(), encode_codepoints(sample)]);
+        assert_eq!(rust_enc, lean_enc, "L-I mismatch for {sample:?}");
+    }
+
+    // 2. L-II: parse_man_overstrike vs Collet.Lens.parseManOverstrike
+    let man_corpus = [
+        "",
+        "N\x08NA\x08AM\x08ME\x08E",
+        "_\x08-_\x08v_\x08e_\x08r_\x08b_\x08o_\x08s_\x08e",
+        "+\x08o bullet o\x08+ item",
+        "A\x08A\x08A triple _\x08X\x08X mix",
+        "\x08leading and trailing\x08",
+        "\x1b[1;34mSEC\x1b[0m _\x08f_\x08l_\x08a_\x08g",
+    ];
+    for sample in man_corpus {
+        let (plain, runs) = parse_man_overstrike(sample.as_bytes());
+        assert!(plain.len() <= sample.len());
+        assert!(!plain.contains('\x08'));
+        assert!(plain.chars().all(|c| !is_forbidden_control(c)));
+        let rust_enc = format!(
+            "{}|{}",
+            encode_codepoints(&plain),
+            encode_rust_style_runs(&plain, &runs)
+        );
+        let lean_enc = run_oracle(&[
+            "lens".into(),
+            "man-overstrike".into(),
+            encode_codepoints(sample),
+        ]);
+        assert_eq!(rust_enc, lean_enc, "L-II mismatch for {sample:?}");
+    }
+
+    // 3. L-III: sniff_stream_kind vs Collet.Lens.sniffLens
+    let sniff_cases: &[(&[u8], [u8; 7], StreamKind, &str)] = &[
+        (b"\x00\x01ELF\x1b[31m", [1, 0, 0, 0, 0, 0, 1], StreamKind::BinaryHex, "binary"),
+        (b"{\"a\":1}\n", [0, 0, 0, 0, 1, 0, 0], StreamKind::JsonStream, "json"),
+        (
+            b"\x1b[1mdiff --git a/x.rs b/x.rs\x1b[0m\n\x1b[36m@@ -1 +1 @@\x1b[0m\n\x1b[31m-a\x1b[0m\n\x1b[32m+b\x1b[0m\n",
+            [0, 0, 0, 0, 0, 1, 1],
+            StreamKind::UnifiedDiff,
+            "unified-diff",
+        ),
+        (
+            b"\x1b[33mcommit deadbeef\x1b[0m\nAuthor: Dev\n\n    Subject\n",
+            [0, 0, 0, 0, 0, 0, 1],
+            StreamKind::Styled,
+            "styled",
+        ),
+        (
+            b"N\x08NA\x08AM\x08ME\x08E\n  collet - tools\n",
+            [0, 0, 0, 0, 0, 0, 1],
+            StreamKind::Styled,
+            "styled",
+        ),
+        (b"just plain text\n", [0, 0, 0, 0, 0, 0, 0], StreamKind::PlainText, "plain"),
+    ];
+    for &(sample, bits, expected_rust, expected_lean) in sniff_cases {
+        assert_eq!(sniff_stream_kind(sample), expected_rust);
+        let lean_out = run_oracle(&[
+            "lens".into(),
+            "sniff".into(),
+            bits[0].to_string(),
+            bits[1].to_string(),
+            bits[2].to_string(),
+            bits[3].to_string(),
+            bits[4].to_string(),
+            bits[5].to_string(),
+            bits[6].to_string(),
+        ]);
+        assert_eq!(lean_out, expected_lean);
+    }
+    // Verify RgJson/CargoJson/ColletLoc beat plain Json in Lean L-III oracle
+    assert_eq!(
+        run_oracle(&[
+            "lens".into(),
+            "sniff".into(),
+            "0".into(),
+            "1".into(),
+            "0".into(),
+            "0".into(),
+            "1".into(),
+            "0".into(),
+            "0".into()
+        ]),
+        "rg-json"
+    );
+    assert_eq!(
+        run_oracle(&[
+            "lens".into(),
+            "sniff".into(),
+            "0".into(),
+            "0".into(),
+            "1".into(),
+            "0".into(),
+            "1".into(),
+            "0".into(),
+            "0".into()
+        ]),
+        "cargo-json"
+    );
+    assert_eq!(
+        run_oracle(&[
+            "lens".into(),
+            "sniff".into(),
+            "0".into(),
+            "0".into(),
+            "0".into(),
+            "1".into(),
+            "1".into(),
+            "0".into(),
+            "0".into()
+        ]),
+        "collet-loc"
+    );
 }

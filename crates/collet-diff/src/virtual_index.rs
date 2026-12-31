@@ -3,6 +3,8 @@
 //!
 //! Pure (`effects = []`), `#![forbid(unsafe_code)]`, zero panics, zero unchecked indexing.
 
+use collet_term::{StyleRun, has_man_overstrike, parse_man_overstrike, parse_safe_sgr};
+
 use crate::hex::HexDocument;
 use crate::json_doc::JsonStreamDoc;
 use crate::model::{DiffLine, FileDiff, FilePayload, Hunk, LineOrigin};
@@ -137,7 +139,19 @@ fn detect_file_lang(f: &FileDiff) -> LangId {
     detect_language(Some(f.effective_path()), first_line)
 }
 
-/// Flat byte-arena plain-text / code pager payload for `DocumentKind::PlainText`.
+/// Presentation profile for [`PlainDocument`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PlainStyleMode {
+    /// Source code / plain text using lexical syntax highlighting (`styled_runs` empty).
+    #[default]
+    Syntax,
+    /// Pre-styled ANSI SGR stream (`git log --graph --stat --color=always`, `--help`, etc.).
+    Styled,
+    /// Manual page profile (`seam --man` / groff overstrike + SGR).
+    Man,
+}
+
+/// Flat byte-arena plain-text / code / styled pager payload for `DocumentKind::PlainText` (`7` fields <= 12).
 #[derive(Debug, Clone)]
 pub struct PlainDocument {
     pub title: String,
@@ -145,6 +159,18 @@ pub struct PlainDocument {
     pub lang: LangId,
     pub checkpoints: LexCheckpoints,
     pub eof_newline: bool,
+    pub styled_runs: Vec<Vec<StyleRun>>,
+    pub style_mode: PlainStyleMode,
+}
+
+fn parse_styled_line_pair(raw: &[u8], style_mode: PlainStyleMode) -> (Vec<u8>, Vec<StyleRun>) {
+    let no_cr = raw.strip_suffix(b"\r").unwrap_or(raw);
+    let (plain, runs) = if style_mode == PlainStyleMode::Man || has_man_overstrike(no_cr) {
+        parse_man_overstrike(no_cr)
+    } else {
+        parse_safe_sgr(no_cr)
+    };
+    (plain.into_bytes(), runs)
 }
 
 impl PlainDocument {
@@ -162,12 +188,49 @@ impl PlainDocument {
             lang,
             checkpoints,
             eof_newline,
+            styled_runs: Vec::new(),
+            style_mode: PlainStyleMode::Syntax,
         }
     }
 
-    /// Append streamed plain-text lines and refresh checkpoints incrementally.
+    /// Construct a styled (`Styled` or `Man`) pager document parsing safe SGR & overstrike
+    /// into stripped searchable `lines` plus parallel `styled_runs` (RFC-0010 §3.1).
+    #[must_use]
+    pub fn from_styled_lines(
+        title: impl Into<String>,
+        raw_lines: Vec<Vec<u8>>,
+        eof_newline: bool,
+        style_mode: PlainStyleMode,
+    ) -> Self {
+        let mut lines = Vec::with_capacity(raw_lines.len());
+        let mut styled_runs = Vec::with_capacity(raw_lines.len());
+        for raw in raw_lines {
+            let (plain, runs) = parse_styled_line_pair(&raw, style_mode);
+            lines.push(plain);
+            styled_runs.push(runs);
+        }
+        Self {
+            title: title.into(),
+            lines,
+            lang: LangId::PLAIN,
+            checkpoints: LexCheckpoints::build(LangId::PLAIN, &[]),
+            eof_newline,
+            styled_runs,
+            style_mode,
+        }
+    }
+
+    /// Append streamed plain-text or styled lines and refresh checkpoints incrementally.
     pub fn push_lines(&mut self, more: Vec<Vec<u8>>) {
         if more.is_empty() {
+            return;
+        }
+        if self.style_mode != PlainStyleMode::Syntax {
+            for raw in more {
+                let (plain, runs) = parse_styled_line_pair(&raw, self.style_mode);
+                self.lines.push(plain);
+                self.styled_runs.push(runs);
+            }
             return;
         }
         self.lines.extend(more);

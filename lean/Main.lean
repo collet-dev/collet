@@ -308,6 +308,33 @@ def parseFieldOp (s : String) : Option Collet.Canon.FieldOp :=
     | "CLR" => some .clear
     | _ => none
 
+def formatSgrColor : Collet.Lens.SgrColor → String
+  | .default => "d"
+  | .ansi16 idx => s!"a{idx}"
+  | .ansi256 idx => s!"x{idx}"
+  | .rgb r g b => s!"r{r}.{g}.{b}"
+
+def formatStyleRun (r : Collet.Lens.StyleRun) : String :=
+  let b := if r.style.bold then "1" else "0"
+  let d := if r.style.dim then "1" else "0"
+  let i := if r.style.italic then "1" else "0"
+  let u := if r.style.underline then "1" else "0"
+  let rv := if r.style.reverse then "1" else "0"
+  s!"{r.start}:{r.stop}:{formatSgrColor r.style.fg}:{formatSgrColor r.style.bg}:{b}{d}{i}{u}{rv}"
+
+def formatStyleRuns (runs : List Collet.Lens.StyleRun) : String :=
+  if runs.isEmpty then "-" else String.intercalate ";" (runs.map formatStyleRun)
+
+def formatLensKind : Collet.Lens.LensKind → String
+  | .binary => "binary"
+  | .rgJson => "rg-json"
+  | .cargoJson => "cargo-json"
+  | .colletLoc => "collet-loc"
+  | .json => "json"
+  | .unifiedDiff => "unified-diff"
+  | .styled => "styled"
+  | .plain => "plain"
+
 def main (args : List String) : IO UInt32 := do
   match args with
   | ["ping"] =>
@@ -634,6 +661,26 @@ def main (args : List String) : IO UInt32 := do
     let ops := opArgs.filterMap parseFieldOp
     let final := ops.foldl Collet.Canon.fieldStep init
     IO.println s!"{formatNatCsv final.chars}|{final.cursor}"
+    return 0
+  | "lens" :: "safe-sgr" :: [rawCsv] =>
+    let (plain, runs) := Collet.Lens.parseSafeSgr (parseCodepoints rawCsv)
+    IO.println s!"{formatCodepoints plain}|{formatStyleRuns runs}"
+    return 0
+  | "lens" :: "man-overstrike" :: [rawCsv] =>
+    let (plain, runs) := Collet.Lens.parseManOverstrike (parseCodepoints rawCsv)
+    IO.println s!"{formatCodepoints plain}|{formatStyleRuns runs}"
+    return 0
+  | "lens" :: "sniff" :: [bS, rgS, cgS, locS, jsS, udS, stS] =>
+    let sig : Collet.Lens.SniffSignals := {
+      isBinary := parseBool01 bS,
+      isRgJson := parseBool01 rgS,
+      isCargoJson := parseBool01 cgS,
+      isColletLoc := parseBool01 locS,
+      isJson := parseBool01 jsS,
+      isUnifiedDiffStripped := parseBool01 udS,
+      isStyled := parseBool01 stS,
+    }
+    IO.println (formatLensKind (Collet.Lens.sniffLens sig))
     return 0
   | "lens" :: "select-records" :: chosenCsv :: inputArgs =>
     let inputs := inputArgs.map fun s => String.ofList (parseCodepoints s)

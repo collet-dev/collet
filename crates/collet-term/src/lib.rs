@@ -10,6 +10,7 @@ pub mod contrast;
 mod palettes;
 pub mod prompt;
 pub mod sanitize;
+pub mod sgr;
 pub mod tokens;
 pub mod width;
 
@@ -26,6 +27,7 @@ pub use prompt::{
 pub use sanitize::{
     is_forbidden_control, sanitize, sanitize_expand_tabs, sanitize_with_placeholder,
 };
+pub use sgr::{StyleRun, has_ansi_sgr, has_man_overstrike, parse_man_overstrike, parse_safe_sgr};
 pub use tokens::{
     AccentTokens, InkTokens, ModeTokens, PaletteId, PlaneTokens, Rgb, SemanticTokens, SgrStyle,
     SyntaxTokens, TermColor, rgb_to_ansi16, rgb_to_ansi256,

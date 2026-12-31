@@ -32,7 +32,36 @@ pub struct CliConfig {
     pub pathspecs: Vec<String>,
 }
 
-/// Auxiliary CLI switches (`7` fields <= 12).
+/// Explicit lens override (`--lens=<name>`, `--man`, `--hex`, RFC-0010 §2.1).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum LensChoice {
+    #[default]
+    Auto,
+    Diff,
+    Styled,
+    Man,
+    Hex,
+    Json,
+    Plain,
+}
+
+impl LensChoice {
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "auto" => Some(Self::Auto),
+            "diff" => Some(Self::Diff),
+            "styled" => Some(Self::Styled),
+            "man" => Some(Self::Man),
+            "hex" => Some(Self::Hex),
+            "json" => Some(Self::Json),
+            "plain" => Some(Self::Plain),
+            _ => None,
+        }
+    }
+}
+
+/// Auxiliary CLI switches (`8` fields <= 12).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CliFlags {
     pub no_sidebar: bool,
@@ -42,6 +71,7 @@ pub struct CliFlags {
     pub pick_hunk: bool,
     pub hex: bool,
     pub locate: bool,
+    pub lens: LensChoice,
 }
 
 impl Default for CliConfig {
@@ -104,6 +134,20 @@ pub fn parse_args(args: &[String]) -> Result<CliConfig, UsageError> {
     cfg.flags.pick_hunk = parsed.has(seam_flags::PICK_HUNK);
     cfg.flags.hex = parsed.has(seam_flags::HEX);
     cfg.flags.locate = parsed.has(seam_flags::LOCATE);
+    if cfg.flags.hex {
+        cfg.flags.lens = LensChoice::Hex;
+    }
+    if parsed.has(seam_flags::MAN) {
+        cfg.flags.lens = LensChoice::Man;
+    }
+    if let Some(lens_name) = parsed.value(seam_flags::LENS)
+        && let Some(choice) = LensChoice::from_name(lens_name)
+    {
+        cfg.flags.lens = choice;
+        if choice == LensChoice::Hex {
+            cfg.flags.hex = true;
+        }
+    }
     cfg.theme = parsed.value(seam_flags::THEME).map(str::to_string);
 
     apply_output_mode(&parsed, &mut cfg);
@@ -160,5 +204,11 @@ mod tests {
 
         let help = parse_args(&["--help".into()]).expect("seam help");
         assert!(help.show_help);
+
+        let man = parse_args(&["--man".into()]).expect("seam --man");
+        assert_eq!(man.flags.lens, LensChoice::Man);
+
+        let styled = parse_args(&["--lens=styled".into()]).expect("seam --lens=styled");
+        assert_eq!(styled.flags.lens, LensChoice::Styled);
     }
 }

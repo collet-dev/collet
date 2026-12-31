@@ -2858,3 +2858,204 @@ fn m8_record_preserving_pick_and_gauge_ports_procs_jsonl_pipeline() {
     assert!(nul_out.status.success());
     assert_eq!(nul_out.stdout, b"weird\nname.txt\0");
 }
+
+#[test]
+fn m8_seam_man_overstrike_search_and_styled_git_log_vs_diff_pty() {
+    use std::io::Write as _;
+    use std::process::{Command, Stdio};
+
+    let seam = seam_bin_path();
+    let td = TempDir::new().expect("tempdir");
+
+    // 1. seam --man on groff overstrike fixture (inline + file arg + interactive PTY `/` search)
+    let man_fixture = concat!(
+        "N\x08NA\x08AM\x08ME\x08E\n",
+        "       collet - daily terminal instruments\n\n",
+        "S\x08SY\x08YN\x08NO\x08OP\x08PS\x08SI\x08IS\x08S\n",
+        "       seam [_\x08-_\x08-_\x08m_\x08a_\x08n] [+\x08o item]\n",
+    );
+    let man_path = td.path().join("collet.1.txt");
+    std::fs::write(&man_path, man_fixture).expect("write man fixture");
+
+    // 1a. MANPAGER="seam --man" with file argument & --inline preserves bold/underline, zero \b
+    let man_inline = Command::new(&seam)
+        .args(["--man", "--inline", "--color", "always"])
+        .arg(&man_path)
+        .output()
+        .expect("run seam --man --inline <file>");
+    assert!(man_inline.status.success());
+    let man_out = String::from_utf8(man_inline.stdout).expect("utf8 man inline");
+    assert!(
+        !man_out.contains('\x08'),
+        "raw backspace leaked: {man_out:?}"
+    );
+    assert!(
+        man_out.contains("\x1b[1"),
+        "expected bold SGR in man output: {man_out:?}"
+    );
+    assert!(
+        man_out.contains("\x1b[4"),
+        "expected underline SGR in man output: {man_out:?}"
+    );
+    assert!(man_out.contains("NAME") && man_out.contains("SYNOPSIS") && man_out.contains("--man"));
+    assert!(
+        man_out.contains('·'),
+        "expected bullet glyph in man output: {man_out:?}"
+    );
+
+    // 1b. Interactive PTY: piped stdin `seam --man`, search `/SYNOPSIS\r` finds stripped heading across c\bc
+    let pty_system = native_pty_system();
+    let pair = pty_system
+        .openpty(PtySize {
+            rows: 24,
+            cols: 100,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .expect("openpty seam --man");
+    let mut cmd = CommandBuilder::new("/bin/bash");
+    cmd.args([
+        "--noprofile",
+        "--norc",
+        "-c",
+        r#"cat "$2" | "$1" --man"#,
+        "bash",
+        seam.to_str().expect("utf8 seam"),
+        man_path.to_str().expect("utf8 man_path"),
+    ]);
+    cmd.env("TERM", "xterm-256color");
+    cmd.env("COLORTERM", "truecolor");
+    let mut child = pair.slave.spawn_command(cmd).expect("spawn seam --man");
+    drop(pair.slave);
+
+    let mut reader = pair.master.try_clone_reader().expect("clone reader");
+    let mut writer = pair.master.take_writer().expect("take writer");
+    let (tx, rx) = mpsc::channel::<Vec<u8>>();
+    let reader_handle = std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        loop {
+            match reader.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    if tx.send(buf[..n].to_vec()).is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+
+    let mut pty_bytes = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        if pty_bytes
+            .windows(b"SYNOPSIS".len())
+            .any(|w| w == b"SYNOPSIS")
+        {
+            break;
+        }
+        let rem = deadline.saturating_duration_since(Instant::now());
+        if let Ok(chunk) = rx.recv_timeout(rem.min(Duration::from_millis(200))) {
+            pty_bytes.extend_from_slice(&chunk);
+        }
+    }
+    assert!(
+        pty_bytes
+            .windows(b"SYNOPSIS".len())
+            .any(|w| w == b"SYNOPSIS"),
+        "expected stripped SYNOPSIS in seam --man PTY: {:?}",
+        String::from_utf8_lossy(&pty_bytes)
+    );
+    assert!(
+        pty_bytes.windows(b"Man".len()).any(|w| w == b"Man"),
+        "expected Man pill in masthead"
+    );
+
+    // Search for stripped word across c\bc overstrike (`SYNOPSIS`), confirm with Enter, then quit.
+    writer
+        .write_all(b"/SYNOPSIS\r")
+        .expect("write /SYNOPSIS search");
+    writer.flush().expect("flush");
+    let search_deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < search_deadline {
+        if pty_bytes
+            .windows(b"1 / 1 matches".len())
+            .any(|w| w == b"1 / 1 matches")
+        {
+            break;
+        }
+        if let Ok(chunk) = rx.recv_timeout(Duration::from_millis(100)) {
+            pty_bytes.extend_from_slice(&chunk);
+        }
+    }
+    assert!(
+        pty_bytes
+            .windows(b"1 / 1 matches".len())
+            .any(|w| w == b"1 / 1 matches"),
+        "expected /SYNOPSIS search hit '1 / 1 matches' across c\\bc overstrike: {:?}",
+        String::from_utf8_lossy(&pty_bytes)
+    );
+    writer.write_all(b"q").expect("quit seam --man");
+    writer.flush().expect("flush quit");
+    let status = child.wait().expect("wait seam --man");
+    assert!(status.success(), "seam --man exited non-zero: {status:?}");
+    drop(writer);
+    let _ = reader_handle.join();
+
+    // 2. Colored `git log --graph --stat` pipes into `seam --inline` as Styled (preserving ANSI colors)
+    let colored_log = "\x1b[33m* commit a1b2c3d\x1b[0m\n| Author: Dev\n|  src/lib.rs | 4 \x1b[32m+++\x1b[31m-\x1b[0m\n";
+    let mut log_child = Command::new(&seam)
+        .args(["--inline", "--color", "always"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("spawn seam on colored git log");
+    log_child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(colored_log.as_bytes())
+        .expect("write colored log");
+    let log_out = log_child.wait_with_output().expect("wait colored log");
+    assert!(log_out.status.success());
+    let log_str = String::from_utf8(log_out.stdout).expect("utf8 log out");
+    assert!(
+        log_str.contains("\x1b[33m")
+            && log_str.contains("\x1b[32m")
+            && log_str.contains("\x1b[31m"),
+        "Styled lens must preserve ANSI colors on git log --graph --stat: {log_str:?}"
+    );
+
+    // 3. Colored `git show --color=always` STILL parses as UnifiedDiff (NOT downgraded to Styled!)
+    let colored_show = concat!(
+        "\x1b[33mcommit deadbeef\x1b[0m\n",
+        "Author: Dev <dev@example.com>\n\n",
+        "    fix: keep diff view\n\n",
+        "\x1b[1mdiff --git a/a.rs b/a.rs\x1b[0m\n",
+        "\x1b[1m--- a/a.rs\x1b[0m\n",
+        "\x1b[1m+++ b/a.rs\x1b[0m\n",
+        "\x1b[36m@@ -1,2 +1,2 @@\x1b[0m\n",
+        "\x1b[31m-let x = 1;\x1b[0m\n",
+        "\x1b[32m+let x = 2;\x1b[0m\n",
+        " fn ok() {}\n",
+    );
+    let mut show_child = Command::new(&seam)
+        .args(["--inline", "--color", "always"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("spawn seam on colored git show");
+    show_child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(colored_show.as_bytes())
+        .expect("write colored show");
+    let show_out = show_child.wait_with_output().expect("wait colored show");
+    assert!(show_out.status.success());
+    let show_str = String::from_utf8(show_out.stdout).expect("utf8 show out");
+    assert!(
+        show_str.contains("a.rs  (+1 −1)") && show_str.contains("@@ -1,2 +1,2 @@"),
+        "colored git show must STILL classify and render as UnifiedDiff: {show_str:?}"
+    );
+}

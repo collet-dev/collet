@@ -12,18 +12,11 @@ pub enum StreamKind {
     UnifiedDiff,
     JsonStream,
     BinaryHex,
+    Styled,
     PlainText,
 }
 
-/// Sniff whether the opening chunk of a stream is a unified diff, binary payload, JSON/JSONL, or plain text.
-#[must_use]
-pub fn sniff_stream_kind(chunk: &[u8]) -> StreamKind {
-    if chunk.is_empty() {
-        return StreamKind::Unknown;
-    }
-    if crate::intern::is_binary_blob(chunk) {
-        return StreamKind::BinaryHex;
-    }
+fn has_unified_diff_header(chunk: &[u8]) -> bool {
     let mut saw_minus = false;
     for raw_line in chunk.split(|&b| b == b'\n').take(256) {
         let no_cr = raw_line.strip_suffix(b"\r").unwrap_or(raw_line);
@@ -34,16 +27,35 @@ pub fn sniff_stream_kind(chunk: &[u8]) -> StreamKind {
             || line.starts_with(b"GIT binary patch")
             || (line.starts_with(b"Binary files ") && line.ends_with(b" differ"))
         {
-            return StreamKind::UnifiedDiff;
+            return true;
         }
         if line.starts_with(b"--- ") {
             saw_minus = true;
         } else if saw_minus && line.starts_with(b"+++ ") {
-            return StreamKind::UnifiedDiff;
+            return true;
         }
+    }
+    false
+}
+
+/// Sniff opening stream chunk following strict Law `L-III` priority:
+/// `BinaryHex -> JsonStream -> UnifiedDiff (SGR-stripped) -> Styled -> PlainText`.
+#[must_use]
+pub fn sniff_stream_kind(chunk: &[u8]) -> StreamKind {
+    if chunk.is_empty() {
+        return StreamKind::Unknown;
+    }
+    if crate::intern::is_binary_blob(chunk) {
+        return StreamKind::BinaryHex;
     }
     if crate::json_doc::sniff_json_stream(chunk) {
         return StreamKind::JsonStream;
+    }
+    if has_unified_diff_header(chunk) {
+        return StreamKind::UnifiedDiff;
+    }
+    if collet_term::has_ansi_sgr(chunk) || collet_term::has_man_overstrike(chunk) {
+        return StreamKind::Styled;
     }
     StreamKind::PlainText
 }

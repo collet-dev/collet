@@ -320,6 +320,13 @@ impl SgrStyle {
         self
     }
 
+    /// Set underline attribute.
+    #[must_use]
+    pub const fn with_underline(mut self) -> Self {
+        self.underline = true;
+        self
+    }
+
     /// Append an ANSI SGR sequence for this style to `out`, respecting `tier`.
     ///
     /// Under [`ColorTier::NoColor`], color codes are never emitted; only structural

@@ -24,10 +24,11 @@ use crate::render_panes::{
     PaintCtx, fill_span, paint_plain_line, paint_split_diff_row, paint_unified_diff_line,
 };
 use crate::render_sidebar::paint_sidebar_dock;
+use crate::render_styled::paint_styled_plain_line;
 use crate::syntax_contrast::clamp_fg_for_bg;
 use crate::syntax_tables::LangId;
 use crate::virtual_index::{
-    BlockKind, BlockSummary, DocumentKind, SplitGeom, ViewMode, compute_split_geom,
+    BlockKind, BlockSummary, DocumentKind, PlainStyleMode, SplitGeom, ViewMode, compute_split_geom,
 };
 
 /// Declared solid focus hanko span painted in a `seam` frame (audited by `FrameAuditor` `INV-ACCENT`).
@@ -322,18 +323,27 @@ fn paint_virtual_block_row(
         DocumentKind::PlainText(p) => {
             if let BlockKind::PlainLines { line_start, .. } = target.blk.kind {
                 let li = line_start.saturating_add(target.inner) as usize;
+                let lineno = line_start.saturating_add(target.inner).saturating_add(1);
                 if let Some(raw) = p.lines.get(li) {
-                    let refs: Vec<&[u8]> = p.lines.iter().map(Vec::as_slice).collect();
-                    let st = p.checkpoints.state_at_line(&refs, li);
-                    paint_plain_line(
-                        grid,
-                        target.row,
-                        line_start.saturating_add(target.inner).saturating_add(1),
-                        raw,
-                        p.lang,
-                        st,
-                        ctx,
-                    );
+                    if p.style_mode != PlainStyleMode::Syntax {
+                        let runs = p
+                            .styled_runs
+                            .get(li)
+                            .map_or(&[] as &[collet_term::StyleRun], Vec::as_slice);
+                        paint_styled_plain_line(
+                            grid,
+                            target.row,
+                            lineno,
+                            raw,
+                            runs,
+                            p.style_mode,
+                            ctx,
+                        );
+                    } else {
+                        let refs: Vec<&[u8]> = p.lines.iter().map(Vec::as_slice).collect();
+                        let st = p.checkpoints.state_at_line(&refs, li);
+                        paint_plain_line(grid, target.row, lineno, raw, p.lang, st, ctx);
+                    }
                 }
             }
         }
