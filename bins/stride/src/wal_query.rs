@@ -26,6 +26,7 @@ struct LoadedCommand {
     last_cwd: String,
     last_repo_root: String,
     last_grove_id: String,
+    ok_count: u32,
 }
 
 /// Query and rank history candidates using integer Smith-Waterman-Gotoh + Q16.16 frecency.
@@ -81,7 +82,11 @@ pub fn query_history(
             last_seen_unix_ms: row.last_seen_ms,
             last_cwd: row.last_cwd,
         };
-        scored.push(ScoredHistoryRow { wire, positions });
+        scored.push(ScoredHistoryRow {
+            wire,
+            positions,
+            ok_count: row.ok_count,
+        });
     }
 
     scored.sort_by(|a, b| {
@@ -125,7 +130,7 @@ fn load_scoped_commands(
                 .prepare(
                     "SELECT DISTINCT c.cmd_id, c.cmd_text, c.has_redaction, c.exec_count, \
                      c.frecency_q16, c.last_seen_ms, c.last_exit_code, c.last_duration_ms, \
-                     c.last_cwd, c.last_repo_root, c.last_grove_id \
+                     c.last_cwd, c.last_repo_root, c.last_grove_id, c.ok_count \
                      FROM history_commands c \
                      INNER JOIN history_events e ON e.cmd_id = c.cmd_id \
                      WHERE e.session_id = ?1 \
@@ -139,7 +144,7 @@ fn load_scoped_commands(
                 .prepare(
                     "SELECT cmd_id, cmd_text, has_redaction, exec_count, frecency_q16, \
                      last_seen_ms, last_exit_code, last_duration_ms, last_cwd, \
-                     last_repo_root, last_grove_id \
+                     last_repo_root, last_grove_id, ok_count \
                      FROM history_commands WHERE last_cwd = ?1 ORDER BY last_seen_ms DESC",
                 )
                 .map_err(|e| format!("prepare cwd query failed: {e}"))?;
@@ -150,7 +155,7 @@ fn load_scoped_commands(
                 .prepare(
                     "SELECT cmd_id, cmd_text, has_redaction, exec_count, frecency_q16, \
                      last_seen_ms, last_exit_code, last_duration_ms, last_cwd, \
-                     last_repo_root, last_grove_id \
+                     last_repo_root, last_grove_id, ok_count \
                      FROM history_commands WHERE last_repo_root = ?1 ORDER BY last_seen_ms DESC",
                 )
                 .map_err(|e| format!("prepare repo query failed: {e}"))?;
@@ -161,7 +166,7 @@ fn load_scoped_commands(
                 .prepare(
                     "SELECT cmd_id, cmd_text, has_redaction, exec_count, frecency_q16, \
                      last_seen_ms, last_exit_code, last_duration_ms, last_cwd, \
-                     last_repo_root, last_grove_id \
+                     last_repo_root, last_grove_id, ok_count \
                      FROM history_commands ORDER BY last_seen_ms DESC",
                 )
                 .map_err(|e| format!("prepare global query failed: {e}"))?;
@@ -190,6 +195,7 @@ fn collect_loaded<P: rusqlite::Params>(
                 last_cwd: row.get(8)?,
                 last_repo_root: row.get(9)?,
                 last_grove_id: row.get(10)?,
+                ok_count: u32::try_from(row.get::<_, i64>(11)?).unwrap_or(0),
             })
         })
         .map_err(|e| format!("iterate history_commands failed: {e}"))?;

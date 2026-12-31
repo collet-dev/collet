@@ -12,7 +12,7 @@ use collet_tui::{
 use crate::drawer_keymap::{
     ACT_CYCLE_SCOPE, ACT_TOGGLE_OK_ONLY, STRIDE_DRAWER_KEYMAP, drawer_mode_for,
 };
-pub use crate::drawer_render::render_drawer_grid;
+pub use crate::drawer_render::{drawer_list_rows, render_drawer_grid};
 use crate::schema::HistoryScopeWire;
 
 /// Mode of the inline fuzzy drawer.
@@ -23,14 +23,22 @@ pub enum DrawerKind {
     Pick { multi: bool },
 }
 
-/// Single ranked candidate shown inside the inline drawer.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Single ranked candidate shown inside the inline drawer (`8` fields <= 12).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DrawerCandidate {
     pub id: u64,
     pub label: String,
+    /// Facts in the column right of the label, e.g. `   6.1s  9 min ago`.
     pub meta: String,
     pub score: u32,
     pub positions: Vec<u16>,
+    /// Failure mark before the label, e.g. `✗ 101`; empty when the command succeeded.
+    pub flag: String,
+    /// Where it ran, after `meta`; empty when that is the current folder.
+    pub place: String,
+    /// Facts about the selected candidate for the row under the list,
+    /// e.g. `ran 14 times · 2 failed · last exit 101`.
+    pub detail: String,
 }
 
 /// Outcome returned by [`DrawerState::handle_key`].
@@ -270,6 +278,7 @@ mod tests {
                     meta: "0  120ms".to_string(),
                     score: 100,
                     positions: vec![0, 1, 2, 3, 4],
+                    ..DrawerCandidate::default()
                 },
                 DrawerCandidate {
                     id: 2,
@@ -277,6 +286,7 @@ mod tests {
                     meta: "0  12ms".to_string(),
                     score: 50,
                     positions: vec![],
+                    ..DrawerCandidate::default()
                 },
             ],
             2,
@@ -306,16 +316,14 @@ mod tests {
                 DrawerCandidate {
                     id: 1,
                     label: "one".into(),
-                    meta: String::new(),
                     score: 10,
-                    positions: vec![],
+                    ..DrawerCandidate::default()
                 },
                 DrawerCandidate {
                     id: 2,
                     label: "two".into(),
-                    meta: String::new(),
                     score: 5,
-                    positions: vec![],
+                    ..DrawerCandidate::default()
                 },
             ],
             2,

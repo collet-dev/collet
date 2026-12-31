@@ -488,53 +488,76 @@ fn sample_tab_candidates() -> Vec<collet_index::CompletionItem> {
 fn sample_ctrl_r_drawer_state() -> collet_index::DrawerState {
     use collet_index::{DrawerCandidate, DrawerKind, DrawerState, HistoryScopeWire};
     let mut st = DrawerState::new(DrawerKind::History, "cargo test");
-    st.scope = HistoryScopeWire::Cwd;
-    st.exit_zero_only = true;
-    let items = vec![
-        DrawerCandidate {
-            id: 1,
-            label: "cargo test --workspace --all-targets".to_string(),
-            meta: "✓ 0  1.8s  4m ago".to_string(),
-            score: 980,
-            positions: vec![0, 1, 2, 3, 4, 6, 7, 8, 9],
-        },
-        DrawerCandidate {
-            id: 2,
-            label: "cargo test -p collet-proc -- --nocapture".to_string(),
-            meta: "✓ 0  0.6s  11m ago".to_string(),
-            score: 920,
-            positions: vec![0, 1, 2, 3, 4, 6, 7, 8, 9],
-        },
-        DrawerCandidate {
-            id: 3,
-            label: "cargo test -p collet-diff renders_100k_line_diff".to_string(),
-            meta: "✓ 0  0.4s  28m ago".to_string(),
-            score: 880,
-            positions: vec![0, 1, 2, 3, 4, 6, 7, 8, 9],
-        },
-        DrawerCandidate {
-            id: 4,
-            label: "cargo test -p collet-index --test lean_differential".to_string(),
-            meta: "✗ 101  0.9s  1h ago".to_string(),
-            score: 840,
-            positions: vec![0, 1, 2, 3, 4, 6, 7, 8, 9],
-        },
-        DrawerCandidate {
-            id: 5,
-            label: "cargo clippy --all-targets -- -D warnings && cargo test".to_string(),
-            meta: "✓ 0  4.2s  2h ago".to_string(),
-            score: 790,
-            positions: vec![45, 46, 47, 48, 49, 51, 52, 53, 54],
-        },
-        DrawerCandidate {
-            id: 6,
-            label: "cargo test --doc -p collet-term".to_string(),
-            meta: "✓ 0  0.3s  3h ago".to_string(),
-            score: 760,
-            positions: vec![0, 1, 2, 3, 4, 6, 7, 8, 9],
-        },
+    st.scope = HistoryScopeWire::Global;
+    let hit: Vec<u16> = vec![0, 1, 2, 3, 4, 6, 7, 8, 9];
+    // (command, failure mark, duration and age, folder, facts for the detail row)
+    let rows: [(&str, &str, &str, &str, &str); 7] = [
+        (
+            "cargo test --workspace --all-targets",
+            "",
+            " 1m12s  4 min ago",
+            "",
+            "ran 31 times",
+        ),
+        (
+            "cargo test -p collet-proc keymap",
+            "✗ 101",
+            "  6.1s  9 min ago",
+            "",
+            "ran 14 times · 2 failed · last exit 101",
+        ),
+        (
+            "cargo test -p collet-diff renders_100k_line_diff",
+            "",
+            "  0.4s  28 min ago",
+            "",
+            "ran 3 times",
+        ),
+        (
+            "cargo test -p collet-index --test lean_differential",
+            "✗ 1",
+            "  0.9s  1 h ago",
+            "~/workspace/tympan",
+            "ran once · last exit 1",
+        ),
+        (
+            "cargo test --doc -p collet-term",
+            "",
+            "  0.3s  3 h ago",
+            "",
+            "ran 2 times",
+        ),
+        (
+            "cargo test -p collet-tui -- --nocapture",
+            "",
+            " 12.8s  yesterday",
+            "~/workspace/tympan",
+            "ran 6 times · 1 failed",
+        ),
+        (
+            "cargo test --release --locked",
+            "",
+            " 3m40s  2 days ago",
+            "",
+            "ran 2 times",
+        ),
     ];
-    st.set_items(items, 2_840, 400);
+    let items = rows
+        .into_iter()
+        .zip(1u64..)
+        .map(|((label, flag, meta, place, detail), id)| DrawerCandidate {
+            id,
+            label: label.to_string(),
+            meta: meta.to_string(),
+            score: 1_000u32.saturating_sub(u32::try_from(id).unwrap_or(0)),
+            positions: hit.clone(),
+            flag: flag.to_string(),
+            place: place.to_string(),
+            detail: detail.to_string(),
+        })
+        .collect();
+    st.set_items(items, 37, 400);
+    st.cursor = 1;
     st
 }
 

@@ -302,7 +302,8 @@ fn build_history(parsed: &Parsed) -> Result<HistoryArgs, UsageError> {
         session_id: parsed.u64_val(stride_flags::SESSION),
         limit: parsed.usize_val(stride_flags::LIMIT).unwrap_or(50),
         inline: parsed.has(stride_flags::INLINE),
-        height: parsed.u16_val(stride_flags::HEIGHT).unwrap_or(10),
+        // Header, ten results, hairline, detail row and key rail.
+        height: parsed.u16_val(stride_flags::HEIGHT).unwrap_or(14),
         json: parsed.has(stride_flags::JSON),
         jsonl: parsed.has(stride_flags::JSONL),
         palette: flag_palette(parsed),

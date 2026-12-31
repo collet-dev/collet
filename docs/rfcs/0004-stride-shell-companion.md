@@ -769,14 +769,18 @@ error[E0308]: mismatched types in `crates/collet-index/src/frecency.rs:84:12`   
 
   TAREK  ~/workspace/collet main*  rust-1.98                                              4.1s · 14:36
 ▸ cargo test -p collet-index
-┌─ Ctrl-R History ── cargo tauten█ ────────────────────── [Ctrl-S: CWD+Global] [Ctrl-O: Exit 0 ✓] ──┐
-│ ▸ ✓   0   1.8s  cargo tauten check && cargo test --workspace                  ~/workspace/collet  │
-│   ✓   0   3.2s  cargo tauten proofs --package collet-index                    ~/workspace/collet  │
-│   ✓   0   0.9s  cargo tauten effects --no-extract --lock                      ~/workspace/collet  │
-│   ✓   0   2.1s  cargo tauten check -- --locked                                ~/workspace/cadence │
-│   ✓   0   0.4s  OPENAI_API_KEY=<REDACTED> cargo tauten check                  ~/workspace/collet  │
-└─ 5 / 11,482 unique (1.9 ms) · Enter/Tab: edit · Alt-Enter: run · Ctrl-S: scope · Esc: cancel ─────┘
+▌ history  ❯  cargo tauten█                                        here first, then everywhere · 2 of 5
+         cargo tauten check && cargo test --workspace                    1.8s  4 min ago
+▌ ✗ 101  cargo tauten proofs --package collet-index                      3.2s  9 min ago
+         cargo tauten effects --no-extract --lock                        0.9s  1 h ago
+         cargo tauten check -- --locked                                  2.1s  yesterday   ~/workspace/cadence
+         OPENAI_API_KEY=<REDACTED> cargo tauten check                    0.4s  2 days ago
+────────────────────────────────────────────────────────────────────────────────────────────────────────
+  cargo tauten proofs --package collet-index  ran 14 times · 2 failed · last exit 101
+   ↵  insert   Alt+↵  run   ^S  only this folder   ^O  hide failed   Esc  close
 ```
+
+The drawer shows up to ten results (`--height 14`). A failed command is marked `✗ <exit code>` as well as coloured, the folder appears only when it is not the current one, and the row under the list adds run and failure counts instead of repeating the selection (ADR-0007).
 
 ### 6.4 Keybinding Contract Summary
 
@@ -797,7 +801,7 @@ error[E0308]: mismatched types in `crates/collet-index/src/frecency.rs:84:12`   
 | **Vi Normal** | `u` / `Ctrl-R` | Undo / Redo across bounded 128-step edit stack |
 | **Vi Normal** | `/` | Open `SurfaceMode::InlineDrawer` fuzzy history search |
 | **`Ctrl-R` / `zi` Drawer** | `Up`/`Down` or `Ctrl-P`/`Ctrl-N` | Move selection in inline drawer |
-| **`Ctrl-R` / `zi` Drawer** | `Ctrl-S` / `Ctrl-O` | Cycle scope (`CWD+Global` $\to$ `CWD` $\to$ `Repo` $\to$ `Session`) / Toggle `Exit 0 Only` |
+| **`Ctrl-R` / `zi` Drawer** | `Ctrl-S` / `Ctrl-O` | Cycle scope (here first then everywhere $\to$ only this folder $\to$ only this repository $\to$ only this session) / hide or show failed commands |
 | **`Ctrl-R` / `zi` Drawer** | `Tab` / `Enter` / `Alt-Enter` / `Esc` | Load into 2D editor (`Tab`), configured accept (`Enter`), run now (`Alt-Enter`), cancel (`Esc`) |
 
 ### 6.5 Zero-Dead-Setting Configuration (`~/.config/collet/stride.toml`)

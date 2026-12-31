@@ -52,7 +52,9 @@ pub use doctor::{
     AdoptionClass, DoctorCheckV1, DoctorReportV1, DoctorStatus, DoctorSummaryV1, KIND_DOCTOR_V1,
     build_doctor_envelope, render_doctor_report, score_doctor_checks,
 };
-pub use drawer::{DrawerAction, DrawerCandidate, DrawerKind, DrawerState, render_drawer_grid};
+pub use drawer::{
+    DrawerAction, DrawerCandidate, DrawerKind, DrawerState, drawer_list_rows, render_drawer_grid,
+};
 pub use drawer_keymap::{STRIDE_DRAWER_KEYMAP, drawer_mode_for};
 pub use editor::{Cursor2D, EditorEffect, KeymapMode, LineEditor, ViOp, ViSubmode};
 pub use editor_view::{

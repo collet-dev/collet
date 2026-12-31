@@ -183,6 +183,7 @@ pub fn run_history_or_search(
             grove_id,
             session_id: cfg.session_id,
             now_ms,
+            home: env_snap.home_dir.clone(),
         };
         let outcome = run_history_drawer(
             &store,

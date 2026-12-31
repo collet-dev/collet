@@ -1,8 +1,10 @@
-//! Sanzo Wada `R1d` `CellGrid` renderer for [`DrawerState`] (RFC-0006 §3.3, Issue #30, #37).
+//! Sanzo Wada `R1d` `CellGrid` renderer for [`DrawerState`] (RFC-0006 §3.3, Issue #30, #37,
+//! ADR-0007).
 //!
-//! Applies the shared readable typographic measure `min(cols - 1, 124)` on ultrawide monitors,
-//! symmetric pill rhythm, top breathing row, semantic `ok`/`danger` exit-code badges, and a
-//! hairline-framed `planes.cursorline` preview strip above `KeycapRail`.
+//! Applies the shared readable typographic measure `min(cols - 1, 124)` on ultrawide monitors.
+//! Rows, top to bottom: the query header, the candidates and the `KeycapRail`. History adds
+//! a hairline and one row of facts about the selected command above the rail. A failed
+//! command carries a `✗` mark as well as the `danger` colour, so it also reads without colour.
 //! Strictly `effects = []`, `#![forbid(unsafe_code)]`, zero panics or slice indexing.
 
 use collet_term::{
@@ -15,6 +17,30 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::drawer::{DrawerCandidate, DrawerKind, DrawerState};
 use crate::drawer_keymap::{STRIDE_DRAWER_KEYMAP, drawer_mode_for};
 use crate::prompt::stride_measure_cols;
+use crate::schema::HistoryScopeWire;
+
+/// Widest `meta` and `place` columns, so a long folder never squeezes the command.
+const MAX_FACT_COLS: u16 = 28;
+/// The `place` column is dropped when the label would get fewer columns than this.
+const MIN_LABEL_COLS: u16 = 40;
+
+/// Number of candidate rows in a drawer `rows` tall: everything but the header, the
+/// `KeycapRail` and, for history from six rows up, the hairline and the detail row.
+///
+/// The key handler must scroll by this same number, or the selection leaves the list.
+#[must_use]
+pub const fn drawer_list_rows(kind: DrawerKind, rows: u16) -> u16 {
+    let height = if rows < 4 { 4 } else { rows };
+    if has_detail_row(kind, height) {
+        height.saturating_sub(4)
+    } else {
+        height.saturating_sub(2)
+    }
+}
+
+const fn has_detail_row(kind: DrawerKind, height: u16) -> bool {
+    matches!(kind, DrawerKind::History) && height >= 6
+}
 
 fn fill_row_width(grid: &mut CellGrid, row: u16, width: u16, style: SgrStyle) {
     let lim = width.min(grid.cols());
@@ -32,7 +58,71 @@ fn safe_accent_fg(raw: TermColor, bg: TermColor, tokens: &SemanticTokens) -> Ter
     tokens.inks.ink
 }
 
-/// Render [`DrawerState`] into a `cols x rows` [`CellGrid`] matching RFC-0006 `R1d` v0.2.1.
+fn text_cols(text: &str) -> u16 {
+    u16::try_from(display_width_sanitized(text)).unwrap_or(0)
+}
+
+/// Column positions shared by every candidate row, so facts line up down the list.
+#[derive(Debug, Clone, Copy)]
+struct RowCols {
+    label_col: u16,
+    label_w: u16,
+    meta_col: u16,
+    meta_w: u16,
+    place_col: u16,
+    place_w: u16,
+}
+
+fn plan_row_cols(items: &[DrawerCandidate], dw: u16) -> RowCols {
+    let widest = |pick: fn(&DrawerCandidate) -> &str| {
+        let cols = items.iter().map(|i| text_cols(pick(i))).max();
+        cols.unwrap_or(0).min(MAX_FACT_COLS)
+    };
+    let flag_w = widest(|i| &i.flag);
+    let label_col = if flag_w > 0 {
+        flag_w.saturating_add(4)
+    } else {
+        3
+    };
+    let right = dw.saturating_sub(if dw >= 60 { 2 } else { 1 });
+    let room = right.saturating_sub(label_col);
+    let meta_w = if dw < 36 {
+        0
+    } else {
+        widest(|i| &i.meta).min(room / 2)
+    };
+    let mut place_w = widest(|i| &i.place);
+    if room
+        < MIN_LABEL_COLS
+            .saturating_add(meta_w)
+            .saturating_add(place_w)
+            .saturating_add(4)
+    {
+        place_w = 0;
+    }
+    let place_col = right.saturating_sub(place_w);
+    let facts_col = if place_w > 0 {
+        place_col.saturating_sub(2)
+    } else {
+        right
+    };
+    let meta_col = facts_col.saturating_sub(meta_w);
+    let label_end = if meta_w > 0 {
+        meta_col.saturating_sub(2)
+    } else {
+        facts_col
+    };
+    RowCols {
+        label_col,
+        label_w: label_end.saturating_sub(label_col),
+        meta_col,
+        meta_w,
+        place_col,
+        place_w,
+    }
+}
+
+/// Render [`DrawerState`] into a `cols x rows` [`CellGrid`] matching RFC-0006 `R1d`.
 #[must_use]
 pub fn render_drawer_grid(
     state: &DrawerState,
@@ -52,44 +142,25 @@ pub fn render_drawer_grid(
     }
 
     let header_cursor_col = render_header_row(&mut grid, state, dw, tokens);
-    let has_div = height >= 5;
-    let has_preview = height >= 8;
-    let has_bottom_rule = height >= 10;
-    let has_top_pad = height >= 11;
-
-    if has_div {
-        paint_divider_row(&mut grid, 1, dw, tokens);
+    let list_rows = drawer_list_rows(state.kind, height);
+    let plan = plan_row_cols(&state.items, dw);
+    if state.items.is_empty() {
+        let muted = SgrStyle::fg(tokens.inks.muted).with_bg(tokens.planes.surface);
+        grid.put_str(3, 1, dw.saturating_sub(4), "nothing matches", muted);
     }
-    let list_top: u16 = if has_div {
-        if has_top_pad { 3 } else { 2 }
-    } else {
-        1
-    };
-    let footer_row = height.saturating_sub(1);
-    let preview_reserve: u16 = if has_preview && has_bottom_rule {
-        3
-    } else if has_preview {
-        2
-    } else {
-        0
-    };
-    let list_bottom = footer_row.saturating_sub(preview_reserve);
-    render_candidate_rows(
-        &mut grid,
-        state,
-        dw,
-        list_top,
-        list_bottom.saturating_sub(list_top),
-        tokens,
-    );
-
-    if has_preview {
-        paint_divider_row(&mut grid, list_bottom, dw, tokens);
-        let prev_row = list_bottom.saturating_add(1);
-        render_preview_row(&mut grid, state, dw, prev_row, tokens);
-        if has_bottom_rule {
-            paint_divider_row(&mut grid, prev_row.saturating_add(1), dw, tokens);
+    for r in 0..list_rows {
+        let idx = state.scroll.saturating_add(usize::from(r));
+        if let Some(item) = state.items.get(idx) {
+            let is_cur = idx == state.cursor;
+            let is_marked = state.is_marked(item.id);
+            let row = r.saturating_add(1);
+            render_one_candidate(&mut grid, row, dw, &plan, item, (is_cur, is_marked), tokens);
         }
+    }
+    let footer_row = height.saturating_sub(1);
+    if has_detail_row(state.kind, height) {
+        paint_divider_row(&mut grid, footer_row.saturating_sub(2), dw, tokens);
+        render_detail_row(&mut grid, state, dw, footer_row.saturating_sub(1), tokens);
     }
     render_footer_row(&mut grid, state, dw, footer_row, tokens);
 
@@ -122,10 +193,10 @@ fn render_header_row(
     grid.set(0, 0, "▌", SgrStyle::fg(tokens.accents.focus).with_bg(bg));
 
     let title = match state.kind {
-        DrawerKind::History => "stride hist",
-        DrawerKind::Jump => "stride jump",
-        DrawerKind::Pick { multi: false } => "stride pick",
-        DrawerKind::Pick { multi: true } => "stride pick*",
+        DrawerKind::History => "history",
+        DrawerKind::Jump => "jump",
+        DrawerKind::Pick { multi: false } => "pick",
+        DrawerKind::Pick { multi: true } => "pick*",
     };
     let mut col: u16 = 2;
     col = col.saturating_add(grid.put_str(col, 0, dw.saturating_sub(col), title, accent));
@@ -142,6 +213,8 @@ fn render_header_row(
     col.saturating_add(cur_vis.min(query_budget))
 }
 
+/// Say in words which history is searched and where the selection stands in it
+/// (`here first, then everywhere · 2 of 37`). Returns the columns used.
 fn paint_header_pills_and_counts(
     grid: &mut CellGrid,
     state: &DrawerState,
@@ -149,145 +222,52 @@ fn paint_header_pills_and_counts(
     min_col: u16,
     tokens: &SemanticTokens,
 ) -> u16 {
-    let bg = tokens.planes.raised;
-    let pill_bg = tokens.planes.surface;
     let r_margin: u16 = if dw >= 60 { 2 } else { 1 };
-    let count_txt = format!("{} / {}", state.items.len(), state.total_source);
-    let count_w = u16::try_from(display_width_sanitized(&count_txt)).unwrap_or(0);
-    let mut rx = dw.saturating_sub(r_margin);
-    if rx <= min_col.saturating_add(count_w) {
-        return 0;
-    }
-    rx = rx.saturating_sub(count_w);
-    grid.put_str(
-        rx,
-        0,
-        count_w,
-        &count_txt,
-        SgrStyle::fg(tokens.inks.muted).with_bg(bg),
-    );
-    let mut used = count_w.saturating_add(r_margin);
-
-    if state.kind == DrawerKind::History {
-        if state.exit_zero_only && rx > min_col.saturating_add(6) {
-            rx = rx.saturating_sub(6);
-            grid.put_str(
-                rx,
-                0,
-                4,
-                " ok ",
-                SgrStyle::fg(tokens.accents.ok).with_bg(pill_bg).with_bold(),
-            );
-            used = used.saturating_add(6);
-        }
-        let scope_pill = format!(" {} ", state.scope.label());
-        let sw = u16::try_from(display_width_sanitized(&scope_pill)).unwrap_or(0);
-        if rx > min_col.saturating_add(sw).saturating_add(2) {
-            rx = rx.saturating_sub(sw.saturating_add(2));
-            grid.put_str(
-                rx,
-                0,
-                sw,
-                &scope_pill,
-                SgrStyle::fg(tokens.accents.focus)
-                    .with_bg(pill_bg)
-                    .with_bold(),
-            );
-            used = used.saturating_add(sw).saturating_add(2);
-        }
-    }
-    used
-}
-
-fn render_candidate_rows(
-    grid: &mut CellGrid,
-    state: &DrawerState,
-    dw: u16,
-    list_top: u16,
-    list_rows: u16,
-    tokens: &SemanticTokens,
-) {
-    let mut r: u16 = 0;
-    while r < list_rows {
-        let row = list_top.saturating_add(r);
-        let item_idx = state.scroll.saturating_add(usize::from(r));
-        if let Some(item) = state.items.get(item_idx) {
-            let is_cur = item_idx == state.cursor;
-            let is_marked = state.is_marked(item.id);
-            render_one_candidate(grid, row, dw, item, is_cur, is_marked, tokens);
-        }
-        r = r.saturating_add(1);
-    }
-}
-
-/// Split a meta string into `(optional semantic exit badge, remaining meta)`.
-fn split_exit_badge(meta: &str) -> (Option<(&str, bool)>, &str) {
-    let trimmed = meta.trim_start();
-    let is_ok = trimmed.starts_with('✓');
-    let is_err = trimmed.starts_with('✗');
-    if !is_ok && !is_err {
-        return (None, meta);
-    }
-    if let Some(idx) = trimmed.find("  ") {
-        let badge = trimmed.get(..idx).unwrap_or(trimmed);
-        let rest = trimmed.get(idx..).unwrap_or("");
-        (Some((badge, is_ok)), rest)
+    let count_txt = if state.kind == DrawerKind::History {
+        let at = state.cursor.saturating_add(1).min(state.items.len());
+        format!("{at} of {}", state.total_source)
     } else {
-        (Some((trimmed, is_ok)), "")
-    }
-}
-
-fn paint_semantic_meta(
-    grid: &mut CellGrid,
-    span: (u16, u16, u16),
-    meta: &str,
-    bg: TermColor,
-    is_cur: bool,
-    tokens: &SemanticTokens,
-) {
-    let (row, right_excl, max_w) = span;
-    let fit = cut::fit(CutMode::Back, usize::from(max_w), meta);
-    let mw = u16::try_from(display_width_sanitized(&fit)).unwrap_or(0);
-    let start = right_excl.saturating_sub(mw);
-    let rest_st = if is_cur {
-        SgrStyle::fg(tokens.inks.secondary).with_bg(bg)
-    } else {
-        SgrStyle::fg(tokens.inks.muted).with_bg(bg)
+        format!("{} / {}", state.items.len(), state.total_source)
     };
-    let (badge_opt, rest) = split_exit_badge(&fit);
-    if let Some((badge, is_ok)) = badge_opt {
-        let raw_fg = if is_ok {
-            tokens.accents.ok
-        } else {
-            tokens.accents.danger
+    let scope_txt = if state.kind == DrawerKind::History {
+        let scope = match state.scope {
+            HistoryScopeWire::Global => "here first, then everywhere",
+            HistoryScopeWire::Cwd => "only this folder",
+            HistoryScopeWire::Repo => "only this repository",
+            HistoryScopeWire::Session => "only this session",
         };
-        let fg = safe_accent_fg(raw_fg, bg, tokens);
-        let mut bst = SgrStyle::fg(fg).with_bg(bg);
-        if is_cur || !is_ok {
-            bst = bst.with_bold();
-        }
-        let bw = grid.put_str(start, row, mw, badge, bst);
-        if !rest.is_empty() {
-            grid.put_str(
-                start.saturating_add(bw),
-                row,
-                mw.saturating_sub(bw),
-                rest,
-                rest_st,
-            );
-        }
+        let hidden = if state.exit_zero_only {
+            ", failed hidden"
+        } else {
+            ""
+        };
+        format!("{scope}{hidden} · {count_txt}")
     } else {
-        grid.put_str(start, row, mw, &fit, rest_st);
-    }
+        String::new()
+    };
+    // The scope wording gives way before the count does, and both before the query.
+    let fits = |text: &str| min_col.saturating_add(text_cols(text)).saturating_add(12) < dw;
+    let shown = if !scope_txt.is_empty() && fits(&scope_txt) {
+        scope_txt
+    } else if min_col.saturating_add(text_cols(&count_txt)) < dw.saturating_sub(r_margin) {
+        count_txt
+    } else {
+        return 0;
+    };
+    let shown_w = text_cols(&shown);
+    let rx = dw.saturating_sub(r_margin).saturating_sub(shown_w);
+    let style = SgrStyle::fg(tokens.inks.muted).with_bg(tokens.planes.raised);
+    grid.put_str(rx, 0, shown_w, &shown, style);
+    shown_w.saturating_add(r_margin)
 }
 
 fn render_one_candidate(
     grid: &mut CellGrid,
     row: u16,
     dw: u16,
+    plan: &RowCols,
     item: &DrawerCandidate,
-    is_cur: bool,
-    is_marked: bool,
+    (is_cur, is_marked): (bool, bool),
     tokens: &SemanticTokens,
 ) {
     let bg = if is_cur {
@@ -300,10 +280,15 @@ fn render_one_candidate(
     } else {
         SgrStyle::fg(tokens.inks.secondary).with_bg(bg)
     };
-    let hi_style = if is_cur {
-        SgrStyle::fg(tokens.inks.ink).with_bg(bg).with_bold()
+    // Matched letters are bold and underlined, so they also show without colour.
+    let hi_style = SgrStyle::fg(tokens.inks.ink)
+        .with_bg(bg)
+        .with_bold()
+        .with_underline();
+    let fact_style = if is_cur {
+        text_style
     } else {
-        SgrStyle::fg(tokens.accents.focus).with_bg(bg).with_bold()
+        SgrStyle::fg(tokens.inks.muted).with_bg(bg)
     };
     fill_row_width(grid, row, dw, text_style);
 
@@ -313,80 +298,72 @@ fn render_one_candidate(
     if is_marked {
         grid.set(1, row, "*", hi_style);
     }
-    let col: u16 = 3;
-    let r_margin: u16 = if dw >= 60 { 2 } else { 1 };
-    let meta_budget = if item.meta.is_empty() || dw < 36 {
-        0
-    } else {
-        24u16.min(dw / 3)
-    };
-    let label_budget = dw.saturating_sub(col).saturating_sub(if meta_budget > 0 {
-        meta_budget.saturating_add(r_margin).saturating_add(2)
-    } else {
-        r_margin
-    });
+    if !item.flag.is_empty() {
+        let fg = safe_accent_fg(tokens.accents.danger, bg, tokens);
+        let flag_w = plan.label_col.saturating_sub(4);
+        let flag = cut::fit_back(usize::from(flag_w), &item.flag);
+        grid.put_str(
+            2,
+            row,
+            flag_w,
+            &flag,
+            SgrStyle::fg(fg).with_bg(bg).with_bold(),
+        );
+    }
     draw_highlighted_label(
         grid,
-        col,
+        plan.label_col,
         row,
-        label_budget,
+        plan.label_w,
         &item.label,
         &item.positions,
         text_style,
         hi_style,
     );
-
-    if meta_budget > 0 {
-        paint_semantic_meta(
-            grid,
-            (row, dw.saturating_sub(r_margin), meta_budget),
-            &item.meta,
-            bg,
-            is_cur,
-            tokens,
+    if plan.meta_w > 0 {
+        let meta = cut::fit_back(usize::from(plan.meta_w), &item.meta);
+        grid.put_str(plan.meta_col, row, plan.meta_w, &meta, fact_style);
+    }
+    if plan.place_w > 0 && !item.place.is_empty() {
+        let place = cut::fit_front(usize::from(plan.place_w), &item.place);
+        let fg = safe_accent_fg(tokens.accents.info, bg, tokens);
+        grid.put_str(
+            plan.place_col,
+            row,
+            plan.place_w,
+            &place,
+            SgrStyle::fg(fg).with_bg(bg),
         );
     }
 }
 
-fn render_preview_row(
+/// One row under the list for the selected candidate: its full text, which the list may
+/// have cut, and the facts the list has no column for. It never repeats the list row.
+fn render_detail_row(
     grid: &mut CellGrid,
     state: &DrawerState,
     dw: u16,
     row: u16,
     tokens: &SemanticTokens,
 ) {
-    let bg = tokens.planes.cursorline;
-    let lbl_st = SgrStyle::fg(tokens.inks.muted).with_bg(bg).with_bold();
-    let ink_st = SgrStyle::fg(tokens.inks.ink).with_bg(bg);
-    fill_row_width(grid, row, dw, ink_st);
-
+    let bg = tokens.planes.surface;
+    let muted = SgrStyle::fg(tokens.inks.muted).with_bg(bg);
     let Some(sel) = state.items.get(state.cursor) else {
-        grid.put_str(2, row, dw.saturating_sub(4), "no matching entries", lbl_st);
         return;
     };
-    grid.put_str(2, row, 8, "selected", lbl_st);
-    let r_margin: u16 = if dw >= 60 { 2 } else { 1 };
-    let meta_clean = sanitize(&sel.meta);
-    let meta_w = u16::try_from(display_width_sanitized(&meta_clean)).unwrap_or(0);
-    let show_meta = meta_w > 0 && dw >= meta_w.saturating_add(26);
-    let cmd_avail = dw.saturating_sub(12).saturating_sub(if show_meta {
-        meta_w.saturating_add(r_margin).saturating_add(3)
-    } else {
-        r_margin
-    });
-    if cmd_avail > 0 {
-        let fitted = cut::fit_back(usize::from(cmd_avail), &sanitize(&sel.label));
-        grid.put_str(12, row, cmd_avail, &fitted, ink_st);
-    }
-    if show_meta {
-        paint_semantic_meta(
-            grid,
-            (row, dw.saturating_sub(r_margin), meta_w),
-            &meta_clean,
-            bg,
-            false,
-            tokens,
-        );
+    let room = dw.saturating_sub(if dw >= 60 { 4 } else { 3 });
+    // The facts get half the row, or whatever a short command leaves free.
+    let spare = room.saturating_sub(text_cols(&sel.label).saturating_add(2));
+    let detail = cut::fit_back(usize::from(spare.max(room / 2)), &sel.detail);
+    let detail_w = text_cols(&detail);
+    let gap: u16 = if detail_w > 0 { 2 } else { 0 };
+    let label_w = room.saturating_sub(detail_w).saturating_sub(gap);
+    let label = cut::fit_back(usize::from(label_w), &sel.label);
+    let ink = SgrStyle::fg(tokens.inks.ink).with_bg(bg).with_bold();
+    let used = grid.put_str(2, row, label_w, &label, ink);
+    if detail_w > 0 {
+        let col = used.saturating_add(2).saturating_add(gap);
+        grid.put_str(col, row, detail_w, &detail, muted);
     }
 }
 
@@ -434,12 +411,30 @@ fn render_footer_row(
     let bg = tokens.planes.surface;
     fill_row_width(grid, row, dw, SgrStyle::fg(tokens.inks.muted).with_bg(bg));
     let mode = drawer_mode_for(state.kind);
-    let chords = STRIDE_DRAWER_KEYMAP.footer_chords(mode);
+    let mut chords = STRIDE_DRAWER_KEYMAP.footer_chords(mode);
+    // In history, `^S` and `^O` say what the next press does instead of naming a setting.
+    for chord in &mut chords {
+        match chord.key {
+            "^S" => {
+                let next = match state.scope {
+                    HistoryScopeWire::Global => "only this folder",
+                    HistoryScopeWire::Cwd => "only this repository",
+                    HistoryScopeWire::Repo => "only this session",
+                    HistoryScopeWire::Session => "everywhere",
+                };
+                chord.label = next;
+                chord.short_label = next.strip_prefix("only ");
+            }
+            "^O" if state.exit_zero_only => chord.label = "show failed",
+            _ => {}
+        }
+    }
+    // `Esc` closes the rail, as it does under the completion list.
+    chords.sort_by_key(|chord| chord.key == "Esc");
     let right_text: Option<&'static str> = match state.kind {
-        DrawerKind::History => Some("SQLite WAL · FTS5"),
         DrawerKind::Jump => Some("frecency"),
         DrawerKind::Pick { multi: true } => Some("multi"),
-        DrawerKind::Pick { multi: false } => None,
+        DrawerKind::History | DrawerKind::Pick { multi: false } => None,
     };
     let r_margin: u16 = if dw >= 60 { 2 } else { 1 };
     let right_w = right_text.map_or(0, |s| {

@@ -462,7 +462,7 @@ fn vt_sim_proves_issue_31_gaugeog_bug_eliminated_and_inline_drawer_clean() {
     // InlineDrawer must never emit alt-screen or clear-screen.
     let mut drawer_vt = VtLineSim::new(40, 6);
     let mut drawer = CellGrid::new(40, 3);
-    drawer.put_str(0, 0, 40, "▌ stride hist ❯ cargo", SgrStyle::PLAIN);
+    drawer.put_str(0, 0, 40, "▌ history ❯ cargo", SgrStyle::PLAIN);
     let mut drawer_bytes = Vec::new();
     diff_frames(
         None,

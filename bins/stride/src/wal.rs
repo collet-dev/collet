@@ -158,6 +158,8 @@ pub struct HistoryQueryParams<'a> {
 pub struct ScoredHistoryRow {
     pub wire: HistoryItemWire,
     pub positions: Vec<u16>,
+    /// Runs that exited `0`; `exec_count - ok_count` runs failed.
+    pub ok_count: u32,
 }
 
 /// Synchronous SQLite WAL history & directory-frecency store.

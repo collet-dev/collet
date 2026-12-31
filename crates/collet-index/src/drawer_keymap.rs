@@ -77,7 +77,7 @@ const DRAWER_ENTRIES: &[BindingEntry] = &[
         "↵",
         "insert",
     )
-    .with_footer(FooterHint::new("↵", "insert", Some("ok"), 0, M_HISTORY)),
+    .with_footer(FooterHint::new("↵", "insert", None, 0, M_HISTORY)),
     BindingEntry::canon(
         M_JUMP,
         KeyPress::plain(KeyCode::Enter),
@@ -118,33 +118,32 @@ const DRAWER_ENTRIES: &[BindingEntry] = &[
         "^S",
         "scope",
     )
-    .with_footer(FooterHint::new("^S", "scope", Some("scp"), 1, M_HISTORY)),
+    .with_footer(FooterHint::new("^S", "scope", None, 1, M_HISTORY)),
     BindingEntry::local(
         M_HISTORY,
         KeyPress::ctrl('o'),
         Intent::Local(ACT_TOGGLE_OK_ONLY),
         "^O",
-        "ok-only",
+        "hide failed",
     )
-    .with_footer(FooterHint::new("^O", "ok-only", Some("ok"), 2, M_HISTORY)),
-    // --- Field delete-word (`Ctrl-W`) surfaced in History footer ---
+    .with_footer(FooterHint::new("^O", "hide failed", None, 2, M_HISTORY)),
+    // --- Field delete-word (`Ctrl-W`) ---
     BindingEntry::canon(
         M_ALL,
         KeyPress::ctrl('w'),
         Intent::Local(CANON_DELETE_WORD),
         "^W",
         "del word",
-    )
-    .with_footer(FooterHint::new("^W", "del word", Some("del"), 2, M_HISTORY)),
+    ),
     // --- Canon Cancel / Quit ---
     BindingEntry::canon(
         M_ALL,
         KeyPress::plain(KeyCode::Escape),
         Intent::Back,
         "Esc",
-        "cancel",
+        "close",
     )
-    .with_footer(FooterHint::new("Esc", "cancel", Some("esc"), 0, M_ALL)),
+    .with_footer(FooterHint::new("Esc", "close", None, 0, M_ALL)),
     BindingEntry::canon(M_ALL, KeyPress::ctrl('g'), Intent::Back, "^G", "cancel"),
     BindingEntry::canon(M_ALL, KeyPress::ctrl('c'), Intent::Quit, "^C", "quit"),
     // --- Canon Query motion ---

@@ -1332,10 +1332,7 @@ fn stride_pick_inline_drawer_pty_preserves_scrollback_and_clean_stdout() {
 
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut pty_bytes = Vec::new();
-    while !pty_bytes
-        .windows(b"stride pick".len())
-        .any(|w| w == b"stride pick")
-    {
+    while !pty_bytes.windows(b"pick*".len()).any(|w| w == b"pick*") {
         let left = deadline
             .checked_duration_since(Instant::now())
             .expect("deadline");
@@ -1446,10 +1443,7 @@ fn stride_ctrl_r_inline_drawer_pty_preserves_scrollback() {
 
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut pty_bytes = Vec::new();
-    while !pty_bytes
-        .windows(b"stride hist".len())
-        .any(|w| w == b"stride hist")
-    {
+    while !pty_bytes.windows(b"history".len()).any(|w| w == b"history") {
         let left = deadline
             .checked_duration_since(Instant::now())
             .expect("deadline");

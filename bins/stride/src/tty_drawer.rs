@@ -3,15 +3,14 @@
 
 use collet_index::{
     DrawerAction, DrawerCandidate, DrawerKind, DrawerState, HistoryScopeWire, PickRecord,
-    eval_query, format_duration_ms, render_drawer_grid,
+    drawer_list_rows, eval_query, format_duration_ms, relative_age, render_drawer_grid,
 };
 use collet_term::{ColorTier, SemanticTokens};
 use collet_tty::TtyGuard;
 use collet_tui::{CellGrid, InputEvent, KeyDecoder, SurfaceMode, ViewportHeight, diff_frames};
 
-use crate::fs_atomic::format_relative_age;
 use crate::git_probe::monotonic_us;
-use crate::wal::{HistoryQueryParams, StrideStore};
+use crate::wal::{HistoryQueryParams, ScoredHistoryRow, StrideStore};
 
 /// Result of running the interactive inline drawer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,9 +40,11 @@ pub struct HistoryDrawerCtx {
     pub grove_id: String,
     pub session_id: Option<u64>,
     pub now_ms: u64,
+    /// `$HOME`, shown as `~` in the folder column.
+    pub home: String,
 }
 
-/// Run the 10-row `SurfaceMode::InlineDrawer` for `Ctrl-R` history over `/dev/tty`.
+/// Run the `SurfaceMode::InlineDrawer` for `Ctrl-R` history over `/dev/tty`.
 pub fn run_history_drawer(
     store: &StrideStore,
     ctx: &HistoryDrawerCtx,
@@ -94,13 +95,13 @@ pub fn refilter_pick(records: &[PickRecord], state: &mut DrawerState) {
         ranked.push(DrawerCandidate {
             id: u64::try_from(rec.index).unwrap_or(0),
             label: rec.display.clone(),
-            meta: String::new(),
             score: m.score,
             positions: m
                 .positions
                 .into_iter()
                 .filter_map(|p| u16::try_from(p).ok())
                 .collect(),
+            ..DrawerCandidate::default()
         });
     }
     ranked.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.id.cmp(&b.id)));
@@ -126,31 +127,61 @@ fn refilter_history(
     })?;
     let candidates: Vec<DrawerCandidate> = rows
         .into_iter()
-        .map(|r| {
-            let age = format_relative_age(ctx.now_ms, r.wire.last_seen_unix_ms);
-            let dur = format_duration_ms(r.wire.last_duration_ms);
-            let status_tag = if r.wire.last_exit_code == 0 {
-                "ok".to_string()
-            } else {
-                format!("!{}", r.wire.last_exit_code)
-            };
-            let meta = if dur.is_empty() {
-                format!("{status_tag} {age}")
-            } else {
-                format!("{status_tag} {dur} {age}")
-            };
-            DrawerCandidate {
-                id: r.wire.cmd_id,
-                label: r.wire.cmd_text,
-                meta,
-                score: u32::try_from(r.wire.rank_score.min(u64::from(u32::MAX))).unwrap_or(0),
-                positions: r.positions,
-            }
-        })
+        .map(|r| history_candidate(ctx, r))
         .collect();
     let total = usize::try_from(report.total_matched).unwrap_or(candidates.len());
     state.set_items(candidates, total, report.elapsed_us);
     Ok(())
+}
+
+/// Lay one history row out for the drawer: a `✗` mark for a failure, duration and age in
+/// one aligned column, the folder only when it is not this one, and run counts for the
+/// detail row.
+fn history_candidate(ctx: &HistoryDrawerCtx, r: ScoredHistoryRow) -> DrawerCandidate {
+    let wire = r.wire;
+    let age = relative_age(ctx.now_ms, wire.last_seen_unix_ms);
+    let dur = if wire.last_duration_ms == 0 {
+        String::new()
+    } else {
+        format_duration_ms(wire.last_duration_ms)
+    };
+    let failed_now = wire.last_exit_code != 0;
+    let mut detail = if wire.exec_count == 1 {
+        "ran once".to_string()
+    } else {
+        format!("ran {} times", wire.exec_count)
+    };
+    let failures = wire.exec_count.saturating_sub(r.ok_count);
+    if failures > 0 && wire.exec_count > 1 {
+        detail.push_str(&format!(" · {failures} failed"));
+    }
+    if failed_now {
+        detail.push_str(&format!(" · last exit {}", wire.last_exit_code));
+    }
+    let place = if wire.last_cwd.is_empty() || wire.last_cwd == ctx.cwd {
+        String::new()
+    } else {
+        match wire.last_cwd.strip_prefix(ctx.home.as_str()) {
+            Some(rest) if !ctx.home.is_empty() && (rest.is_empty() || rest.starts_with('/')) => {
+                format!("~{rest}")
+            }
+            _ => wire.last_cwd,
+        }
+    };
+    DrawerCandidate {
+        id: wire.cmd_id,
+        label: wire.cmd_text,
+        meta: format!("{dur:>7}  {age}"),
+        score: u32::try_from(wire.rank_score.min(u64::from(u32::MAX))).unwrap_or(0),
+        positions: r.positions,
+        flag: if failed_now {
+            format!("✗ {}", wire.last_exit_code)
+        } else {
+            String::new()
+        },
+        place,
+        detail,
+    }
 }
 
 fn refilter_jump(
@@ -170,7 +201,7 @@ fn refilter_jump(
         .into_iter()
         .enumerate()
         .map(|(i, item)| {
-            let age = format_relative_age(now_ms, item.last_seen_unix_ms);
+            let age = relative_age(now_ms, item.last_seen_unix_ms);
             let positions = eval_query(state.query(), &item.dir_path).map_or_else(Vec::new, |m| {
                 m.positions
                     .into_iter()
@@ -180,9 +211,10 @@ fn refilter_jump(
             DrawerCandidate {
                 id: u64::try_from(i.saturating_add(1)).unwrap_or(0),
                 label: item.dir_path,
-                meta: format!("{}x {age}", item.visit_count),
+                meta: format!("{:>4}x  {age}", item.visit_count),
                 score: u32::try_from(item.rank_score.min(u64::from(u32::MAX))).unwrap_or(0),
                 positions,
+                ..DrawerCandidate::default()
             }
         })
         .collect();
@@ -239,7 +271,7 @@ fn drive_drawer_events(
     read_buf: &mut [u8; 256],
 ) -> Result<DrawerOutcome, String> {
     let mut geom = guard.size().map_err(|e| format!("tty size failed: {e}"))?;
-    let drawer_rows = opts.height.clamp(4, 24).min(geom.rows.max(4));
+    let mut drawer_rows = fit_drawer_rows(opts.height, geom.rows);
     flush_drawer_frame(
         guard,
         mode,
@@ -277,25 +309,37 @@ fn drive_drawer_events(
             }
             let slice = read_buf.get(..n).unwrap_or(b"");
             let events = decoder.feed(slice);
-            let vis = usize::from(drawer_rows.saturating_sub(2)).max(1);
+            let vis = usize::from(drawer_list_rows(state.kind, drawer_rows)).max(1);
             if let Some(outcome) = apply_drawer_events(&events, state, vis, refilter)? {
                 return Ok(outcome);
             }
             dirty = true;
         } else if let Some(esc) = decoder.flush_pending() {
-            let vis = usize::from(drawer_rows.saturating_sub(2)).max(1);
+            let vis = usize::from(drawer_list_rows(state.kind, drawer_rows)).max(1);
             if let Some(outcome) = apply_drawer_events(&[esc], state, vis, refilter)? {
                 return Ok(outcome);
             }
             dirty = true;
         }
         if dirty {
-            let rows_now = opts.height.clamp(4, 24).min(geom.rows.max(4));
+            drawer_rows = fit_drawer_rows(opts.height, geom.rows);
             flush_drawer_frame(
-                guard, mode, state, geom.cols, rows_now, opts, prev_grid, frame_buf,
+                guard,
+                mode,
+                state,
+                geom.cols,
+                drawer_rows,
+                opts,
+                prev_grid,
+                frame_buf,
             )?;
         }
     }
+}
+
+/// Rows the drawer takes: the requested height, or the whole window when that is shorter.
+fn fit_drawer_rows(wanted: u16, term_rows: u16) -> u16 {
+    wanted.clamp(4, 24).min(term_rows.max(4))
 }
 
 fn apply_drawer_events(
@@ -369,4 +413,111 @@ fn flush_drawer_frame(
         .map_err(|e| format!("tty flush failed: {e}"))?;
     *prev_grid = Some(grid);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wal::RecordInput;
+    use collet_term::PaletteId;
+    use tempfile::TempDir;
+
+    fn row_text(grid: &CellGrid, row: u16) -> String {
+        (0..grid.cols())
+            .filter_map(|col| grid.get(col, row))
+            .map(|cell| grid.cell_str(cell))
+            .collect()
+    }
+
+    #[test]
+    fn history_drawer_marks_failures_and_shows_ten_rows_without_repeating_the_selection() {
+        let td = TempDir::new().expect("tempdir");
+        let mut store =
+            StrideStore::open(&td.path().join("stride.sqlite"), None, 7).expect("open store");
+        let now = 1_700_000_000_000u64;
+        let mut record = |cmd: &str, exit_code: i32, cwd: &str, age_ms: u64| {
+            store
+                .record_command(&RecordInput {
+                    raw_cmd: cmd,
+                    exit_code,
+                    duration_ms: 6_100,
+                    cwd,
+                    repo_root: "",
+                    grove_id: "",
+                    session_id: 1,
+                    now_ms: now.saturating_sub(age_ms),
+                    env_skip: false,
+                    max_events: 1_000,
+                })
+                .expect("record");
+        };
+        for n in 0..12u64 {
+            record(
+                &format!("cargo build -p crate{n}"),
+                0,
+                "/home/u/here",
+                3_600_000 * (n + 2),
+            );
+        }
+        record("cargo test keymap", 0, "/home/u/other", 900_000);
+        record("cargo test keymap", 0, "/home/u/other", 800_000);
+        record("cargo test keymap", 101, "/home/u/other", 540_000);
+
+        let ctx = HistoryDrawerCtx {
+            initial_query: "cargo".to_string(),
+            scope: HistoryScopeWire::Global,
+            exit_zero_only: false,
+            cwd: "/home/u/here".to_string(),
+            repo_root: String::new(),
+            grove_id: String::new(),
+            session_id: None,
+            now_ms: now,
+            home: "/home/u".to_string(),
+        };
+        let mut state = DrawerState::new(DrawerKind::History, &ctx.initial_query);
+        state.scope = ctx.scope;
+        refilter_history(&store, &ctx, &mut state).expect("query");
+        let failed = state
+            .items
+            .iter()
+            .position(|c| c.label == "cargo test keymap")
+            .expect("failed command listed");
+        state.cursor = failed;
+        state.scroll = 0;
+
+        let tokens = SemanticTokens::for_palette(PaletteId::StropCopper);
+        let (grid, _) = render_drawer_grid(&state, 120, 14, &tokens);
+        let rows: Vec<String> = (0..14).map(|r| row_text(&grid, r)).collect();
+        let text = rows.join("\n");
+
+        // Ten results: rows 1..=10, then the hairline, the detail row and the key rail.
+        assert_eq!(drawer_list_rows(DrawerKind::History, 14), 10);
+        let listed = rows.iter().filter(|r| r.contains("cargo build -p")).count();
+        assert!(listed >= 9, "{text}");
+        assert!(rows.get(11).is_some_and(|r| r.starts_with('─')), "{text}");
+
+        // The failure reads without colour, and says where it ran when that is elsewhere.
+        let failed_row = rows
+            .iter()
+            .find(|r| r.contains("✗ 101"))
+            .unwrap_or_else(|| panic!("no failure mark in\n{text}"));
+        assert!(failed_row.contains("cargo test keymap"), "{text}");
+        assert!(failed_row.contains("6.1s  9 min ago"), "{text}");
+        assert!(failed_row.contains("~/other"), "{text}");
+        let ok_row = rows.iter().find(|r| r.contains("crate3")).expect("ok row");
+        assert!(!ok_row.contains('✗') && !ok_row.contains("~/"), "{text}");
+
+        // The row under the list adds facts instead of repeating the selected row.
+        let detail = rows.get(12).expect("detail row");
+        assert!(
+            detail.contains("cargo test keymap  ran 3 times · 1 failed · last exit 101"),
+            "{text}"
+        );
+        assert!(!text.contains("selected"), "{text}");
+        assert!(!detail.contains("9 min ago"), "{text}");
+        assert!(
+            rows.get(13).is_some_and(|r| r.contains("hide failed")),
+            "{text}"
+        );
+    }
 }

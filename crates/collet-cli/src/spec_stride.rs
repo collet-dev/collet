@@ -546,7 +546,7 @@ const HISTORY_FLAGS: &[FlagSpec] = &[
         &[],
         ValueSpec::Required(ValueKind::UInt { min: 3, max: 60 }),
         "<ROWS>",
-        "Inline drawer height in rows [default: 10]",
+        "Inline drawer height in rows [default: 14]",
         HelpGroup::Option,
     ),
     F_JSON,

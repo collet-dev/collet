@@ -149,18 +149,3 @@ pub fn write_atomic_0644(target: &Path, bytes: &[u8], pid: u32) -> Result<(), St
     let _ = chmod(target, mode);
     Ok(())
 }
-
-/// Format relative age for drawer metadata display.
-#[must_use]
-pub fn format_relative_age(now_ms: u64, then_ms: u64) -> String {
-    let secs = now_ms.saturating_sub(then_ms) / 1_000;
-    if secs < 60 {
-        format!("{secs}s")
-    } else if secs < 3_600 {
-        format!("{}m", secs / 60)
-    } else if secs < 86_400 {
-        format!("{}h", secs / 3_600)
-    } else {
-        format!("{}d", secs / 86_400)
-    }
-}
