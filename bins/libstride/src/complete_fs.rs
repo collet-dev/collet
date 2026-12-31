@@ -8,8 +8,9 @@ use std::path::{Path, PathBuf};
 
 use collet_index::{
     BASH_BUILTINS, CompletionContext, CompletionItem, CompletionKind, IndexSnapshotView,
-    UserCommandSpec, collect_spec_candidates, has_builtin_spec, parse_completion_context,
-    parse_user_spec_toml, quote_shell_candidate, rank_completions, relative_age,
+    UserCommandSpec, collect_spec_candidates, commondir_target, gitfile_target, has_builtin_spec,
+    parse_completion_context, parse_user_spec_toml, quote_shell_candidate, rank_completions,
+    relative_age,
 };
 use rustix::fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags, open, statat};
 use rustix::io::{Errno, read};
@@ -311,7 +312,7 @@ fn split_dir_leaf(s: &str) -> (&str, &str) {
 }
 
 fn complete_git_refs(cwd: &Path, out: &mut Vec<CompletionItem>) {
-    let Some(git_dir) = find_git_dir(cwd) else {
+    let Some(git_dir) = find_git_common_dir(cwd) else {
         return;
     };
     let mut seen = BTreeSet::new();
@@ -320,7 +321,10 @@ fn complete_git_refs(cwd: &Path, out: &mut Vec<CompletionItem>) {
     collect_packed_refs(&git_dir.join("packed-refs"), &mut seen, out);
 }
 
-fn find_git_dir(start: &Path) -> Option<PathBuf> {
+/// The directory holding the repository's branches and tags. In a linked worktree `.git`
+/// is a file naming the worktree's own git directory, whose `commondir` file leads on to
+/// the main repository, where the refs are.
+fn find_git_common_dir(start: &Path) -> Option<PathBuf> {
     let mut cur = start;
     for _ in 0..16 {
         let dot_git = cur.join(".git");
@@ -329,13 +333,14 @@ fn find_git_dir(start: &Path) -> Option<PathBuf> {
                 return Some(dot_git);
             }
             if let Some(raw) = read_text_bounded(&dot_git, 2048)
-                && let Some(rest) = raw.trim().strip_prefix("gitdir:")
+                && let Some(target) = gitfile_target(&raw)
             {
-                let p = Path::new(rest.trim());
-                return Some(if p.is_absolute() {
-                    p.to_path_buf()
-                } else {
-                    cur.join(p)
+                // `join` keeps an absolute target as it is.
+                let git_dir = cur.join(target);
+                let common = read_text_bounded(&git_dir.join("commondir"), 2048);
+                return Some(match common.as_deref().and_then(commondir_target) {
+                    Some(target) => git_dir.join(target),
+                    None => git_dir,
                 });
             }
         }
@@ -473,4 +478,43 @@ pub(crate) fn read_text_bounded(path: &Path, max_bytes: usize) -> Option<String>
         }
     }
     Some(String::from_utf8_lossy(&buf).into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    #[test]
+    fn linked_worktree_completes_the_branches_of_its_main_repository() {
+        let td = tempfile::tempdir().expect("tempdir");
+        let git = td.path().join("main/.git");
+        let own = git.join("worktrees/topic");
+        let sub = td.path().join("wt/src");
+        for dir in [
+            &git.join("refs/heads/feat"),
+            &git.join("refs/tags"),
+            &own,
+            &sub,
+        ] {
+            fs::create_dir_all(dir).expect("mkdir");
+        }
+        let oid = "0123456789abcdef0123456789abcdef01234567";
+        fs::write(git.join("refs/heads/main"), oid).expect("main");
+        fs::write(git.join("refs/heads/feat/list"), oid).expect("feat/list");
+        fs::write(git.join("packed-refs"), format!("{oid} refs/tags/v1.0\n")).expect("packed");
+        fs::write(own.join("commondir"), "../..\n").expect("commondir");
+        fs::write(
+            td.path().join("wt/.git"),
+            format!("gitdir: {}\n", own.display()),
+        )
+        .expect("gitfile");
+
+        let mut out = Vec::new();
+        complete_git_refs(&sub, &mut out);
+        let mut names: Vec<&str> = out.iter().map(|c| c.display.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["feat/list", "main", "v1.0"]);
+    }
 }

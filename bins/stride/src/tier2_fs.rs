@@ -9,20 +9,14 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use collet_index::{
-    BASH_BUILTINS, CompletionContext, CompletionItem, CompletionKind, UserCommandSpec,
-    blake3_128_pair, collect_spec_candidates, parse_completion_context, parse_user_spec_toml,
-    quote_shell_candidate, rank_completions,
+    BASH_BUILTINS, CompletionContext, CompletionItem, CompletionKind, UserCommandSpec, V9FS_MAGIC,
+    blake3_128_pair, collect_spec_candidates, is_drvfs_command_name, is_slow_fs_magic,
+    parse_completion_context, parse_user_spec_toml, quote_shell_candidate, rank_completions,
 };
 use rustix::fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags, accessat, fstatfs, open, statat};
 
-use crate::git_probe::{monotonic_us, probe_git_prompt, read_file_bounded, read_string_bounded};
+use crate::git_probe::{discover_git, monotonic_us, read_file_bounded, read_string_bounded};
 
-const V9FS_MAGIC: i64 = 0x0102_1997;
-const CIFS_MAGIC: i64 = 0xFF53_4D42_u32 as i64;
-const SMB2_MAGIC: i64 = 0xFE53_4D42_u32 as i64;
-const NFS_MAGIC: i64 = 0x6969;
-
-const DRVFS_PATH_ENTRY_CAP: usize = 4_096;
 const DRVFS_CACHE_TTL_US: u64 = 60_000_000;
 const PATH_SCAN_BUDGET_US: u64 = 25_000;
 const MAX_DIR_ENTRIES: usize = 4_096;
@@ -56,17 +50,9 @@ impl PathExecCache {
             if raw_dir.is_empty() {
                 continue;
             }
-            let dir_path = Path::new(raw_dir);
-            let is_slow = is_drvfs_or_remote(dir_path);
-            if is_slow {
+            if scan_exec_dir(Path::new(raw_dir), &mut self.executables) {
                 self.has_drvfs = true;
             }
-            let cap = if is_slow {
-                DRVFS_PATH_ENTRY_CAP
-            } else {
-                MAX_DIR_ENTRIES
-            };
-            scan_exec_dir(dir_path, is_slow, cap, &mut self.executables);
         }
     }
 
@@ -287,36 +273,17 @@ fn split_dir_leaf(s: &str) -> (&str, &str) {
 }
 
 fn complete_git_refs_direct(cwd: &Path, cross_fs: bool, out: &mut Vec<CompletionItem>) {
-    let Some(info) = probe_git_prompt(cwd, 800, cross_fs) else {
+    let Some(repo) = discover_git(cwd, cross_fs) else {
         return;
     };
-    let root = Path::new(&info.repo_root);
-    let git_dir = resolve_git_dir(root);
+    // Branches and tags live in the common directory: the main repository's `.git`, also
+    // when `cwd` is inside a linked worktree.
+    let git_dir = repo.common_dir;
     let mut refs = BTreeSet::new();
     collect_loose_refs(&git_dir.join("refs/heads"), "", "branch", &mut refs, out);
     collect_loose_refs(&git_dir.join("refs/tags"), "", "tag", &mut refs, out);
     collect_loose_refs(&git_dir.join("refs/remotes"), "", "remote", &mut refs, out);
     collect_packed_refs(&git_dir.join("packed-refs"), &mut refs, out);
-}
-
-fn resolve_git_dir(root: &Path) -> PathBuf {
-    let dot_git = root.join(".git");
-    if statat(CWD, &dot_git, AtFlags::empty())
-        .is_ok_and(|st| FileType::from_raw_mode(st.st_mode) == FileType::Directory)
-    {
-        return dot_git;
-    }
-    if let Some(raw) = read_string_bounded(&dot_git, 2048)
-        && let Some(rest) = raw.trim().strip_prefix("gitdir:")
-    {
-        let p = Path::new(rest.trim());
-        return if p.is_absolute() {
-            p.to_path_buf()
-        } else {
-            root.join(p)
-        };
-    }
-    dot_git
 }
 
 fn collect_loose_refs(
@@ -435,63 +402,59 @@ fn load_user_specs(specs_dir: &Path) -> Vec<UserCommandSpec> {
     out
 }
 
-fn is_drvfs_or_remote(path: &Path) -> bool {
-    let Ok(fd) = open(
-        path,
-        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
-        Mode::empty(),
-    ) else {
-        return false;
-    };
-    let Ok(st) = fstatfs(&fd) else {
-        return false;
-    };
-    let magic = st.f_type;
-    magic == V9FS_MAGIC || magic == CIFS_MAGIC || magic == SMB2_MAGIC || magic == NFS_MAGIC
-}
-
-fn scan_exec_dir(dir_path: &Path, is_slow: bool, cap: usize, out: &mut BTreeSet<String>) {
+/// Add the commands in one `$PATH` directory to `out`; returns whether it is on a slow
+/// mount (9p/DrvFS, CIFS, SMB, NFS).
+///
+/// The directory is opened once: the same descriptor says which filesystem it is on and
+/// lists it. A slow mount is never `stat()`-ed, and DrvFS marks every file executable, so
+/// there only names that can run (`.exe` or extension-less) are admitted, as in
+/// `libstride.so` (ADR-0004).
+fn scan_exec_dir(dir_path: &Path, out: &mut BTreeSet<String>) -> bool {
     let Ok(fd) = open(
         dir_path,
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
         Mode::empty(),
     ) else {
-        return;
+        return false;
     };
-    let Ok(mut dir) = Dir::new(fd) else {
-        return;
+    let magic = fstatfs(&fd).map_or(0, |st| st.f_type);
+    let is_slow = is_slow_fs_magic(magic);
+    let Ok(dir) = Dir::new(fd) else {
+        return is_slow;
     };
-    let mut seen: usize = 0;
-    while let Some(Ok(entry)) = dir.read() {
-        if seen >= cap {
-            break;
-        }
-        seen = seen.saturating_add(1);
+    for entry in dir.take(MAX_DIR_ENTRIES).flatten() {
         let Ok(name) = entry.file_name().to_str() else {
             continue;
         };
-        if name == "." || name == ".." {
-            continue;
-        }
-        if !is_slow
-            && entry.file_type() != rustix::fs::FileType::RegularFile
-            && entry.file_type() != rustix::fs::FileType::Symlink
-            && entry.file_type() != rustix::fs::FileType::Unknown
-        {
-            continue;
-        }
-        if is_slow
-            || accessat(
-                CWD,
-                dir_path.join(name),
-                rustix::fs::Access::EXEC_OK,
-                AtFlags::empty(),
+        if name == "."
+            || name == ".."
+            || !matches!(
+                entry.file_type(),
+                FileType::RegularFile | FileType::Symlink | FileType::Unknown
             )
-            .is_ok()
         {
+            continue;
+        }
+        if runs_as_command(dir_path, name, magic) {
             out.insert(name.to_string());
         }
     }
+    is_slow
+}
+
+/// Whether `name` in a `$PATH` directory on the filesystem `magic` can be run.
+fn runs_as_command(dir_path: &Path, name: &str, magic: i64) -> bool {
+    if magic == V9FS_MAGIC {
+        return is_drvfs_command_name(name);
+    }
+    is_slow_fs_magic(magic)
+        || accessat(
+            CWD,
+            dir_path.join(name),
+            rustix::fs::Access::EXEC_OK,
+            AtFlags::empty(),
+        )
+        .is_ok()
 }
 
 #[cfg(test)]
@@ -538,5 +501,55 @@ mod tests {
         let dt_us = monotonic_us().saturating_sub(t0);
         assert!(git_items.iter().any(|c| c.display == "main"));
         assert!(dt_us < 10_000, "git ref completion took {dt_us} us");
+    }
+
+    #[test]
+    fn linked_worktree_completes_the_branches_of_its_main_repository() {
+        use std::fs;
+        let td = TempDir::new().expect("tempdir");
+        let git = td.path().join("main/.git");
+        let own = git.join("worktrees/topic");
+        let sub = td.path().join("wt/src");
+        for dir in [
+            &git.join("refs/heads/feat"),
+            &git.join("refs/tags"),
+            &own,
+            &sub,
+        ] {
+            fs::create_dir_all(dir).expect("mkdir");
+        }
+        let oid = "0123456789abcdef0123456789abcdef01234567";
+        fs::write(git.join("refs/heads/main"), oid).expect("main");
+        fs::write(git.join("refs/heads/feat/list"), oid).expect("feat/list");
+        fs::write(git.join("packed-refs"), format!("{oid} refs/tags/v1.0\n")).expect("packed");
+        fs::write(own.join("commondir"), "../..\n").expect("commondir");
+        fs::write(
+            td.path().join("wt/.git"),
+            format!("gitdir: {}\n", own.display()),
+        )
+        .expect("gitfile");
+
+        let mut out = Vec::new();
+        complete_git_refs_direct(&sub, false, &mut out);
+        let mut names: Vec<&str> = out.iter().map(|c| c.display.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["feat/list", "main", "v1.0"]);
+    }
+
+    #[test]
+    fn drvfs_path_directory_admits_only_names_that_can_run() {
+        let dir = Path::new("/nonexistent");
+        for (name, runnable) in [
+            ("notepad.exe", true),
+            ("code", true),
+            ("kernel32.dll", false),
+            ("desktop.ini", false),
+            ("README.txt", false),
+        ] {
+            assert_eq!(runs_as_command(dir, name, V9FS_MAGIC), runnable, "{name}");
+        }
+        // A native directory is asked whether the file is executable, whatever its name.
+        assert!(runs_as_command(Path::new("/bin"), "sh", 0));
+        assert!(!runs_as_command(dir, "sh", 0));
     }
 }

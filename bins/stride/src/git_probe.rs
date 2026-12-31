@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use collet_index::{
     GIT_STATUS_CONFLICTED, GIT_STATUS_DELETED, GIT_STATUS_MODIFIED, GIT_STATUS_STAGED,
-    GitPromptWire,
+    GitPromptWire, commondir_target, gitfile_target, is_slow_fs_magic,
 };
 use rustix::fs::{AtFlags, CWD, Mode, OFlags, fstatfs, open, statat};
 use rustix::io::{Errno, read};
@@ -47,12 +47,6 @@ pub fn read_string_bounded(path: &Path, max_bytes: usize) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
-// Linux statfs `f_type` magic numbers for slow remote/virtual mounts (DrvFS/9P/CIFS/SMB/NFS).
-const V9FS_MAGIC: i64 = 0x0102_1997;
-const CIFS_MAGIC: i64 = 0xFF53_4D42_u32 as i64;
-const SMB2_MAGIC: i64 = 0xFE53_4D42_u32 as i64;
-const NFS_SUPER_MAGIC: i64 = 0x6969;
-
 /// Resolved `.git` repository locations (supporting linked worktrees via `commondir`).
 #[derive(Debug, Clone)]
 pub struct DiscoveredGit {
@@ -79,8 +73,7 @@ pub fn is_slow_virtual_fs(path: &Path) -> bool {
     let Ok(sfs) = fstatfs(&fd) else {
         return false;
     };
-    let magic = sfs.f_type;
-    magic == V9FS_MAGIC || magic == CIFS_MAGIC || magic == SMB2_MAGIC || magic == NFS_SUPER_MAGIC
+    is_slow_fs_magic(sfs.f_type)
 }
 
 /// Discover `.git` directory or worktree gitfile walking upward from `cwd`.
@@ -120,15 +113,8 @@ pub fn discover_git(cwd: &Path, cross_fs: bool) -> Option<DiscoveredGit> {
 
 fn parse_gitfile(repo_root: &Path, dot_git: &Path) -> Option<DiscoveredGit> {
     let content = read_string_bounded(dot_git, 4096)?;
-    let target = content.trim().strip_prefix("gitdir:")?.trim();
-    if target.is_empty() {
-        return None;
-    }
-    let git_dir = if Path::new(target).is_absolute() {
-        PathBuf::from(target)
-    } else {
-        repo_root.join(target)
-    };
+    // `join` keeps an absolute target as it is.
+    let git_dir = repo_root.join(gitfile_target(&content)?);
     let common_dir = resolve_common_dir(&git_dir);
     Some(DiscoveredGit {
         repo_root: repo_root.to_path_buf(),
@@ -138,19 +124,10 @@ fn parse_gitfile(repo_root: &Path, dot_git: &Path) -> Option<DiscoveredGit> {
 }
 
 fn resolve_common_dir(git_dir: &Path) -> PathBuf {
-    let commondir_file = git_dir.join("commondir");
-    let Some(raw) = read_string_bounded(&commondir_file, 4096) else {
-        return git_dir.to_path_buf();
-    };
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return git_dir.to_path_buf();
-    }
-    let rel = Path::new(trimmed);
-    if rel.is_absolute() {
-        rel.to_path_buf()
-    } else {
-        git_dir.join(rel)
+    let raw = read_string_bounded(&git_dir.join("commondir"), 4096);
+    match raw.as_deref().and_then(commondir_target) {
+        Some(target) => git_dir.join(target),
+        None => git_dir.to_path_buf(),
     }
 }
 

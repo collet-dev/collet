@@ -22,6 +22,7 @@ mod editor_vi;
 pub mod editor_view;
 pub mod frecency;
 pub mod fuzzy;
+pub mod gitdir;
 pub mod hash;
 pub mod mounts;
 pub mod pick_record;
@@ -70,8 +71,9 @@ pub use fuzzy::{
     B_CONSEC_MIN, B_EXACT_CASE, FuzzyMatch, P_EXT, P_OPEN, S_MATCH, boundary_bonus, eval_query,
     score_single, smart_case_byte_eq, subsequence_window,
 };
+pub use gitdir::{commondir_target, gitfile_target};
 pub use hash::{blake3_128_bytes, blake3_128_pair};
-pub use mounts::{parse_slow_mounts, path_on_slow_mount};
+pub use mounts::{V9FS_MAGIC, is_slow_fs_magic, parse_slow_mounts, path_on_slow_mount};
 pub use pick_record::{
     PickInputMode, PickRecord, build_pick_records, emit_selected_records, format_emitted_record,
     parse_col_list, parse_emit_cols, parse_show_fields, project_cols, project_record,

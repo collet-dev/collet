@@ -10,15 +10,14 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use collet_index::{blake3_128_pair, is_drvfs_command_name, parse_slow_mounts, path_on_slow_mount};
+use collet_index::{
+    V9FS_MAGIC, blake3_128_pair, is_drvfs_command_name, is_slow_fs_magic, parse_slow_mounts,
+    path_on_slow_mount,
+};
 use rustix::fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags, accessat, fstatfs, open, statat};
 
 use crate::complete_fs::read_text_bounded;
 
-const V9FS_MAGIC: i64 = 0x0102_1997;
-const CIFS_MAGIC: i64 = 0xFF53_4D42_u32 as i64;
-const SMB2_MAGIC: i64 = 0xFE53_4D42_u32 as i64;
-const NFS_MAGIC: i64 = 0x6969;
 const DRVFS_CAP: usize = 4_096;
 const MOUNTINFO_MAX_BYTES: usize = 64 * 1024;
 /// Not-yet-executable files remembered per native directory, so a later `chmod +x`
@@ -176,8 +175,7 @@ impl PathDir {
         ) {
             let magic = fstatfs(&fd).map_or(0, |st| st.f_type);
             let is_drvfs = magic == V9FS_MAGIC;
-            let is_slow =
-                is_drvfs || magic == CIFS_MAGIC || magic == SMB2_MAGIC || magic == NFS_MAGIC;
+            let is_slow = is_slow_fs_magic(magic);
             // A symlinked `$PATH` entry can lead to a slow mount `mountinfo` did not show.
             self.slow |= is_slow;
             if let Ok(dir) = Dir::new(fd) {

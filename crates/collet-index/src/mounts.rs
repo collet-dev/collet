@@ -5,6 +5,20 @@
 /// Filesystem types on which a single `open`/`readdir` costs milliseconds.
 const SLOW_FS_TYPES: &[&str] = &["9p", "drvfs", "cifs", "smb3", "nfs", "nfs4"];
 
+/// `statfs` `f_type` of 9p, which is what DrvFS (`/mnt/c`) is mounted as under WSL2.
+pub const V9FS_MAGIC: i64 = 0x0102_1997;
+const CIFS_MAGIC: i64 = 0xFF53_4D42_u32 as i64;
+const SMB2_MAGIC: i64 = 0xFE53_4D42_u32 as i64;
+const NFS_MAGIC: i64 = 0x6969;
+
+/// Whether a `statfs` `f_type` names one of the slow filesystems: 9p/DrvFS, CIFS, SMB or
+/// NFS. It is the same set as the `mountinfo` types, for a caller that already holds an
+/// open descriptor.
+#[must_use]
+pub const fn is_slow_fs_magic(f_type: i64) -> bool {
+    matches!(f_type, V9FS_MAGIC | CIFS_MAGIC | SMB2_MAGIC | NFS_MAGIC)
+}
+
 /// Parse `mountinfo` into `(mount point, is slow)` pairs, one per mount.
 ///
 /// Mount points are kept as written (a space stays `\040`): a `$PATH` directory below
