@@ -29,6 +29,10 @@ serde_json.workspace = true
 tempfile.workspace = true
 
 [[test]]
+name = "basis"
+path = "basis.rs"
+
+[[test]]
 name = "lean_differential"
 path = "lean_differential.rs"
 

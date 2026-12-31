@@ -1,0 +1,270 @@
+# Collet Terminal Basis B2 — Worked Catalogue of 26 Daily Engineering Tasks (RFC-0007 §4, Issue #39).
+#
+# Multiplexer-agnostic typed-morphism reachability catalogue:
+#   - Every task specifies concrete typed (start_carrier, goal_carrier) pairs (no None -> None).
+#   - Stage bound: max_k = 3 tool invocations (zero-fork shell glue like `cd` or `__collet_edit_loc`
+#     is not counted as an extra tool process beyond the consumer tool itself).
+#   - At M7 (v0.3.0): 18 of 26 tasks are BFS-reachable under Closures C1/C2/C4 within k <= 3.
+#   - At M9 (v0.5.0): all 26 of 26 tasks are BFS-reachable once M8 lenses/record-pick + M9 `reel` land.
+
+[[task]]
+id = "T01"
+name = "Signal the process holding a port (interactive)"
+start_carrier = "KernelPort"
+goal_carrier = "InteractiveSignalApplied"
+max_k = 3
+expected_m7_pass = true
+expected_m9_pass = true
+chain = ["gauge.interactive_port_signal"]
+
+[[task]]
+id = "T02"
+name = "Signal the process holding a port inside a pipeline"
+start_carrier = "KernelPort"
+goal_carrier = "PipelineSignalApplied"
+max_k = 3
+expected_m7_pass = false
+expected_m9_pass = true
+chain = ["gauge.ports_jsonl", "stride.pick_ports", "gauge.signal_stdin"]
+
+[[task]]
+id = "T03"
+name = "Review unstaged changes"
+start_carrier = "GitWorktree"
+goal_carrier = "DiffView"
+max_k = 3
+expected_m7_pass = true
+expected_m9_pass = true
+chain = ["seam.worktree"]
+
+[[task]]
+id = "T04"
+name = "Stage chosen hunks"
+start_carrier = "GitWorktree"
+goal_carrier = "IndexUpdated"
+max_k = 3
+expected_m7_pass = true
+expected_m9_pass = true
+chain = ["seam.pick_hunk", "git.apply_cached"]
+
+[[task]]
+id = "T05"
+name = "Search the project and open a hit"
+start_carrier = "SearchQuery"
+goal_carrier = "EditorSession"
+max_k = 3
+expected_m7_pass = false
+expected_m9_pass = true
+chain = ["rg.json", "seam.lens_rg_loc", "strop.open_loc"]
+
+[[task]]
+id = "T06"
+name = "Open a file by fuzzy name"
+start_carrier = "FileTree"
+goal_carrier = "EditorSession"
+max_k = 3
+expected_m7_pass = true
+expected_m9_pass = true
+chain = ["fd.files", "stride.pick_file", "strop.open_file"]
+
+[[task]]
+id = "T07"
+name = "Jump to a directory"
+start_carrier = "DirectoryIndex"
+goal_carrier = "CwdChanged"
+max_k = 3
+expected_m7_pass = true
+expected_m9_pass = true
+chain = ["stride.jump"]
+
+[[task]]
+id = "T08"
+name = "Recall a command"
+start_carrier = "ShellHistory"
+goal_carrier = "CommandText"
+max_k = 3
+expected_m7_pass = true
+expected_m9_pass = true
+chain = ["stride.search_ctrl_r"]
+
+[[task]]
+id = "T09"
+name = "Go to the first compiler error"
+start_carrier = "RustCrate"
+goal_carrier = "EditorSession"
+max_k = 3
+expected_m7_pass = false
+expected_m9_pass = true
+chain = ["cargo.check_json", "seam.lens_cargo_loc", "strop.open_loc"]
+
+[[task]]
+id = "T10"
+name = "Read a manual page"
+start_carrier = "ManDb"
+goal_carrier = "CoherentPagerView"
+max_k = 3
+expected_m7_pass = false
+expected_m9_pass = true
+chain = ["man.render", "seam.styled_pager"]
+
+[[task]]
+id = "T11"
+name = "Open a path printed by the previous command"
+start_carrier = "SessionTranscript"
+goal_carrier = "EditorSession"
+max_k = 3
+expected_m7_pass = false
+expected_m9_pass = true
+chain = ["reel.locs", "seam.lens_loc", "strop.open_loc"]
+
+[[task]]
+id = "T12"
+name = "Copy text from scrollback by keyboard"
+start_carrier = "SessionTranscript"
+goal_carrier = "Clipboard"
+max_k = 3
+expected_m7_pass = false
+expected_m9_pass = true
+chain = ["reel.last", "seam.yank_block"]
+
+[[task]]
+id = "T13"
+name = "Commit"
+start_carrier = "GitStaged"
+goal_carrier = "CommitCreated"
+max_k = 3
+expected_m7_pass = true
+expected_m9_pass = true
+chain = ["git.commit", "strop.edit_commit"]
+
+# Note: `seam <ref>` diffs working tree against <ref>; viewing the picked commit's diff
+# uses `seam <ref>~1..<ref>` (or `git show <ref> | seam`).
+[[task]]
+id = "T14"
+name = "Pick a commit from history and view its diff"
+start_carrier = "GitHistory"
+goal_carrier = "CommitDiffView"
+max_k = 3
+expected_m7_pass = false
+expected_m9_pass = true
+chain = ["git.log_jsonl", "stride.pick_commit_record", "seam.show_commit_range"]
+
+[[task]]
+id = "T15"
+name = "Inspect an HTTP JSON response"
+start_carrier = "HttpEndpoint"
+goal_carrier = "TableView"
+max_k = 3
+expected_m7_pass = true
+expected_m9_pass = true
+chain = ["xh.get_json", "seam.view_http_json"]
+
+[[task]]
+id = "T16"
+name = "Compare two benchmarks"
+start_carrier = "BenchmarkCmds"
+goal_carrier = "BenchTableView"
+max_k = 3
+expected_m7_pass = true
+expected_m9_pass = true
+chain = ["hyperfine.export_json", "seam.inline_bench"]
+
+[[task]]
+id = "T17"
+name = "Re-run tests on change"
+start_carrier = "RustCrate"
+goal_carrier = "WatchLoop"
+max_k = 3
+expected_m7_pass = true
+expected_m9_pass = true
+chain = ["watchexec.run"]
+
+[[task]]
+id = "T18"
+name = "Find what fills the disk"
+start_carrier = "DiskUsage"
+goal_carrier = "TtyView"
+max_k = 3
+expected_m7_pass = true
+expected_m9_pass = true
+chain = ["dust.interactive"]
+
+[[task]]
+id = "T19"
+name = "Rename or move files interactively"
+start_carrier = "FsTree"
+goal_carrier = "FsMutated"
+max_k = 3
+expected_m7_pass = true
+expected_m9_pass = true
+chain = ["yazi.interactive"]
+
+[[task]]
+id = "T20"
+name = "Switch branch by choice"
+start_carrier = "GitRefs"
+goal_carrier = "BranchSwitched"
+max_k = 3
+expected_m7_pass = true
+expected_m9_pass = true
+chain = ["git.refs_lines", "stride.pick_branch", "git.switch"]
+
+[[task]]
+id = "T21"
+name = "Find the heaviest process in a grove"
+start_carrier = "KernelProc"
+goal_carrier = "GroveTtyView"
+max_k = 3
+expected_m7_pass = true
+expected_m9_pass = true
+chain = ["gauge.interactive_grove"]
+
+[[task]]
+id = "T22"
+name = "Diff two command outputs"
+start_carrier = "BytePair"
+goal_carrier = "DiffView"
+max_k = 3
+expected_m7_pass = true
+expected_m9_pass = true
+chain = ["seam.diff_pair"]
+
+[[task]]
+id = "T23"
+name = "Inspect a binary file"
+start_carrier = "RawBytes"
+goal_carrier = "HexView"
+max_k = 3
+expected_m7_pass = true
+expected_m9_pass = true
+chain = ["seam.hex"]
+
+[[task]]
+id = "T24"
+name = "Query SQLite or Parquet and view"
+start_carrier = "DataFile"
+goal_carrier = "TableView"
+max_k = 3
+expected_m7_pass = true
+expected_m9_pass = true
+chain = ["duckdb.query_json", "seam.view_sql_json"]
+
+[[task]]
+id = "T25"
+name = "Yank a commit id or path to the clipboard"
+start_carrier = "SearchQuery"
+goal_carrier = "Clipboard"
+max_k = 3
+expected_m7_pass = false
+expected_m9_pass = true
+chain = ["rg.json", "seam.yank_rg_loc"]
+
+[[task]]
+id = "T26"
+name = "Resume a session after disconnect"
+start_carrier = "DetachedSession"
+goal_carrier = "MuxSession"
+max_k = 3
+expected_m7_pass = true
+expected_m9_pass = true
+chain = ["tmux.attach"]

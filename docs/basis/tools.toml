@@ -1,0 +1,1075 @@
+# Collet Terminal Basis B2 — Declarative Typed-Morphism Tool Manifest (RFC-0007, Issue #39).
+#
+# Architecture: multiplexer-agnostic across all 3 shell positions (Inside, Below, Above),
+# with |Tier 1| == 4 (`gauge`, `seam`, `stride`, `reel`) + 17 vetted Borrowed Giants.
+#
+# Stage counting rule (k <= 3):
+#   - Every invoked tool process in a pipeline or process substitution counts as 1 stage.
+#   - Zero-fork shell glue (`__collet_edit_loc` adapter, `cd`, `$()` passing a single
+#     selected ref/path to the consumer tool) does not add an extra tool process.
+#
+# Closure flags on [[operator]] edges:
+#   - scrapes_structured_prose = true : violates C1 (Zero-Scraping); rejected by BFS filter.
+#   - requires_retype          = true : violates C2 (Zero-Retyping); rejected by BFS filter.
+#   - violates_c4              = true : violates C4 (Coherence); rejected by BFS filter.
+#   - audited_loc_extractor    = true : explicitly audited Loc extractor (`reel locs`, `seam --lens=loc`).
+#
+# Status values:
+#   shipped    — active at M7 (v0.3.0)
+#   planned_m8 — lenses & record-preserving pick (RFC-0010, M8 v0.4.0)
+#   planned_m9 — above-shell transcript relay `reel` (RFC-0013, M9 v0.5.0)
+
+# === Tier 1 Instruments (|Tier 1| == 4) ===
+
+[[tool]]
+id = "gauge"
+tier = "tier1"
+position = "below"
+status = "shipped"
+plane = "HM"
+summary = "Linux & WSL2 process, cgroups v2, PSI, ports & grove observatory"
+
+[[tool]]
+id = "seam"
+tier = "tier1"
+position = "below"
+status = "shipped"
+plane = "HM"
+summary = "Native Rust git diff reviewer, streaming pager, hex & structured lens presenter"
+
+[[tool]]
+id = "stride"
+tier = "tier1"
+position = "inside_below"
+status = "shipped"
+plane = "HM"
+summary = "Zero-fork Bash prompt, inline fuzzy history, frecency jump & choice drawer"
+
+[[tool]]
+id = "reel"
+tier = "tier1"
+position = "above"
+status = "planned_m9"
+plane = "M"
+summary = "Multiplexer-agnostic zero-emulation PTY transcript relay & OSC 133 block recall"
+
+# === Vetted Borrowed Giants (17) + Core Workstation Tools ===
+
+[[tool]]
+id = "rg"
+tier = "borrowed"
+position = "below"
+status = "shipped"
+plane = "M"
+summary = "Line-oriented and JSON regex search (ripgrep)"
+
+[[tool]]
+id = "fd"
+tier = "borrowed"
+position = "below"
+status = "shipped"
+plane = "M"
+summary = "Fast gitignore-aware file finder"
+
+[[tool]]
+id = "sd"
+tier = "borrowed"
+position = "below"
+status = "shipped"
+plane = "M"
+summary = "Intuitive search-and-replace over files and streams"
+
+[[tool]]
+id = "eza"
+tier = "borrowed"
+position = "below"
+status = "shipped"
+plane = "H"
+summary = "Structured directory and tree listing"
+
+[[tool]]
+id = "bat"
+tier = "borrowed"
+position = "below"
+status = "shipped"
+plane = "H"
+summary = "Syntax-highlighted file viewer"
+
+[[tool]]
+id = "dust"
+tier = "borrowed"
+position = "below"
+status = "shipped"
+plane = "H"
+summary = "Visual disk usage analyzer"
+
+[[tool]]
+id = "yazi"
+tier = "borrowed"
+position = "below"
+status = "shipped"
+plane = "H"
+summary = "Interactive terminal file navigator"
+
+[[tool]]
+id = "jq"
+tier = "borrowed"
+position = "below"
+status = "shipped"
+plane = "M"
+summary = "Stream JSON transformer and query language"
+
+[[tool]]
+id = "duckdb"
+tier = "borrowed"
+position = "below"
+status = "shipped"
+plane = "M"
+summary = "In-process analytical SQL over SQLite, CSV, JSON, and Parquet"
+
+[[tool]]
+id = "xh"
+tier = "borrowed"
+position = "below"
+status = "shipped"
+plane = "M"
+summary = "Friendly HTTP client with structured JSON output"
+
+[[tool]]
+id = "watchexec"
+tier = "borrowed"
+position = "below"
+status = "shipped"
+plane = "M"
+summary = "Filesystem change watcher lifting commands into time streams"
+
+[[tool]]
+id = "hyperfine"
+tier = "borrowed"
+position = "below"
+status = "shipped"
+plane = "M"
+summary = "Statistical CLI benchmarking with JSON export"
+
+[[tool]]
+id = "strop"
+tier = "borrowed"
+position = "below"
+status = "shipped"
+plane = "H"
+summary = "Primary modal terminal editor (Carbon Canon)"
+
+[[tool]]
+id = "hx"
+tier = "borrowed"
+position = "below"
+status = "shipped"
+plane = "H"
+summary = "Alternative modal terminal editor (Helix)"
+
+[[tool]]
+id = "lazygit"
+tier = "borrowed"
+position = "below"
+status = "shipped"
+plane = "H"
+summary = "Interactive git porcelain surface"
+
+[[tool]]
+id = "gh"
+tier = "borrowed"
+position = "below"
+status = "shipped"
+plane = "M"
+summary = "GitHub CLI for issues, PRs, and releases"
+
+[[tool]]
+id = "worktrunk"
+tier = "borrowed"
+position = "below"
+status = "shipped"
+plane = "M"
+summary = "Git worktree lifecycle manager (wt)"
+
+[[tool]]
+id = "git"
+tier = "borrowed"
+position = "below"
+status = "shipped"
+plane = "M"
+summary = "Git VCS object, ref, index, and patch porcelain"
+
+[[tool]]
+id = "cargo"
+tier = "borrowed"
+position = "below"
+status = "shipped"
+plane = "M"
+summary = "Rust build, check, and test driver with JSON diagnostics"
+
+[[tool]]
+id = "man"
+tier = "borrowed"
+position = "below"
+status = "shipped"
+plane = "M"
+summary = "System manual page renderer"
+
+[[tool]]
+id = "tmux"
+tier = "borrowed"
+position = "above"
+status = "shipped"
+plane = "H"
+summary = "Optional terminal multiplexer for disconnect persistence"
+
+[[tool]]
+id = "cut"
+tier = "borrowed"
+position = "below"
+status = "shipped"
+plane = "M"
+summary = "POSIX delimiter field extractor (prose-scraping counterexample for C1)"
+
+# === Typed Morphism Edges ===
+
+# -- gauge (Tier 1, Below) --
+
+[[operator]]
+id = "gauge.interactive_port_signal"
+tool = "gauge"
+command = "gauge (F6 -> signal bar)"
+input = "KernelPort"
+output = "InteractiveSignalApplied"
+status = "shipped"
+plane = "H"
+effect = "reified"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "gauge.interactive_grove"
+tool = "gauge"
+command = "gauge"
+input = "KernelProc"
+output = "GroveTtyView"
+status = "shipped"
+plane = "H"
+effect = "read_only"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "gauge.ports_json"
+tool = "gauge"
+command = "gauge --ports --json"
+input = "KernelPort"
+output = "Json<ports_envelope>"
+status = "shipped"
+plane = "M"
+effect = "read_only"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "gauge.ports_jsonl"
+tool = "gauge"
+command = "gauge --ports --jsonl"
+input = "KernelPort"
+output = "Jsonl<ports>"
+status = "planned_m8"
+plane = "M"
+effect = "read_only"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "gauge.snapshot_jsonl"
+tool = "gauge"
+command = "gauge --jsonl"
+input = "KernelProc"
+output = "Jsonl<procs>"
+status = "shipped"
+plane = "M"
+effect = "read_only"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "gauge.signal_stdin"
+tool = "gauge"
+command = "gauge signal --stdin-jsonl"
+input = "SignalTarget"
+output = "PipelineSignalApplied"
+status = "shipped"
+plane = "M"
+effect = "mutates_process"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+# -- seam (Tier 1, Below) --
+
+[[operator]]
+id = "seam.worktree"
+tool = "seam"
+command = "seam"
+input = "GitWorktree"
+output = "DiffView"
+status = "shipped"
+plane = "H"
+effect = "read_only"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "seam.pick_hunk"
+tool = "seam"
+command = "seam --pick-hunk"
+input = "GitWorktree"
+output = "UnifiedPatch"
+status = "shipped"
+plane = "H"
+effect = "reified"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+# Note: `seam <ref>` diffs working tree against <ref>; viewing a single commit's diff
+# uses `seam <ref>~1..<ref>` (or `git show <ref> | seam`).
+[[operator]]
+id = "seam.show_commit_range"
+tool = "seam"
+command = "seam <ref>~1..<ref>"
+input = "CommitRef"
+output = "CommitDiffView"
+status = "shipped"
+plane = "H"
+effect = "read_only"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "seam.diff_pair"
+tool = "seam"
+command = "seam <(a) <(b)"
+input = "BytePair"
+output = "DiffView"
+status = "shipped"
+plane = "H"
+effect = "read_only"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "seam.hex"
+tool = "seam"
+command = "seam --hex"
+input = "RawBytes"
+output = "HexView"
+status = "shipped"
+plane = "H"
+effect = "read_only"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "seam.view_http_json"
+tool = "seam"
+command = "seam"
+input = "Json<http>"
+output = "TableView"
+status = "shipped"
+plane = "H"
+effect = "read_only"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "seam.inline_bench"
+tool = "seam"
+command = "seam --inline"
+input = "Json<bench>"
+output = "BenchTableView"
+status = "shipped"
+plane = "H"
+effect = "read_only"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "seam.view_sql_json"
+tool = "seam"
+command = "seam"
+input = "Json<sql>"
+output = "TableView"
+status = "shipped"
+plane = "H"
+effect = "read_only"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "seam.lens_rg_loc"
+tool = "seam"
+command = "seam --lens=loc --locate"
+input = "Jsonl<rg>"
+output = "Loc"
+status = "planned_m8"
+plane = "H"
+effect = "reified"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = true
+
+[[operator]]
+id = "seam.lens_cargo_loc"
+tool = "seam"
+command = "seam --lens=loc --locate"
+input = "Jsonl<cargo>"
+output = "Loc"
+status = "planned_m8"
+plane = "H"
+effect = "reified"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = true
+
+[[operator]]
+id = "seam.lens_loc"
+tool = "seam"
+command = "seam --lens=loc --locate"
+input = "Jsonl<loc>"
+output = "Loc"
+status = "planned_m8"
+plane = "H"
+effect = "reified"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = true
+
+[[operator]]
+id = "seam.yank_rg_loc"
+tool = "seam"
+command = "seam --lens=loc (y / yf)"
+input = "Jsonl<rg>"
+output = "Clipboard"
+status = "planned_m8"
+plane = "H"
+effect = "reified"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "seam.styled_pager"
+tool = "seam"
+command = "seam"
+input = "ManStream"
+output = "CoherentPagerView"
+status = "planned_m8"
+plane = "H"
+effect = "read_only"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "seam.yank_block"
+tool = "seam"
+command = "seam (y)"
+input = "RawBlock"
+output = "Clipboard"
+status = "planned_m9"
+plane = "H"
+effect = "reified"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+# -- stride (Tier 1, Inside + Below) --
+
+[[operator]]
+id = "stride.jump"
+tool = "stride"
+command = "z"
+input = "DirectoryIndex"
+output = "CwdChanged"
+status = "shipped"
+plane = "H"
+effect = "shell_cwd"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "stride.search_ctrl_r"
+tool = "stride"
+command = "stride search --inline"
+input = "ShellHistory"
+output = "CommandText"
+status = "shipped"
+plane = "H"
+effect = "reified"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "stride.pick_file"
+tool = "stride"
+command = "stride pick"
+input = "FileSet"
+output = "FilePath"
+status = "shipped"
+plane = "H"
+effect = "reified"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "stride.pick_branch"
+tool = "stride"
+command = "stride pick"
+input = "BranchList"
+output = "GitBranch"
+status = "shipped"
+plane = "H"
+effect = "reified"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "stride.pick_ports"
+tool = "stride"
+command = "stride pick --record"
+input = "Jsonl<ports>"
+output = "SignalTarget"
+status = "planned_m8"
+plane = "H"
+effect = "reified"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "stride.pick_commit_record"
+tool = "stride"
+command = "stride pick --record --emit hash"
+input = "CommitList"
+output = "CommitRef"
+status = "planned_m8"
+plane = "H"
+effect = "reified"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+# -- reel (Tier 1, Above, M9) --
+
+[[operator]]
+id = "reel.last"
+tool = "reel"
+command = "reel last"
+input = "SessionTranscript"
+output = "RawBlock"
+status = "planned_m9"
+plane = "M"
+effect = "read_only"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "reel.list"
+tool = "reel"
+command = "reel list --jsonl"
+input = "SessionTranscript"
+output = "Jsonl<block>"
+status = "planned_m9"
+plane = "M"
+effect = "read_only"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "reel.locs"
+tool = "reel"
+command = "reel locs --jsonl"
+input = "SessionTranscript"
+output = "Jsonl<loc>"
+status = "planned_m9"
+plane = "M"
+effect = "read_only"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = true
+
+# -- Borrowed Giants & Core Workstation Tools --
+
+[[operator]]
+id = "rg.json"
+tool = "rg"
+command = "rg --json"
+input = "SearchQuery"
+output = "Jsonl<rg>"
+status = "shipped"
+plane = "M"
+effect = "read_only"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "fd.files"
+tool = "fd"
+command = "fd --type f"
+input = "FileTree"
+output = "FileSet"
+status = "shipped"
+plane = "M"
+effect = "read_only"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "sd.replace"
+tool = "sd"
+command = "sd"
+input = "RawBytes"
+output = "RawBytes"
+status = "shipped"
+plane = "M"
+effect = "pure_transform"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "eza.list"
+tool = "eza"
+command = "eza --long --git"
+input = "FileTree"
+output = "StyledStream"
+status = "shipped"
+plane = "H"
+effect = "read_only"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "bat.highlight"
+tool = "bat"
+command = "bat --color=always"
+input = "FilePath"
+output = "StyledStream"
+status = "shipped"
+plane = "H"
+effect = "read_only"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+# C4 counterexample: legacy `bat | less` pager breaks Carbon Canon keymap coherence.
+[[operator]]
+id = "bat.man_pager_incoherent"
+tool = "bat"
+command = "col -bx | bat -l man | less"
+input = "ManStream"
+output = "CoherentPagerView"
+status = "shipped"
+plane = "H"
+effect = "read_only"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = true
+audited_loc_extractor = false
+
+[[operator]]
+id = "dust.interactive"
+tool = "dust"
+command = "dust"
+input = "DiskUsage"
+output = "TtyView"
+status = "shipped"
+plane = "H"
+effect = "read_only"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "yazi.interactive"
+tool = "yazi"
+command = "yazi"
+input = "FsTree"
+output = "FsMutated"
+status = "shipped"
+plane = "H"
+effect = "mutates_fs"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "jq.explode_ports"
+tool = "jq"
+command = "jq -c '.data.ports[]'"
+input = "Json<ports_envelope>"
+output = "Jsonl<ports>"
+status = "shipped"
+plane = "M"
+effect = "pure_transform"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "duckdb.query_json"
+tool = "duckdb"
+command = "duckdb -json"
+input = "DataFile"
+output = "Json<sql>"
+status = "shipped"
+plane = "M"
+effect = "read_only"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "xh.get_json"
+tool = "xh"
+command = "xh --body"
+input = "HttpEndpoint"
+output = "Json<http>"
+status = "shipped"
+plane = "M"
+effect = "network_read"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "watchexec.run"
+tool = "watchexec"
+command = "watchexec -- cargo test"
+input = "RustCrate"
+output = "WatchLoop"
+status = "shipped"
+plane = "M"
+effect = "lift"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "hyperfine.export_json"
+tool = "hyperfine"
+command = "hyperfine --export-json -"
+input = "BenchmarkCmds"
+output = "Json<bench>"
+status = "shipped"
+plane = "M"
+effect = "lift"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "strop.open_loc"
+tool = "strop"
+command = "__collet_edit_loc (strop path:line:col)"
+input = "Loc"
+output = "EditorSession"
+status = "shipped"
+plane = "H"
+effect = "mutates_fs"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "strop.open_file"
+tool = "strop"
+command = "strop <file>"
+input = "FilePath"
+output = "EditorSession"
+status = "shipped"
+plane = "H"
+effect = "mutates_fs"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "strop.edit_commit"
+tool = "strop"
+command = "$EDITOR COMMIT_EDITMSG"
+input = "CommitMsgFile"
+output = "CommitCreated"
+status = "shipped"
+plane = "H"
+effect = "mutates_fs"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "hx.open_loc"
+tool = "hx"
+command = "__collet_edit_loc (hx path:line:col)"
+input = "Loc"
+output = "EditorSession"
+status = "shipped"
+plane = "H"
+effect = "mutates_fs"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "lazygit.interactive"
+tool = "lazygit"
+command = "lazygit"
+input = "GitHistory"
+output = "GitPorcelainView"
+status = "shipped"
+plane = "H"
+effect = "mutates_git"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "gh.issue_json"
+tool = "gh"
+command = "gh issue list --json"
+input = "GitHubRepo"
+output = "Json<gh>"
+status = "shipped"
+plane = "M"
+effect = "network_read"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "worktrunk.list_json"
+tool = "worktrunk"
+command = "wt list --json"
+input = "GitRepo"
+output = "Json<wt>"
+status = "shipped"
+plane = "M"
+effect = "read_only"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "git.apply_cached"
+tool = "git"
+command = "git apply --cached"
+input = "UnifiedPatch"
+output = "IndexUpdated"
+status = "shipped"
+plane = "M"
+effect = "mutates_git"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "git.commit"
+tool = "git"
+command = "git commit"
+input = "GitStaged"
+output = "CommitMsgFile"
+status = "shipped"
+plane = "M"
+effect = "mutates_git"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "git.log_jsonl"
+tool = "git"
+command = "git log --format=..."
+input = "GitHistory"
+output = "CommitList"
+status = "shipped"
+plane = "M"
+effect = "read_only"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "git.refs_lines"
+tool = "git"
+command = "git for-each-ref --format=%(refname:short)"
+input = "GitRefs"
+output = "BranchList"
+status = "shipped"
+plane = "M"
+effect = "read_only"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "git.switch"
+tool = "git"
+command = "git switch <branch>"
+input = "GitBranch"
+output = "BranchSwitched"
+status = "shipped"
+plane = "M"
+effect = "mutates_git"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "cargo.check_json"
+tool = "cargo"
+command = "cargo check --message-format=json"
+input = "RustCrate"
+output = "Jsonl<cargo>"
+status = "shipped"
+plane = "M"
+effect = "read_only"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "man.render"
+tool = "man"
+command = "man <page>"
+input = "ManDb"
+output = "ManStream"
+status = "shipped"
+plane = "M"
+effect = "read_only"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+[[operator]]
+id = "tmux.attach"
+tool = "tmux"
+command = "tmux attach"
+input = "DetachedSession"
+output = "MuxSession"
+status = "shipped"
+plane = "H"
+effect = "session_persist"
+scrapes_structured_prose = false
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+# C1 counterexample: scraping a commit hash out of human-formatted lines with `cut`.
+[[operator]]
+id = "cut.scrape_commit_hash"
+tool = "cut"
+command = "cut -d' ' -f1"
+input = "CommitList"
+output = "CommitRef"
+status = "shipped"
+plane = "M"
+effect = "pure_transform"
+scrapes_structured_prose = true
+requires_retype = false
+violates_c4 = false
+audited_loc_extractor = false
+
+# C2 counterexample: human visually reading rg JSON output and manually retyping path:line.
+[[operator]]
+id = "manual.retype_rg_loc"
+tool = "rg"
+command = "human reads path:line off screen and retypes into $EDITOR"
+input = "Jsonl<rg>"
+output = "Loc"
+status = "shipped"
+plane = "H"
+effect = "read_only"
+scrapes_structured_prose = false
+requires_retype = true
+violates_c4 = false
+audited_loc_extractor = false
