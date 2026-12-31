@@ -11,7 +11,7 @@
 use core::fmt::Write as _;
 
 use collet_index::{
-    LineEditor, format_vi_status_text, highlight_role_style, mode_caret_spec,
+    LineEditor, format_vi_status_text, highlight_role_style, mode_caret_spec, stride_measure_cols,
     tokenize_for_highlight, visual_selection_range,
 };
 use collet_term::{
@@ -361,12 +361,15 @@ fn emit_multiline_gutter(
         let pad_st = SgrStyle::PLAIN.with_bg(row_bg);
         emit_styled(&" ".repeat(lead), pad_st, tier, out);
     }
-    let g_st = if is_active {
-        SgrStyle::fg(tokens.accents.focus).with_bg(row_bg)
+    let (glyph, g_st) = if is_active {
+        ("┃ ", SgrStyle::fg(tokens.accents.focus).with_bg(row_bg))
     } else {
-        SgrStyle::fg(tokens.inks.faint).with_bg(row_bg).with_dim()
+        (
+            "┆ ",
+            SgrStyle::fg(tokens.inks.faint).with_bg(row_bg).with_dim(),
+        )
     };
-    emit_styled("┆ ", g_st, tier, out);
+    emit_styled(glyph, g_st, tier, out);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -434,6 +437,9 @@ fn emit_vi_status_strip(
     tier: ColorTier,
     out: &mut Vec<u8>,
 ) {
+    let strip_w = usize::from(stride_measure_cols(u16::try_from(cols).unwrap_or(u16::MAX)))
+        .max(16)
+        .min(cols);
     let bg = tokens.planes.surface;
     emit_styled("▌ ", SgrStyle::fg(accent).with_bg(bg), tier, out);
     emit_styled(
@@ -456,10 +462,10 @@ fn emit_vi_status_strip(
         .saturating_add(detail_w)
         .saturating_add(hints_w)
         .saturating_add(3)
-        <= cols
+        <= strip_w
     {
         emit_styled(&detail, base_st, tier, out);
-        let pad = cols
+        let pad = strip_w
             .saturating_sub(prefix_w)
             .saturating_sub(detail_w)
             .saturating_sub(hints_w)
@@ -470,11 +476,11 @@ fn emit_vi_status_strip(
         emit_styled(hints, hint_st, tier, out);
         emit_styled(" ", base_st, tier, out);
     } else {
-        let avail = cols.saturating_sub(prefix_w).saturating_sub(1);
+        let avail = strip_w.saturating_sub(prefix_w).saturating_sub(1);
         let fitted = cut::fit_back(avail, &detail);
         emit_styled(&fitted, base_st, tier, out);
         let used = prefix_w.saturating_add(display_width_sanitized(&fitted));
-        let pad = cols.saturating_sub(used);
+        let pad = strip_w.saturating_sub(used);
         if pad > 0 {
             emit_styled(&" ".repeat(pad), base_st, tier, out);
         }

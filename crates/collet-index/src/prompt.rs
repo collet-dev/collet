@@ -15,6 +15,26 @@ use crate::prompt_spans::{
 use crate::schema::{GitPromptWire, PromptContextWire};
 use crate::types::PromptBudgetCols;
 
+/// Maximum readable typographic measure in columns for `stride` prompts, Vi strips, and drawers
+/// on ultrawide monitors (`min(cols - 1, 124)`).
+pub const STRIDE_MAX_MEASURE_COLS: u16 = 124;
+
+/// Compute the readable typographic measure for `cols`: `min(cols - 1, 124)` when `cols > 16`,
+/// keeping exact `<= cols` so Lean Law I holds unconditionally.
+#[must_use]
+pub const fn stride_measure_cols(cols: u16) -> u16 {
+    if cols <= 16 {
+        cols
+    } else {
+        let with_margin = cols.saturating_sub(1);
+        if with_margin > STRIDE_MAX_MEASURE_COLS {
+            STRIDE_MAX_MEASURE_COLS
+        } else {
+            with_margin
+        }
+    }
+}
+
 /// Prompt layout style (`two-line` Wada Press default or `compact` one-line).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum PromptLayout {
@@ -144,11 +164,14 @@ pub(crate) fn solve_prompt_lines(
     inp: &PromptInputs,
     tokens: SemanticTokens,
 ) -> SolvedPromptLines {
+    let measure = usize::from(stride_measure_cols(
+        u16::try_from(max_cols).unwrap_or(u16::MAX),
+    ));
     let line2 = build_caret_spans(inp, tokens);
     let l2_w = spans_width(&line2);
     let effective_l1_budget = match inp.style.layout {
-        PromptLayout::TwoLine => max_cols,
-        PromptLayout::Compact => max_cols.saturating_sub(l2_w.saturating_add(1)),
+        PromptLayout::TwoLine => measure,
+        PromptLayout::Compact => measure.saturating_sub(l2_w.saturating_add(1)),
     }
     .max(12);
 
@@ -156,7 +179,7 @@ pub(crate) fn solve_prompt_lines(
     let hairline =
         if inp.style.style == PromptStyle::Hairline && inp.style.layout == PromptLayout::TwoLine {
             Some(build_hairline_spans(
-                max_cols, inp, tokens, show_dur, show_clk,
+                measure, inp, tokens, show_dur, show_clk,
             ))
         } else {
             None
@@ -287,18 +310,20 @@ mod tests {
     fn prompt_fits_every_budget_and_preserves_readline_framing_and_exit_signal() {
         let tokens = SemanticTokens::for_palette(PaletteId::StropCopper);
         for style in [PromptStyle::KilnStamp, PromptStyle::Hairline] {
-            for cols in [16u16, 24, 40, 48, 60, 80, 120] {
+            for cols in [16u16, 24, 40, 48, 60, 80, 120, 180] {
                 let budget = PromptBudgetCols::clamped(cols);
                 for exit_code in [0, 1, 127] {
                     let inp = sample_inputs(exit_code, style);
                     let out = fit_prompt(budget, &inp, tokens, ColorTier::TrueColor);
+                    let expected_cap = usize::from(stride_measure_cols(cols));
                     assert!(
-                        out.line1.visible_width <= usize::from(cols),
+                        out.line1.visible_width <= expected_cap
+                            && out.line1.visible_width <= usize::from(cols),
                         "style={style:?} cols={cols} exit={exit_code} got={}",
                         out.line1.visible_width
                     );
                     if let Some(ref hl) = out.hairline {
-                        assert!(hl.visible_width <= usize::from(cols));
+                        assert!(hl.visible_width <= expected_cap);
                         let vis_hl = strip_readline_ignored(&hl.raw).expect("valid framing hl");
                         assert_eq!(hl.visible_width, display_width_sanitized(&vis_hl));
                     }

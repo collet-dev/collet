@@ -61,7 +61,7 @@ pub fn render_completion_card(
     let card_w = opts.max_cols.saturating_sub(2).clamp(32, 94);
     let max_vis = usize::from(opts.max_visible.clamp(1, 8));
     let vis_count = opts.items.len().min(max_vis).max(1);
-    let card_h = u16::try_from(vis_count.saturating_add(4)).unwrap_or(12);
+    let card_h = u16::try_from(vis_count.saturating_add(5)).unwrap_or(13);
 
     let surface = SgrStyle::fg(tokens.inks.ink).with_bg(tokens.planes.surface);
     let mut grid = CellGrid::new(card_w, card_h);
@@ -86,6 +86,7 @@ pub fn render_completion_card(
         }
     }
 
+    paint_footer_divider(&mut grid, card_h.saturating_sub(3), tokens);
     let footer_row = card_h.saturating_sub(2);
     paint_card_footer(&mut grid, footer_row, opts.source_hint, tokens);
     paint_bottom_border(&mut grid, card_h.saturating_sub(1), tokens);
@@ -111,7 +112,13 @@ pub fn render_tab_popup_plate(
     card_opts.max_cols = width;
     let (card, rel_keycap_row) = render_completion_card(&card_opts, tokens);
 
-    let card_x: u16 = if width >= 54 { 2 } else { 1 };
+    let card_x: u16 = if width >= 60 {
+        4
+    } else if width >= 54 {
+        2
+    } else {
+        1
+    };
     let card_y = pmeta.caret_row.saturating_add(2);
     blit_card(&mut grid, &card, card_x, card_y);
 
@@ -192,6 +199,16 @@ fn paint_side_borders(grid: &mut CellGrid, card_h: u16, tokens: &SemanticTokens)
     }
 }
 
+fn paint_footer_divider(grid: &mut CellGrid, row: u16, tokens: &SemanticTokens) {
+    let w = grid.cols();
+    let border_st = SgrStyle::fg(tokens.inks.border).with_bg(tokens.planes.surface);
+    grid.set(0, row, "├", border_st);
+    for x in 1..w.saturating_sub(1) {
+        grid.set(x, row, "─", border_st);
+    }
+    grid.set(w.saturating_sub(1), row, "┤", border_st);
+}
+
 fn paint_bottom_border(grid: &mut CellGrid, row: u16, tokens: &SemanticTokens) {
     let w = grid.cols();
     let border_st = SgrStyle::fg(tokens.inks.border).with_bg(tokens.planes.surface);
@@ -217,15 +234,16 @@ fn paint_candidate_row(
         tokens.planes.surface
     };
     let fill = SgrStyle::fg(tokens.inks.ink).with_bg(bg);
-    for x in 1..w.saturating_sub(1) {
+    // Inset selection wash and ▌ rail by 1 col from left/right box borders (│ ▌ --nocapture).
+    for x in 2..w.saturating_sub(2) {
         grid.set(x, row, " ", fill);
     }
     if is_sel {
-        grid.set(1, row, "▌", SgrStyle::fg(tokens.accents.focus).with_bg(bg));
+        grid.set(2, row, "▌", SgrStyle::fg(tokens.accents.focus).with_bg(bg));
     }
 
-    let inner_end = w.saturating_sub(2);
-    let label_budget = (w / 4).clamp(14, 22).min(inner_end.saturating_sub(4));
+    let inner_end = w.saturating_sub(3);
+    let label_budget = (w / 4).clamp(14, 22).min(inner_end.saturating_sub(5));
     let label_clean = sanitize(&item.display);
     let label_fit = cut::fit(CutMode::Back, usize::from(label_budget), &label_clean);
     let prefix_bytes = matched_prefix_bytes(&label_fit, matched_prefix);
@@ -239,7 +257,7 @@ fn paint_candidate_row(
     } else {
         SgrStyle::fg(tokens.inks.secondary).with_bg(bg)
     };
-    let mut lx: u16 = 3;
+    let mut lx: u16 = 4;
     if prefix_bytes > 0
         && let Some(pre) = label_fit.get(..prefix_bytes)
     {
@@ -248,11 +266,11 @@ fn paint_candidate_row(
     if let Some(rest) = label_fit.get(prefix_bytes..)
         && !rest.is_empty()
     {
-        let rem = 3u16.saturating_add(label_budget).saturating_sub(lx);
+        let rem = 4u16.saturating_add(label_budget).saturating_sub(lx);
         grid.put_str(lx, row, rem, rest, rest_st);
     }
 
-    let kind_col = 3u16.saturating_add(label_budget).saturating_add(2);
+    let kind_col = 4u16.saturating_add(label_budget).saturating_add(2);
     if kind_col.saturating_add(5) < inner_end {
         let (ktag, kcolor) = kind_tag_and_color(item.kind, tokens);
         grid.put_str(kind_col, row, 4, ktag, SgrStyle::fg(kcolor).with_bg(bg));
@@ -345,7 +363,7 @@ fn paint_card_footer(
     }
 
     if plan.show_right && right_w > 0 {
-        let rx = w.saturating_sub(2).saturating_sub(right_w);
+        let rx = w.saturating_sub(3).saturating_sub(right_w);
         let hint_st = SgrStyle::fg(tokens.inks.faint).with_bg(bg).with_dim();
         grid.put_str(rx, row, right_w, &hint_clean, hint_st);
     }

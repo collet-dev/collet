@@ -10,7 +10,7 @@ use collet_tui::{CellGrid, CursorPlacement, CursorShape, cut};
 use crate::bash_highlight::{HighlightRole, tokenize_for_highlight};
 use crate::editor::{KeymapMode, LineEditor, ViOp, ViSubmode};
 use crate::editor_ops::{next_grapheme_pos, row_bounds};
-use crate::prompt::PromptInputs;
+use crate::prompt::{PromptInputs, stride_measure_cols};
 use crate::prompt_grid::{PromptGridMeta, render_prompt_grid};
 
 /// Mode indicator pill + caret geometry for line 2 of the prompt.
@@ -275,7 +275,20 @@ pub fn render_editor_plate_grid(
         } else {
             tokens.planes.ground
         };
-        grid.fill_row(grid_row, SgrStyle::fg(tokens.inks.ink).with_bg(row_bg));
+        let measure = stride_measure_cols(width).max(
+            u16::try_from(caret.width)
+                .unwrap_or(2)
+                .saturating_add(u16::try_from(display_width_sanitized(raw_line)).unwrap_or(0)),
+        );
+        let fill_w = if is_active_ml {
+            measure.min(width)
+        } else {
+            width
+        };
+        let row_fill_st = SgrStyle::fg(tokens.inks.ink).with_bg(row_bg);
+        for c in 0..fill_w {
+            grid.set(c, grid_row, " ", row_fill_st);
+        }
 
         if line_idx == 0 {
             paint_mode_caret(&mut grid, grid_row, row_bg, caret);
@@ -364,12 +377,15 @@ fn paint_gutter(
 ) {
     let gutter_col = u16::try_from(caret_w.saturating_sub(2)).unwrap_or(0);
     if gutter_col < grid.cols() {
-        let st = if is_active {
-            SgrStyle::fg(tokens.accents.focus).with_bg(row_bg)
+        let (glyph, st) = if is_active {
+            ("┃", SgrStyle::fg(tokens.accents.focus).with_bg(row_bg))
         } else {
-            SgrStyle::fg(tokens.inks.faint).with_bg(row_bg).with_dim()
+            (
+                "┆",
+                SgrStyle::fg(tokens.inks.faint).with_bg(row_bg).with_dim(),
+            )
         };
-        grid.set(gutter_col, row, "┆", st);
+        grid.set(gutter_col, row, glyph, st);
     }
 }
 
@@ -422,13 +438,16 @@ fn paint_vi_status_strip(
     tokens: &SemanticTokens,
 ) {
     let cols = grid.cols();
+    let strip_w = stride_measure_cols(cols).max(16).min(cols);
     let bg = tokens.planes.surface;
     let base = SgrStyle::fg(tokens.inks.ink).with_bg(bg);
-    grid.fill_row(row, base);
+    for c in 0..strip_w {
+        grid.set(c, row, " ", base);
+    }
     grid.set(0, row, "▌", SgrStyle::fg(accent).with_bg(bg));
     let mut x: u16 = 2;
     let lbl_st = SgrStyle::fg(accent).with_bg(bg).with_bold();
-    x = x.saturating_add(grid.put_str(x, row, cols.saturating_sub(x), label, lbl_st));
+    x = x.saturating_add(grid.put_str(x, row, strip_w.saturating_sub(x), label, lbl_st));
     x = x.saturating_add(2);
 
     let (detail, hints) = format_vi_status_text(editor);
@@ -437,20 +456,21 @@ fn paint_vi_status_strip(
         .saturating_add(detail.len() as u16)
         .saturating_add(hints_w)
         .saturating_add(4)
-        <= cols;
+        <= strip_w;
     let detail_avail = if show_hints {
-        cols.saturating_sub(x)
+        strip_w
+            .saturating_sub(x)
             .saturating_sub(hints_w)
             .saturating_sub(3)
     } else {
-        cols.saturating_sub(x).saturating_sub(1)
+        strip_w.saturating_sub(x).saturating_sub(1)
     };
     if detail_avail > 0 {
         let fitted = cut::fit_back(usize::from(detail_avail), &detail);
         grid.put_str(x, row, detail_avail, &fitted, base);
     }
     if show_hints {
-        let hx = cols.saturating_sub(hints_w).saturating_sub(1);
+        let hx = strip_w.saturating_sub(hints_w).saturating_sub(1);
         let hint_st = SgrStyle::fg(tokens.inks.muted).with_bg(bg);
         grid.put_str(hx, row, hints_w, hints, hint_st);
     }

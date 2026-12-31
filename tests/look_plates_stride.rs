@@ -515,7 +515,7 @@ fn sample_ctrl_r_drawer_state() -> collet_index::DrawerState {
         DrawerCandidate {
             id: 4,
             label: "cargo test -p collet-index --test lean_differential".to_string(),
-            meta: "✓ 0  0.9s  1h ago".to_string(),
+            meta: "✗ 101  0.9s  1h ago".to_string(),
             score: 840,
             positions: vec![0, 1, 2, 3, 4, 6, 7, 8, 9],
         },
@@ -596,7 +596,7 @@ fn stride_r1a_tab_popup_and_r1d_ctrl_r_drawer_match_plates_and_pass_full_audit()
         r1a_violations.iter().take(6).collect::<Vec<_>>()
     );
 
-    // 2. R1d Ctrl-R History Inline Drawer (114x12)
+    // 2. R1d Ctrl-R History Inline Drawer (114x13)
     let drawer_st = sample_ctrl_r_drawer_state();
     let render_r1d = |geom: ViewportGeom, toks: &SemanticTokens, _tier: ColorTier| {
         let (grid, cursor) = render_drawer_grid(&drawer_st, geom.cols, geom.rows, toks);
@@ -608,14 +608,14 @@ fn stride_r1a_tab_popup_and_r1d_ctrl_r_drawer_match_plates_and_pass_full_audit()
         (grid, meta)
     };
 
-    let (grid_r1d, _) = render_r1d(ViewportGeom::new(114, 12), &tokens, ColorTier::TrueColor);
+    let (grid_r1d, _) = render_r1d(ViewportGeom::new(114, 13), &tokens, ColorTier::TrueColor);
     assert_plate_golden(
         "stride/r1d_ctrl_r_drawer.plate",
         "stride/r1d_ctrl_r_drawer",
         &grid_r1d,
         &tokens,
     );
-    let r1d_violations = audit_plate_matrix(12, render_r1d);
+    let r1d_violations = audit_plate_matrix(13, render_r1d);
     assert!(
         r1d_violations.is_empty(),
         "FrameAuditor found {} violation(s) on r1d_ctrl_r_drawer:\n{:#?}",

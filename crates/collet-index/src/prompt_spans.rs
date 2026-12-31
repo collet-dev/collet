@@ -272,7 +272,7 @@ fn push_context_chips(spans: &mut Vec<StyledSpan>, inp: &PromptInputs, tokens: S
                 SgrStyle::fg(tokens.accents.info),
             ));
         } else {
-            spans.push(StyledSpan::new(" ", SgrStyle::PLAIN));
+            spans.push(StyledSpan::new("  ", SgrStyle::PLAIN));
             spans.push(StyledSpan::new(
                 format!("grove:{grove}"),
                 SgrStyle::fg(tokens.accents.info),
@@ -281,7 +281,7 @@ fn push_context_chips(spans: &mut Vec<StyledSpan>, inp: &PromptInputs, tokens: S
     } else if let Some(ctr) = &inp.context.container_runtime
         && !ctr.is_empty()
     {
-        spans.push(StyledSpan::new(" ", SgrStyle::PLAIN));
+        spans.push(StyledSpan::new("  ", SgrStyle::PLAIN));
         spans.push(StyledSpan::new(
             format!("ctr:{ctr}"),
             SgrStyle::fg(tokens.accents.info),
@@ -290,14 +290,14 @@ fn push_context_chips(spans: &mut Vec<StyledSpan>, inp: &PromptInputs, tokens: S
     if let Some(ssh) = &inp.context.ssh_host
         && !ssh.is_empty()
     {
-        spans.push(StyledSpan::new(" ", SgrStyle::PLAIN));
+        spans.push(StyledSpan::new("  ", SgrStyle::PLAIN));
         spans.push(StyledSpan::new(
             format!("ssh:{ssh}"),
             SgrStyle::fg(tokens.inks.muted),
         ));
     }
     if inp.background_jobs > 0 {
-        spans.push(StyledSpan::new(" ", SgrStyle::PLAIN));
+        spans.push(StyledSpan::new("  ", SgrStyle::PLAIN));
         spans.push(StyledSpan::new(
             format!("⚙ {}", inp.background_jobs),
             SgrStyle::fg(tokens.accents.warn),

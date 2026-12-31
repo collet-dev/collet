@@ -1,10 +1,10 @@
 # plate: stride/r2_hairline · size: 114x4 · palette: strop-copper
-|───────────────────────────────────────────────────────────────────────────────────────────────────── 1.4s · 18:42|
+|──────────────────────────────────────────────────────────────────────────────────────────────────── 1.4s · 18:42 |
 |~/workspace/collet/crates/collet-proc  ·  main *+⇡1  ·  rust-1.98  ·  alder-dev                                   |
 |▸ cargo test --workspace                                                                                          |
 |                                                                                                                  |
 
-00: 101:border/ground 1:-/ground 4:faint/ground+d 1:-/ground 1:border/ground 1:-/ground 5:faint/ground+d
+00: 100:border/ground 1:-/ground 4:faint/ground+d 1:-/ground 1:border/ground 1:-/ground 5:faint/ground+d 1:-/ground
 01: 12:muted/ground 6:ink/ground+b 19:secondary/ground 2:-/ground 1:border/ground 2:-/ground 4:warn/ground 1:-/ground 4:focus/ground 2:-/ground 1:border/ground 2:-/ground 9:ok/ground 2:-/ground 1:border/ground 2:-/ground 9:info/ground 35:-/ground
 02: 1:focus/ground+b 1:-/ground 5:ink/ground 1:-/ground 4:ink/ground 1:-/ground 11:ink/ground 90:-/ground
 03: 114:-/ground

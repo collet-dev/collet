@@ -1,26 +1,28 @@
-# plate: stride/r1d_ctrl_r_drawer · size: 114x12 · palette: strop-copper
-|▌ stride hist ❯ cargo test                                                               CWD Only   ok   6 / 2840 |
-|──────────────────────────────────────────────────────────────────────────────────────────────────────────────────|
-|▌  cargo test --workspace --all-targets                                                         ✓ 0  1.8s  4m ago |
-|   cargo test -p collet-proc -- --nocapture                                                    ✓ 0  0.6s  11m ago |
-|   cargo test -p collet-diff renders_100k_line_diff                                            ✓ 0  0.4s  28m ago |
-|   cargo test -p collet-index --test lean_differential                                          ✓ 0  0.9s  1h ago |
-|   cargo clippy --all-targets -- -D warnings && cargo test                                      ✓ 0  4.2s  2h ago |
-|   cargo test --doc -p collet-term                                                              ✓ 0  0.3s  3h ago |
+# plate: stride/r1d_ctrl_r_drawer · size: 114x13 · palette: strop-copper
+|▌ stride hist  ❯  cargo test                                                          CWD Only    ok   6 / 2840   |
+|───────────────────────────────────────────────────────────────────────────────────────────────────────────────── |
 |                                                                                                                  |
-|──────────────────────────────────────────────────────────────────────────────────────────────────────────────────|
-|  selected  cargo test --workspace --all-targets  ·  ✓ 0  1.8s  4m ago                                            |
-|  ↵  insert   Alt+↵  run   ^S  scope   ^O  ok-only   ^W  del word   Esc  cancel                 SQLite WAL · FTS5 |
+|▌  cargo test --workspace --all-targets                                                       ✓ 0  1.8s  4m ago   |
+|   cargo test -p collet-proc -- --nocapture                                                  ✓ 0  0.6s  11m ago   |
+|   cargo test -p collet-diff renders_100k_line_diff                                          ✓ 0  0.4s  28m ago   |
+|   cargo test -p collet-index --test lean_differential                                      ✗ 101  0.9s  1h ago   |
+|   cargo clippy --all-targets -- -D warnings && cargo test                                    ✓ 0  4.2s  2h ago   |
+|   cargo test --doc -p collet-term                                                            ✓ 0  0.3s  3h ago   |
+|───────────────────────────────────────────────────────────────────────────────────────────────────────────────── |
+|  selected  cargo test --workspace --all-targets                                              ✓ 0  1.8s  4m ago   |
+|───────────────────────────────────────────────────────────────────────────────────────────────────────────────── |
+|   ↵  insert   Alt+↵  run   ^S  scope   ^O  ok-only   ^W  del word   Esc  cancel              SQLite WAL · FTS5   |
 
-00: 1:focus/raised 1:-/raised 6:focus/raised+b 1:-/raised 4:focus/raised+b 1:-/raised 1:muted/raised 1:-/raised 5:ink/raised+b 1:-/raised 4:ink/raised+b 62:-/raised 1:-/surface 3:focus/surface+b 1:-/surface 4:focus/surface+b 1:-/surface 1:-/raised 1:-/surface 2:ok/surface+b 1:-/surface 2:-/raised 1:muted/raised 1:-/raised 1:muted/raised 1:-/raised 4:muted/raised 1:-/raised
-01: 114:border/surface
-02: 1:focus/selection 2:-/selection 5:ink/selection+b 1:-/selection 4:ink/selection+b 1:-/selection 11:ink/selection 1:-/selection 13:ink/selection 57:-/selection 1:ink/selection 1:-/selection 1:ink/selection 2:-/selection 4:ink/selection 2:-/selection 2:ink/selection 1:-/selection 3:ink/selection 1:-/selection
-03: 3:-/surface 5:focus/surface+b 1:-/surface 4:focus/surface+b 1:-/surface 2:secondary/surface 1:-/surface 11:secondary/surface 1:-/surface 2:secondary/surface 1:-/surface 11:secondary/surface 52:-/surface 1:muted/surface 1:-/surface 1:muted/surface 2:-/surface 4:muted/surface 2:-/surface 3:muted/surface 1:-/surface 3:muted/surface 1:-/surface
-04: 3:-/surface 5:focus/surface+b 1:-/surface 4:focus/surface+b 1:-/surface 2:secondary/surface 1:-/surface 11:secondary/surface 1:-/surface 22:secondary/surface 44:-/surface 1:muted/surface 1:-/surface 1:muted/surface 2:-/surface 4:muted/surface 2:-/surface 3:muted/surface 1:-/surface 3:muted/surface 1:-/surface
-05: 3:-/surface 5:focus/surface+b 1:-/surface 4:focus/surface+b 1:-/surface 2:secondary/surface 1:-/surface 12:secondary/surface 1:-/surface 6:secondary/surface 1:-/surface 17:secondary/surface 42:-/surface 1:muted/surface 1:-/surface 1:muted/surface 2:-/surface 4:muted/surface 2:-/surface 2:muted/surface 1:-/surface 3:muted/surface 1:-/surface
-06: 3:-/surface 5:secondary/surface 1:-/surface 6:secondary/surface 1:-/surface 13:secondary/surface 1:-/surface 2:secondary/surface 1:-/surface 2:secondary/surface 1:-/surface 8:secondary/surface 1:-/surface 2:secondary/surface 1:-/surface 5:focus/surface+b 1:-/surface 4:focus/surface+b 38:-/surface 1:muted/surface 1:-/surface 1:muted/surface 2:-/surface 4:muted/surface 2:-/surface 2:muted/surface 1:-/surface 3:muted/surface 1:-/surface
-07: 3:-/surface 5:focus/surface+b 1:-/surface 4:focus/surface+b 1:-/surface 5:secondary/surface 1:-/surface 2:secondary/surface 1:-/surface 11:secondary/surface 62:-/surface 1:muted/surface 1:-/surface 1:muted/surface 2:-/surface 4:muted/surface 2:-/surface 2:muted/surface 1:-/surface 3:muted/surface 1:-/surface
-08: 114:-/surface
-09: 114:border/surface
-10: 2:-/surface 8:muted/surface 2:-/surface 5:muted/surface 1:-/surface 4:muted/surface 1:-/surface 11:muted/surface 1:-/surface 13:muted/surface 2:-/surface 1:muted/surface 2:-/surface 1:muted/surface 1:-/surface 1:muted/surface 2:-/surface 4:muted/surface 2:-/surface 2:muted/surface 1:-/surface 3:muted/surface 44:-/surface
-11: 1:-/surface 1:-/raised 1:focus/raised+b 1:-/raised 1:-/surface 6:muted/surface 2:-/surface 1:-/raised 5:focus/raised+b 1:-/raised 1:-/surface 3:muted/surface 2:-/surface 1:-/raised 2:focus/raised+b 1:-/raised 1:-/surface 5:muted/surface 2:-/surface 1:-/raised 2:focus/raised+b 1:-/raised 1:-/surface 7:muted/surface 2:-/surface 1:-/raised 2:focus/raised+b 1:-/raised 1:-/surface 3:muted/surface 1:-/surface 4:muted/surface 2:-/surface 1:-/raised 3:focus/raised+b 1:-/raised 1:-/surface 6:muted/surface 17:-/surface 6:muted/surface 1:-/surface 3:muted/surface 1:-/surface 1:muted/surface 1:-/surface 4:muted/surface 1:-/surface
+00: 1:focus/raised 1:-/raised 6:focus/raised+b 1:-/raised 4:focus/raised+b 2:-/raised 1:muted/raised 2:-/raised 5:ink/raised+b 1:-/raised 4:ink/raised+b 57:-/raised 1:-/surface 3:focus/surface+b 1:-/surface 4:focus/surface+b 1:-/surface 2:-/raised 1:-/surface 2:ok/surface+b 1:-/surface 2:-/raised 1:muted/raised 1:-/raised 1:muted/raised 1:-/raised 4:muted/raised 2:-/raised 1:-/ground
+01: 113:border/surface 1:-/ground
+02: 113:-/surface 1:-/ground
+03: 1:focus/selection 2:-/selection 5:ink/selection+b 1:-/selection 4:ink/selection+b 1:-/selection 11:ink/selection 1:-/selection 13:ink/selection 55:-/selection 1:ok/selection+b 1:-/selection 1:ok/selection+b 2:-/selection 4:secondary/selection 2:-/selection 2:secondary/selection 1:-/selection 3:secondary/selection 2:-/selection 1:-/ground
+04: 3:-/surface 5:focus/surface+b 1:-/surface 4:focus/surface+b 1:-/surface 2:secondary/surface 1:-/surface 11:secondary/surface 1:-/surface 2:secondary/surface 1:-/surface 11:secondary/surface 50:-/surface 1:ok/surface 1:-/surface 1:ok/surface 2:-/surface 4:muted/surface 2:-/surface 3:muted/surface 1:-/surface 3:muted/surface 2:-/surface 1:-/ground
+05: 3:-/surface 5:focus/surface+b 1:-/surface 4:focus/surface+b 1:-/surface 2:secondary/surface 1:-/surface 11:secondary/surface 1:-/surface 22:secondary/surface 42:-/surface 1:ok/surface 1:-/surface 1:ok/surface 2:-/surface 4:muted/surface 2:-/surface 3:muted/surface 1:-/surface 3:muted/surface 2:-/surface 1:-/ground
+06: 3:-/surface 5:focus/surface+b 1:-/surface 4:focus/surface+b 1:-/surface 2:secondary/surface 1:-/surface 12:secondary/surface 1:-/surface 6:secondary/surface 1:-/surface 17:secondary/surface 38:-/surface 1:danger/surface+b 1:-/surface 3:danger/surface+b 2:-/surface 4:muted/surface 2:-/surface 2:muted/surface 1:-/surface 3:muted/surface 2:-/surface 1:-/ground
+07: 3:-/surface 5:secondary/surface 1:-/surface 6:secondary/surface 1:-/surface 13:secondary/surface 1:-/surface 2:secondary/surface 1:-/surface 2:secondary/surface 1:-/surface 8:secondary/surface 1:-/surface 2:secondary/surface 1:-/surface 5:focus/surface+b 1:-/surface 4:focus/surface+b 36:-/surface 1:ok/surface 1:-/surface 1:ok/surface 2:-/surface 4:muted/surface 2:-/surface 2:muted/surface 1:-/surface 3:muted/surface 2:-/surface 1:-/ground
+08: 3:-/surface 5:focus/surface+b 1:-/surface 4:focus/surface+b 1:-/surface 5:secondary/surface 1:-/surface 2:secondary/surface 1:-/surface 11:secondary/surface 60:-/surface 1:ok/surface 1:-/surface 1:ok/surface 2:-/surface 4:muted/surface 2:-/surface 2:muted/surface 1:-/surface 3:muted/surface 2:-/surface 1:-/ground
+09: 113:border/surface 1:-/ground
+10: 2:-/cursorline 8:muted/cursorline+b 2:-/cursorline 5:ink/cursorline 1:-/cursorline 4:ink/cursorline 1:-/cursorline 11:ink/cursorline 1:-/cursorline 13:ink/cursorline 46:-/cursorline 1:ok/cursorline 1:-/cursorline 1:ok/cursorline 2:-/cursorline 4:muted/cursorline 2:-/cursorline 2:muted/cursorline 1:-/cursorline 3:muted/cursorline 2:-/cursorline 1:-/ground
+11: 113:border/surface 1:-/ground
+12: 2:-/surface 1:-/raised 1:focus/raised+b 1:-/raised 1:-/surface 6:muted/surface 2:-/surface 1:-/raised 5:focus/raised+b 1:-/raised 1:-/surface 3:muted/surface 2:-/surface 1:-/raised 2:focus/raised+b 1:-/raised 1:-/surface 5:muted/surface 2:-/surface 1:-/raised 2:focus/raised+b 1:-/raised 1:-/surface 7:muted/surface 2:-/surface 1:-/raised 2:focus/raised+b 1:-/raised 1:-/surface 3:muted/surface 1:-/surface 4:muted/surface 2:-/surface 1:-/raised 3:focus/raised+b 1:-/raised 1:-/surface 6:muted/surface 14:-/surface 6:muted/surface 1:-/surface 3:muted/surface 1:-/surface 1:muted/surface 1:-/surface 4:muted/surface 2:-/surface 1:-/ground

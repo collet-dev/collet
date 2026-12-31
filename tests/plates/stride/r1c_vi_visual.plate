@@ -1,12 +1,12 @@
 # plate: stride/r1c_vi_visual · size: 114x5 · palette: strop-copper
-| 127  ~/workspace/collet/crates/collet-proc  main *+⇡1   rust-1.98  grove:alder-dev                   20ms · 18:42|
+| 127  ~/workspace/collet/crates/collet-proc  main *+⇡1   rust-1.98   grove:alder-dev                 20ms · 18:42 |
 | VIS  ◂ cargo clipy --all-targets -- -D warnings                                                                  |
 |                                                                                                                  |
-|▌ VISUAL CHAR  5 chars selected                                  c change · d delete · y yank OSC 52 · Esc normal |
+|▌ VISUAL CHAR  5 chars selected                                 c change · d delete · y yank OSC 52 · Esc normal  |
 |                                                                                                                  |
 
-00: 1:-/danger 3:on_focus/danger+b 1:-/danger 1:-/ground 12:muted/ground 6:ink/ground+b 19:secondary/ground 2:-/ground 4:warn/ground 1:-/ground 4:focus/ground 2:-/ground 1:-/raised 9:ok/raised 1:-/raised 1:-/ground 15:info/ground 19:-/ground 4:danger/ground 1:-/ground 1:border/ground 1:-/ground 5:faint/ground+d
+00: 1:-/danger 3:on_focus/danger+b 1:-/danger 1:-/ground 12:muted/ground 6:ink/ground+b 19:secondary/ground 2:-/ground 4:warn/ground 1:-/ground 4:focus/ground 2:-/ground 1:-/raised 9:ok/raised 1:-/raised 2:-/ground 15:info/ground 17:-/ground 4:danger/ground 1:-/ground 1:border/ground 1:-/ground 5:faint/ground+d 1:-/ground
 01: 1:-/info 3:on_focus/info+b 1:-/info 1:-/ground 1:info/ground+b 1:-/ground 5:ok/ground 1:-/ground 5:ink/selection+b 1:-/ground 13:info/ground 1:-/ground 2:info/ground 1:-/ground 2:info/ground 1:-/ground 8:ink/ground 66:-/ground
 02: 114:-/ground
-03: 1:info/surface 1:-/surface 6:info/surface+b 1:-/surface 4:info/surface+b 2:-/surface 1:ink/surface 1:-/surface 5:ink/surface 1:-/surface 8:ink/surface 34:-/surface 1:muted/surface 1:-/surface 6:muted/surface 1:-/surface 1:muted/surface 1:-/surface 1:muted/surface 1:-/surface 6:muted/surface 1:-/surface 1:muted/surface 1:-/surface 1:muted/surface 1:-/surface 4:muted/surface 1:-/surface 3:muted/surface 1:-/surface 2:muted/surface 1:-/surface 1:muted/surface 1:-/surface 3:muted/surface 1:-/surface 6:muted/surface 1:-/surface
+03: 1:info/surface 1:-/surface 6:info/surface+b 1:-/surface 4:info/surface+b 2:-/surface 1:ink/surface 1:-/surface 5:ink/surface 1:-/surface 8:ink/surface 33:-/surface 1:muted/surface 1:-/surface 6:muted/surface 1:-/surface 1:muted/surface 1:-/surface 1:muted/surface 1:-/surface 6:muted/surface 1:-/surface 1:muted/surface 1:-/surface 1:muted/surface 1:-/surface 4:muted/surface 1:-/surface 3:muted/surface 1:-/surface 2:muted/surface 1:-/surface 1:muted/surface 1:-/surface 3:muted/surface 1:-/surface 6:muted/surface 1:-/surface 1:-/ground
 04: 114:-/ground
