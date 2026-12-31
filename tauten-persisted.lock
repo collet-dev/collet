@@ -1341,6 +1341,374 @@
         }
       }
     },
+    "collet_index::doctor::AdoptionClass": {
+      "sha256": "7b10f41e113a6495bd9aaca716a5de747a62be0faf7dfc8a14df78bec29eb427",
+      "covered_adts": {
+        "collet_index::doctor::AdoptionClass": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Env",
+              "fields": []
+            },
+            {
+              "name": "Slot",
+              "fields": []
+            },
+            {
+              "name": "Include",
+              "fields": []
+            },
+            {
+              "name": "Native",
+              "fields": []
+            }
+          ]
+        }
+      }
+    },
+    "collet_index::doctor::DoctorCheckV1": {
+      "sha256": "509b3e3b2d603b88179168e97d6bc516d828449968783edf1e38ddc8ca984e8a",
+      "covered_adts": {
+        "collet_index::doctor::AdoptionClass": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Env",
+              "fields": []
+            },
+            {
+              "name": "Slot",
+              "fields": []
+            },
+            {
+              "name": "Include",
+              "fields": []
+            },
+            {
+              "name": "Native",
+              "fields": []
+            }
+          ]
+        },
+        "collet_index::doctor::DoctorCheckV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "DoctorCheckV1",
+              "fields": [
+                {
+                  "name": "id",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "group",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "adoption",
+                  "ty": "doctor::AdoptionClass",
+                  "adt_paths": [
+                    "collet_index::doctor::AdoptionClass"
+                  ]
+                },
+                {
+                  "name": "status",
+                  "ty": "doctor::DoctorStatus",
+                  "adt_paths": [
+                    "collet_index::doctor::DoctorStatus"
+                  ]
+                },
+                {
+                  "name": "detail",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "hint",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_index::doctor::DoctorStatus": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Ok",
+              "fields": []
+            },
+            {
+              "name": "Warn",
+              "fields": []
+            },
+            {
+              "name": "Fail",
+              "fields": []
+            },
+            {
+              "name": "Skip",
+              "fields": []
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::option::Option",
+        "std::string::String"
+      ]
+    },
+    "collet_index::doctor::DoctorReportV1": {
+      "sha256": "72c07ba6de969a59a382eee40353868623efa57bcdfc87fdab6adae72e12dcaa",
+      "covered_adts": {
+        "collet_index::doctor::AdoptionClass": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Env",
+              "fields": []
+            },
+            {
+              "name": "Slot",
+              "fields": []
+            },
+            {
+              "name": "Include",
+              "fields": []
+            },
+            {
+              "name": "Native",
+              "fields": []
+            }
+          ]
+        },
+        "collet_index::doctor::DoctorCheckV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "DoctorCheckV1",
+              "fields": [
+                {
+                  "name": "id",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "group",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "adoption",
+                  "ty": "doctor::AdoptionClass",
+                  "adt_paths": [
+                    "collet_index::doctor::AdoptionClass"
+                  ]
+                },
+                {
+                  "name": "status",
+                  "ty": "doctor::DoctorStatus",
+                  "adt_paths": [
+                    "collet_index::doctor::DoctorStatus"
+                  ]
+                },
+                {
+                  "name": "detail",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "hint",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_index::doctor::DoctorReportV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "DoctorReportV1",
+              "fields": [
+                {
+                  "name": "palette",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "summary",
+                  "ty": "doctor::DoctorSummaryV1",
+                  "adt_paths": [
+                    "collet_index::doctor::DoctorSummaryV1"
+                  ]
+                },
+                {
+                  "name": "checks",
+                  "ty": "std::vec::Vec<doctor::DoctorCheckV1>",
+                  "adt_paths": [
+                    "collet_index::doctor::DoctorCheckV1",
+                    "std::alloc::Global",
+                    "std::vec::Vec"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_index::doctor::DoctorStatus": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Ok",
+              "fields": []
+            },
+            {
+              "name": "Warn",
+              "fields": []
+            },
+            {
+              "name": "Fail",
+              "fields": []
+            },
+            {
+              "name": "Skip",
+              "fields": []
+            }
+          ]
+        },
+        "collet_index::doctor::DoctorSummaryV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "DoctorSummaryV1",
+              "fields": [
+                {
+                  "name": "ok",
+                  "ty": "u32"
+                },
+                {
+                  "name": "warn",
+                  "ty": "u32"
+                },
+                {
+                  "name": "fail",
+                  "ty": "u32"
+                },
+                {
+                  "name": "skip",
+                  "ty": "u32"
+                },
+                {
+                  "name": "applicable",
+                  "ty": "u32"
+                },
+                {
+                  "name": "conformance_pct",
+                  "ty": "u8"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::alloc::Global",
+        "std::option::Option",
+        "std::string::String",
+        "std::vec::Vec"
+      ]
+    },
+    "collet_index::doctor::DoctorStatus": {
+      "sha256": "e677e964431d037673acc4c4aeb7d0a14d62edc8c6c8fd167450ce50ec476c31",
+      "covered_adts": {
+        "collet_index::doctor::DoctorStatus": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Ok",
+              "fields": []
+            },
+            {
+              "name": "Warn",
+              "fields": []
+            },
+            {
+              "name": "Fail",
+              "fields": []
+            },
+            {
+              "name": "Skip",
+              "fields": []
+            }
+          ]
+        }
+      }
+    },
+    "collet_index::doctor::DoctorSummaryV1": {
+      "sha256": "d7602e0299d902d93a89a5d38faf17f9bdeccad806bd103e1885c38c9efa101a",
+      "covered_adts": {
+        "collet_index::doctor::DoctorSummaryV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "DoctorSummaryV1",
+              "fields": [
+                {
+                  "name": "ok",
+                  "ty": "u32"
+                },
+                {
+                  "name": "warn",
+                  "ty": "u32"
+                },
+                {
+                  "name": "fail",
+                  "ty": "u32"
+                },
+                {
+                  "name": "skip",
+                  "ty": "u32"
+                },
+                {
+                  "name": "applicable",
+                  "ty": "u32"
+                },
+                {
+                  "name": "conformance_pct",
+                  "ty": "u8"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
     "collet_index::schema::CommandLocality": {
       "sha256": "e1feb82fb20c0fdc52af4b64243e40bec252179059bd091f2a7d11083586533e",
       "covered_adts": {

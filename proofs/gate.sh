@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # End-to-end Lean 4 proof, axiom audit, and TautenMachine.Calibrate gate for Collet.
 #
-# Runs natively inside `ghcr.io/tauten-dev/tauten-lean:v2.2.0` (which pre-bundles
+# Runs natively inside `ghcr.io/tauten-dev/tauten-lean:v2.11.1` (which pre-bundles
 # Lean 4.35, Aeneas, and `/opt/tauten-machine`) or transparently delegates to
 # Docker when invoked from a host without `/opt/tauten-machine`.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-IMAGE="${COLLET_LEAN_IMAGE:-ghcr.io/tauten-dev/tauten-lean:v2.2.0}"
+IMAGE="${COLLET_LEAN_IMAGE:-ghcr.io/tauten-dev/tauten-lean:v2.11.1}"
 
 if [[ ! -d /opt/tauten-machine || ! -x "$(command -v lake || true)" ]]; then
   exec docker run --rm \

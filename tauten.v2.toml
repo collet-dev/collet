@@ -1,4 +1,4 @@
-# Tauten v2.2.0 architectural boundary & structural budget policy for Collet.
+# Tauten v2.11.1 architectural boundary & structural budget policy for Collet.
 # Source attributes (#[tauten::startup], #[tauten::persisted], #[tauten::must_finish],
 # #[tauten::refined]) own entrypoints, persisted roots, linear protocols, and Sovel refinements.
 
@@ -45,7 +45,8 @@ allowed_deps = ["collet_term", "collet_schema", "collet_cli", "collet_tui"]
 
 [components.collet_tty]
 match = ["collet_tty", "collet_tty::**"]
-effects = ["fs.read", "fs.write", "env"]
+# Tauten v2.11 classifies `rustix::termios` ioctls (`tcgetattr`/`tcsetattr`/`tcgetwinsize`) as `process`; zero subprocesses.
+effects = ["fs.read", "fs.write", "env", "process"]
 allowed_deps = ["collet_term", "collet_tui"]
 
 # --- Tier 4: Deployable Edge Binaries & Bash Loadable Builtin ---
@@ -57,17 +58,20 @@ allowed_deps = ["collet_term", "collet_schema", "collet_cli", "collet_tui", "col
 
 [components.seam]
 match = ["seam", "seam::**"]
-effects = ["fs.read", "fs.write", "clock", "env"]
+# `process` is strictly `rustix::termios` / `collet_tty` ioctls under Tauten v2.11 (zero subprocess forks).
+effects = ["fs.read", "fs.write", "clock", "env", "process"]
 allowed_deps = ["collet_term", "collet_schema", "collet_cli", "collet_tui", "collet_diff", "collet_tty"]
 
 [components.stride]
 match = ["stride", "stride::**"]
-effects = ["fs.read", "fs.write", "clock", "env"]
+# `process` is strictly `rustix::termios` / `collet_tty` ioctls under Tauten v2.11 (zero subprocess forks).
+effects = ["fs.read", "fs.write", "clock", "env", "process"]
 allowed_deps = ["collet_term", "collet_schema", "collet_cli", "collet_tui", "collet_index", "collet_tty"]
 
 [components.stride_builtin]
 match = ["stride_builtin", "stride_builtin::**"]
-effects = ["fs.read", "clock", "env", "unsafe", "ffi"]
+# `fs.write` / `process` are strictly `rustix::io::write` + `rustix::stdio::stdout` TTY output under Tauten v2.11 (zero subprocess forks).
+effects = ["fs.read", "fs.write", "clock", "env", "process", "unsafe", "ffi"]
 allowed_deps = ["collet_term", "collet_tui", "collet_index"]
 
 # --- Dev Conformance Package ---
@@ -93,6 +97,7 @@ deny_extern_c_unwind = true
 enabled = true
 strict_ambient = true
 deny_test_mocks_in_prod = true
+ratchet_file = "tauten-startup-ratchet.toml"
 
 [persisted]
 lock_file = "tauten-persisted.lock"

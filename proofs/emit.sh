@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Extract standalone Rust #[tauten::refined] checks into proofs/Audit/Refinements.lean
-# using `cargo-tauten emit-lean --predicates-only` (v2.2.0+) and verify they match
+# using `cargo-tauten emit-lean --predicates-only` (v2.11.1) and verify they match
 # the audited snapshot (or record with --record).
 set -euo pipefail
 cd "$(dirname "$0")/.."

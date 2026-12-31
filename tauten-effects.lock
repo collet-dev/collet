@@ -8,18 +8,38 @@
     "collet_schema": [],
     "collet_term": [],
     "collet_tests": [],
-    "collet_tty": [],
+    "collet_tty": [
+      "fs.read",
+      "fs.write",
+      "process"
+    ],
     "collet_tui": [],
     "gauge": [
-      "env"
+      "fs.read",
+      "fs.write",
+      "clock",
+      "env",
+      "process"
     ],
     "seam": [
-      "env"
+      "fs.read",
+      "fs.write",
+      "clock",
+      "env",
+      "process"
     ],
     "stride": [
-      "env"
+      "fs.read",
+      "fs.write",
+      "clock",
+      "env",
+      "process"
     ],
     "stride_builtin": [
+      "fs.read",
+      "fs.write",
+      "clock",
+      "process",
       "unsafe",
       "ffi"
     ]
@@ -32,18 +52,38 @@
     "collet_schema": [],
     "collet_term": [],
     "collet_tests": [],
-    "collet_tty": [],
+    "collet_tty": [
+      "fs.read",
+      "fs.write",
+      "process"
+    ],
     "collet_tui": [],
     "gauge": [
-      "env"
+      "fs.read",
+      "fs.write",
+      "clock",
+      "env",
+      "process"
     ],
     "seam": [
-      "env"
+      "fs.read",
+      "fs.write",
+      "clock",
+      "env",
+      "process"
     ],
     "stride": [
-      "env"
+      "fs.read",
+      "fs.write",
+      "clock",
+      "env",
+      "process"
     ],
     "stride_builtin": [
+      "fs.read",
+      "fs.write",
+      "clock",
+      "process",
       "unsafe",
       "ffi"
     ]

@@ -94,5 +94,5 @@ jobs:
           else
             gh release create "$RELEASE_TAG" *.tar.gz SHA256SUMS \
               --title "Collet ${RELEASE_TAG}" \
-              --notes "Static x86_64-unknown-linux-musl binaries (gauge, seam, stride) and glibc <= 2.28 Bash 5.x loadable builtin (libstride.so), verified under Tauten v2.2.0 and Lean 4."
+              --notes "Static x86_64-unknown-linux-musl binaries (gauge, seam, stride) and glibc <= 2.28 Bash 5.x loadable builtin (libstride.so), verified under Tauten v2.11.1 and Lean 4."
           fi

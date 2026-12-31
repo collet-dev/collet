@@ -1475,8 +1475,8 @@ dependencies = [
 
 [[package]]
 name = "tauten"
-version = "2.2.0"
-source = "git+https://github.com/tauten-dev/tauten?tag=v2.2.0#e236a4cc6bd59389a1b0f604e906f06e2c4b44f2"
+version = "2.11.1"
+source = "git+https://github.com/tauten-dev/tauten?tag=v2.11.1#1552c0a060721471f6bd015bff2b6a7337a78fc9"
 dependencies = [
  "tauten-macros",
  "tauten-pool-kernel",
@@ -1484,8 +1484,8 @@ dependencies = [
 
 [[package]]
 name = "tauten-macros"
-version = "2.2.0"
-source = "git+https://github.com/tauten-dev/tauten?tag=v2.2.0#e236a4cc6bd59389a1b0f604e906f06e2c4b44f2"
+version = "2.11.1"
+source = "git+https://github.com/tauten-dev/tauten?tag=v2.11.1#1552c0a060721471f6bd015bff2b6a7337a78fc9"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1494,8 +1494,8 @@ dependencies = [
 
 [[package]]
 name = "tauten-pool-kernel"
-version = "2.2.0"
-source = "git+https://github.com/tauten-dev/tauten?tag=v2.2.0#e236a4cc6bd59389a1b0f604e906f06e2c4b44f2"
+version = "2.11.1"
+source = "git+https://github.com/tauten-dev/tauten?tag=v2.11.1#1552c0a060721471f6bd015bff2b6a7337a78fc9"
 
 [[package]]
 name = "tempfile"
