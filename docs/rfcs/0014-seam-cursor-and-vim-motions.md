@@ -1,6 +1,6 @@
 # RFC-0014: `seam` Read-Only Cursor, Vim Motion Engine & Visual/Text-Object Selection
 
-- **Status:** Proposed (curated for `M10` / `v0.6.0`)
+- **Status:** Accepted (`M10` / `v0.6.0`; shipped key relocations in [ADR-0003](../decisions/0003-vim-motion-key-relocations.md), amendments in §7)
 - **Date:** 2026-12-31
 - **Depends on:** [RFC-0003](0003-seam-diff-pager.md) (`seam` virtualized diff & pager), [RFC-0005](0005-terminal-design-and-presentation.md) (Carbon Canon), [RFC-0006](0006-wada-look-plates-and-drawing-proofs.md) (Look-Plates & `Collet.Draw`), [RFC-0009](0009-key-canon.md) (Key Canon & `Collet.Canon`), [RFC-0010](0010-universal-lenses.md) (`Locations` & `--locate` editor handoff)
 - **Amends:** [RFC-0003](0003-seam-diff-pager.md) §7.3 (`seam` keymap & navigation), [RFC-0009](0009-key-canon.md) §4.2–§4.3 (`seam` Command-posture bindings `g`/`z`/`y`/`v`)
@@ -149,3 +149,13 @@ Vim motions are adopted **proportionally to each surface's geometry** so muscle 
 
 Shared `CountPrefix` (`1..9` then `0..9`, clamped `MAX_COUNT = 99_999`) and list-motion helpers (`H`/`M`/`L`/`zz`) live in pure `crates/collet-tui` so `seam` and `gauge` never diverge.
 
+---
+
+## 7. Amendments Made During Implementation (`v0.6.0`)
+
+1. **Law M-I** bounds the column by `max(lineLen, 1) - 1`: the cursor rests on a character, never past the end.
+2. **Law M-V** places the cursor inside the *around* span for quotes and brackets. It can rest on a delimiter, which is outside the inner span. For words it lies inside both.
+3. **Scope of the proofs.** `Collet.Motion` models counts, `H`/`M`/`L`, `zt`/`zz`/`zb`, vertical motion, `w`/`b`/`e`/`ge`, `f`/`F`/`t`/`T`, visual normalization, and word and quote objects. Bracket matching, paragraphs and bracket objects are not modelled in Lean; the randomized test in `crates/collet-diff/tests/cursor_motion.rs` covers them over every document kind.
+4. **Bracket search** stops after 2 000 rows in either direction, so `%` in a huge file stays bounded.
+5. **`e`** remains the editor handoff in `Locations` and in any `--locate` session; elsewhere it is word-end and `gf` hands off.
+6. **`wrap`** was removed (ADR-0003).
