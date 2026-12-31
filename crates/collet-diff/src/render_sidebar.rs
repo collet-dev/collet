@@ -19,8 +19,14 @@ use crate::syntax_contrast::clamp_fg_for_bg;
 /// Minimum total terminal width required to dock the `S1` Left File Rail (`88` cols).
 pub const SIDEBAR_MIN_COLS: u16 = 88;
 
-/// Fixed width of the `S1` Left File Rail when docked (`28` cols).
+/// Standard width of the `S1` Left File Rail when docked (`88..=159` cols).
 pub const SIDEBAR_DOCK_COLS: u16 = 28;
+
+/// Minimum total terminal width required to widen the `S1` Left File Rail to 34 cols (`160` cols).
+pub const SIDEBAR_WIDE_MIN_COLS: u16 = 160;
+
+/// Wide width of the `S1` Left File Rail (`>= 160` cols).
+pub const SIDEBAR_WIDE_DOCK_COLS: u16 = 34;
 
 enum SidebarRow {
     DirHeader(String),
@@ -71,8 +77,9 @@ pub(crate) fn paint_sidebar_dock(
 ) {
     let surf = tokens.planes.surface;
     let focused = state.ui.focus_pane == FocusPane::Sidebar;
-    let bottom_excl = 1u16.saturating_add(body_rows);
-    for r in 1..bottom_excl {
+    let top_y: u16 = 2;
+    let bottom_excl = top_y.saturating_add(body_rows);
+    for r in top_y..bottom_excl {
         fill_span(grid, dock.start, r, dock.len, SgrStyle::PLAIN.with_bg(surf));
     }
     let div_fg = if focused {
@@ -83,7 +90,7 @@ pub(crate) fn paint_sidebar_dock(
     paint_divider(
         grid,
         divider_col,
-        1,
+        top_y,
         bottom_excl,
         SgrStyle::fg(div_fg).with_bg(tokens.planes.ground),
     );
@@ -92,12 +99,13 @@ pub(crate) fn paint_sidebar_dock(
         return;
     }
 
-    let heading_y: u16 = 2.min(bottom_excl.saturating_sub(1));
+    let heading_y: u16 = top_y.saturating_add(1).min(bottom_excl.saturating_sub(1));
     let count_meta = if focused {
         format!("{} · focus", files.len())
     } else {
         files.len().to_string()
     };
+    let s_pad: u16 = 2;
     RuledHeading {
         label: "FILES",
         meta: Some(&count_meta),
@@ -105,15 +113,17 @@ pub(crate) fn paint_sidebar_dock(
     }
     .paint(
         grid,
-        dock.start.saturating_add(1),
+        dock.start.saturating_add(s_pad),
         heading_y,
-        dock.len.saturating_sub(2),
+        dock.len
+            .saturating_sub(s_pad.saturating_mul(2))
+            .saturating_add(1),
         tokens,
     );
     if focused {
         let focus_fg = clamp_fg_for_bg(tokens.accents.focus, surf, tokens, MIN_WCAG_CONTRAST_X100);
         grid.put_str(
-            dock.start.saturating_add(2),
+            dock.start.saturating_add(s_pad).saturating_add(1),
             heading_y,
             7,
             " FILES ",
@@ -214,7 +224,7 @@ fn paint_file_row(
     let add_w = u16::try_from(display_width_sanitized(&add_s)).unwrap_or(2);
     let stats_w = add_w.saturating_add(1).saturating_add(del_w);
 
-    let name_avail = dock.len.saturating_sub(stats_w.saturating_add(4));
+    let name_avail = dock.len.saturating_sub(stats_w.saturating_add(5));
     let name_fit = cut::fit_back(usize::from(name_avail), base);
     let name_fg = if is_active {
         tokens.inks.ink
@@ -233,7 +243,7 @@ fn paint_file_row(
         name_st,
     );
 
-    let right_edge = dock.end().saturating_sub(1);
+    let right_edge = dock.end().saturating_sub(2);
     let del_x = right_edge.saturating_sub(del_w);
     let add_x = del_x.saturating_sub(1).saturating_sub(add_w);
 
@@ -269,9 +279,9 @@ fn paint_sidebar_summary(
     }
     .paint(
         grid,
-        dock.start.saturating_add(1),
+        dock.start.saturating_add(2),
         top_y,
-        dock.len.saturating_sub(2),
+        dock.len.saturating_sub(4),
         tokens,
     );
 

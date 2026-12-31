@@ -1,13 +1,17 @@
-# plate: seam/s3c_inline_table · size: 116x16 · palette: strop-copper
-|  hyperfine --export-json - | seam --inline                                                                         |
+# plate: seam/s3c_inline_table · size: 116x20 · palette: strop-copper
+|                                                                                                                    |
+|  ▸ hyperfine --export-json - | seam --inline                                                                       |
+|                                                                                                                    |
 |  COMMAND                    MEAN ± σ       MIN       MAX   SPEED  RELATIVE                                         |
 |  ─────────────────────────────────────────────────────────────────────────────────────────────────                 |
 |  gauge --summary  1.84 ms ± 120.0 µs   1.68 ms   2.19 ms   1.00×  █▊······················ fastest                 |
 |  ps aux           8.42 ms ± 610.0 µs   7.80 ms   9.94 ms   4.58×  ████████▏···············                         |
 |  top -bn1         24.71 ms ± 1.40 ms  22.90 ms  27.85 ms  13.43×  ████████████████████████                         |
 |                                                                                                                    |
-|  duckdb -json | seam --inline                                                                                      |
-|  grove            procs  rss_mb  SHARE                                                                             |
+|                                                                                                                    |
+|  ▸ duckdb -json | seam --inline                                                                                    |
+|                                                                                                                    |
+|  GROVE            PROCS  RSS MB  SHARE                                                                             |
 |  ────────────────────────────────────────────────────────────────                                                  |
 |  alder-dev            5    4710  ██████████████████▎───────── 65%                                                  |
 |  user-1000.slice     48    1454  █████▋────────────────────── 20%                                                  |
@@ -16,19 +20,23 @@
 |                                                                                                                    |
 |                                                                                                                    |
 
-00: 2:-/ground 9:muted/ground 1:-/ground 13:muted/ground 1:-/ground 1:muted/ground 1:-/ground 1:muted/ground 1:-/ground 4:muted/ground 1:-/ground 8:muted/ground 73:-/ground
-01: 2:-/ground 7:focus/ground+b 20:-/ground 4:focus/ground+b 1:-/ground 1:focus/ground+b 1:-/ground 1:focus/ground+b 7:-/ground 3:focus/ground+b 7:-/ground 3:focus/ground+b 3:-/ground 5:focus/ground+b 2:-/ground 8:focus/ground+b 41:-/ground
-02: 2:-/ground 97:border/ground 17:-/ground
-03: 2:-/ground 5:ok/ground+b 1:-/ground 9:ok/ground+b 2:-/ground 4:ink/ground 1:-/ground 2:ink/ground 1:-/ground 1:ink/ground 1:-/ground 5:ink/ground 1:-/ground 2:ink/ground 3:-/ground 4:ink/ground 1:-/ground 2:ink/ground 3:-/ground 4:ink/ground 1:-/ground 2:ink/ground 3:-/ground 5:ok/ground+b 2:-/ground 2:ok/ground 22:border/ground 1:-/ground 7:ok/ground+b 17:-/ground
-04: 2:-/ground 2:ink/ground 1:-/ground 3:ink/ground 11:-/ground 4:secondary/ground 1:-/ground 2:secondary/ground 1:-/ground 1:secondary/ground 1:-/ground 5:secondary/ground 1:-/ground 2:secondary/ground 3:-/ground 4:secondary/ground 1:-/ground 2:secondary/ground 3:-/ground 4:secondary/ground 1:-/ground 2:secondary/ground 3:-/ground 5:warn/ground 2:-/ground 9:info/ground 15:border/ground 25:-/ground
-05: 2:-/ground 3:ink/ground 1:-/ground 4:ink/ground 9:-/ground 5:secondary/ground 1:-/ground 2:secondary/ground 1:-/ground 1:secondary/ground 1:-/ground 4:secondary/ground 1:-/ground 2:secondary/ground 2:-/ground 5:secondary/ground 1:-/ground 2:secondary/ground 2:-/ground 5:secondary/ground 1:-/ground 2:secondary/ground 2:-/ground 6:warn/ground 2:-/ground 24:info/ground 25:-/ground
-06: 116:-/ground
-07: 2:-/ground 6:muted/ground 1:-/ground 5:muted/ground 1:-/ground 1:muted/ground 1:-/ground 4:muted/ground 1:-/ground 8:muted/ground 86:-/ground
-08: 2:-/ground 5:focus/ground+b 12:-/ground 5:focus/ground+b 2:-/ground 6:focus/ground+b 2:-/ground 5:focus/ground+b 77:-/ground
-09: 2:-/ground 64:border/ground 50:-/ground
-10: 2:-/ground 9:ink/ground 12:-/ground 1:secondary/ground 4:-/ground 4:secondary/ground 2:-/ground 19:info/ground 9:border/ground 1:-/ground 3:muted/ground 50:-/ground
-11: 2:-/ground 15:ink/ground 5:-/ground 2:secondary/ground 4:-/ground 4:secondary/ground 2:-/ground 6:info/ground 22:border/ground 1:-/ground 3:muted/ground 50:-/ground
-12: 2:-/ground 12:ink/ground 8:-/ground 2:secondary/ground 5:-/ground 3:secondary/ground 2:-/ground 3:info/ground 25:border/ground 2:-/ground 2:muted/ground 50:-/ground
-13: 2:-/ground 7:ink/ground 14:-/ground 1:secondary/ground 5:-/ground 3:secondary/ground 2:-/ground 2:info/ground 26:border/ground 2:-/ground 2:muted/ground 50:-/ground
-14: 116:-/ground
-15: 116:-/ground
+00: 116:-/ground
+01: 2:-/ground 1:focus/ground 1:-/ground 9:muted/ground 1:-/ground 13:muted/ground 1:-/ground 1:muted/ground 1:-/ground 1:muted/ground 1:-/ground 4:muted/ground 1:-/ground 8:muted/ground 71:-/ground
+02: 116:-/ground
+03: 2:-/ground 7:focus/ground+b 20:-/ground 4:focus/ground+b 1:-/ground 1:focus/ground+b 1:-/ground 1:focus/ground+b 7:-/ground 3:focus/ground+b 7:-/ground 3:focus/ground+b 3:-/ground 5:focus/ground+b 2:-/ground 8:focus/ground+b 41:-/ground
+04: 2:-/ground 97:border/ground 17:-/ground
+05: 2:-/ground 5:ok/ground+b 1:-/ground 9:ok/ground+b 2:-/ground 4:ink/ground 1:-/ground 2:ink/ground 1:-/ground 1:ink/ground 1:-/ground 5:ink/ground 1:-/ground 2:ink/ground 3:-/ground 4:ink/ground 1:-/ground 2:ink/ground 3:-/ground 4:ink/ground 1:-/ground 2:ink/ground 3:-/ground 5:ok/ground+b 2:-/ground 2:ok/ground 22:border/ground 1:-/ground 7:ok/ground+b 17:-/ground
+06: 2:-/ground 2:ink/ground 1:-/ground 3:ink/ground 11:-/ground 4:secondary/ground 1:-/ground 2:secondary/ground 1:-/ground 1:secondary/ground 1:-/ground 5:secondary/ground 1:-/ground 2:secondary/ground 3:-/ground 4:secondary/ground 1:-/ground 2:secondary/ground 3:-/ground 4:secondary/ground 1:-/ground 2:secondary/ground 3:-/ground 5:warn/ground 2:-/ground 9:info/ground 15:border/ground 25:-/ground
+07: 2:-/ground 3:ink/ground 1:-/ground 4:ink/ground 9:-/ground 5:secondary/ground 1:-/ground 2:secondary/ground 1:-/ground 1:secondary/ground 1:-/ground 4:secondary/ground 1:-/ground 2:secondary/ground 2:-/ground 5:secondary/ground 1:-/ground 2:secondary/ground 2:-/ground 5:secondary/ground 1:-/ground 2:secondary/ground 2:-/ground 6:warn/ground 2:-/ground 24:info/ground 25:-/ground
+08: 116:-/ground
+09: 116:-/ground
+10: 2:-/ground 1:focus/ground 1:-/ground 6:muted/ground 1:-/ground 5:muted/ground 1:-/ground 1:muted/ground 1:-/ground 4:muted/ground 1:-/ground 8:muted/ground 84:-/ground
+11: 116:-/ground
+12: 2:-/ground 5:focus/ground+b 12:-/ground 5:focus/ground+b 2:-/ground 3:focus/ground+b 1:-/ground 2:focus/ground+b 2:-/ground 5:focus/ground+b 77:-/ground
+13: 2:-/ground 64:border/ground 50:-/ground
+14: 2:-/ground 9:ink/ground 12:-/ground 1:secondary/ground 4:-/ground 4:secondary/ground 2:-/ground 19:info/ground 9:border/ground 1:-/ground 3:muted/ground 50:-/ground
+15: 2:-/ground 15:ink/ground 5:-/ground 2:secondary/ground 4:-/ground 4:secondary/ground 2:-/ground 6:info/ground 22:border/ground 1:-/ground 3:muted/ground 50:-/ground
+16: 2:-/ground 12:ink/ground 8:-/ground 2:secondary/ground 5:-/ground 3:secondary/ground 2:-/ground 3:info/ground 25:border/ground 2:-/ground 2:muted/ground 50:-/ground
+17: 2:-/ground 7:ink/ground 14:-/ground 1:secondary/ground 5:-/ground 3:secondary/ground 2:-/ground 2:info/ground 26:border/ground 2:-/ground 2:muted/ground 50:-/ground
+18: 116:-/ground
+19: 116:-/ground

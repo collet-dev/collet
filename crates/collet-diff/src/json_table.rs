@@ -178,23 +178,23 @@ pub(crate) fn build_auto_table(values: &[Value]) -> Option<JsonTable> {
     if objects.is_empty() {
         return None;
     }
-    let mut headers = Vec::new();
+    let mut raw_keys = Vec::new();
     for obj in objects.iter().take(32) {
         for k in obj.keys() {
             let clean = sanitize(k);
-            if !headers.contains(&clean) && headers.len() < MAX_TABLE_COLS {
-                headers.push(clean);
+            if !raw_keys.contains(&clean) && raw_keys.len() < MAX_TABLE_COLS {
+                raw_keys.push(clean);
             }
         }
     }
-    if headers.is_empty() {
+    if raw_keys.is_empty() {
         return None;
     }
-    let (aligns, rel_bps, bar_col_title) = detect_numeric_columns(&headers, &objects);
+    let (aligns, rel_bps, bar_col_title) = detect_numeric_columns(&raw_keys, &objects);
     let rows = objects
         .iter()
         .map(|obj| {
-            headers
+            raw_keys
                 .iter()
                 .map(|h| {
                     obj.get(h)
@@ -202,6 +202,10 @@ pub(crate) fn build_auto_table(values: &[Value]) -> Option<JsonTable> {
                 })
                 .collect()
         })
+        .collect();
+    let headers: Vec<String> = raw_keys
+        .into_iter()
+        .map(|k| k.replace('_', " ").to_ascii_uppercase())
         .collect();
     Some(JsonTable {
         headers,

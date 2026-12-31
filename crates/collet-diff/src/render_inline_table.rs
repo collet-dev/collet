@@ -325,20 +325,24 @@ pub fn render_inline_tables_grid(
     grid.clear(SgrStyle::fg(tokens.inks.ink).with_bg(bg));
     let mut meta = SeamFrameMeta::default();
     let muted_fg = clamp_fg_for_bg(tokens.inks.muted, bg, tokens, MIN_MUTED_CONTRAST_X100);
+    let focus_fg = clamp_fg_for_bg(tokens.accents.focus, bg, tokens, MIN_WCAG_CONTRAST_X100);
     let lbl_st = SgrStyle::fg(muted_fg).with_bg(bg);
+    let mark_st = SgrStyle::fg(focus_fg).with_bg(bg);
+    let spacious = rows >= 18;
 
-    let mut y: u16 = 0;
+    let mut y: u16 = if spacious { 1 } else { 0 };
     for (idx, &(caption, tbl)) in tables.iter().enumerate() {
         if idx > 0 {
-            y = y.saturating_add(1);
+            y = y.saturating_add(if spacious { 2 } else { 1 });
         }
         if y >= rows {
             break;
         }
         if !caption.is_empty() {
-            let fit = cut::fit_back(usize::from(cols.saturating_sub(4)), caption);
-            grid.put_str(2, y, cols.saturating_sub(4), &fit, lbl_st);
-            y = y.saturating_add(1);
+            grid.put_str(2, y, 2, "▸ ", mark_st);
+            let fit = cut::fit_back(usize::from(cols.saturating_sub(6)), caption);
+            grid.put_str(4, y, cols.saturating_sub(6), &fit, lbl_st);
+            y = y.saturating_add(if spacious { 2 } else { 1 });
         }
         y = paint_inline_table_section(&mut grid, y, tbl, tokens, &mut meta);
     }

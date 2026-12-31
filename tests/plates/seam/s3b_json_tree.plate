@@ -1,5 +1,5 @@
 # plate: seam/s3b_json_tree · size: 120x29 · palette: strop-copper
-| SEAM   gauge --jsonl (stdin)  · $.tasks.processes[0].mem                            Tree  Table  ● streaming · 1 frame |
+| SEAM   gauge --jsonl (stdin)  · $.tasks.processes[0].mem                       Tree    Table    ● streaming · 1 frame  |
 |────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────|
 |  ▾ {5 keys}                                                                                                            |
 |  │ ▸ host: {hostname: "alder-workstation", kernel: "6.12.9", logical_cpus: 16}                                         |
@@ -29,7 +29,7 @@
 |                                                                                                                        |
 |  z/↵  fold/unfold   t  auto-table   /  filter key   y  yank path   q  quit                     row 15/21 · JSON stream |
 
-00: 1:-/focus 4:on_focus/focus+b 1:-/focus 2:-/surface 5:ink/surface+b 1:-/surface 7:ink/surface+b 1:-/surface 7:ink/surface+b 2:-/surface 1:info/surface 1:-/surface 24:info/surface 27:-/surface 1:-/raised 4:focus/raised+b 1:-/raised 1:-/surface 5:muted/surface 2:-/surface 1:ok/surface 1:-/surface 9:ok/surface 1:-/surface 1:ok/surface 1:-/surface 1:ok/surface 1:-/surface 5:ok/surface 1:-/surface
+00: 1:-/focus 4:on_focus/focus+b 1:-/focus 2:-/surface 5:ink/surface+b 1:-/surface 7:ink/surface+b 1:-/surface 7:ink/surface+b 2:-/surface 1:info/surface 1:-/surface 24:info/surface 22:-/surface 1:-/raised 4:focus/raised+b 1:-/raised 3:-/surface 5:muted/surface 4:-/surface 1:ok/surface 1:-/surface 9:ok/surface 1:-/surface 1:ok/surface 1:-/surface 1:ok/surface 1:-/surface 5:ok/surface 2:-/surface
 01: 120:border/ground
 02: 2:-/ground 1:muted/ground 1:-/ground 2:secondary/ground 1:-/ground 5:secondary/ground 108:-/ground
 03: 2:-/ground 1:border/ground 1:-/ground 1:muted/ground 1:-/ground 4:info/ground+b 1:muted/ground 1:-/ground 10:muted/ground+i 1:-/ground 20:muted/ground+i 1:-/ground 7:muted/ground+i 1:-/ground 9:muted/ground+i 1:-/ground 13:muted/ground+i 1:-/ground 3:muted/ground+i 41:-/ground

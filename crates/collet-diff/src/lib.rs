@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod hex;
+mod hex_decode_dock;
 mod hex_render;
 pub mod histogram;
 pub mod hunks;
@@ -78,7 +79,9 @@ pub use render_inline::{render_inline, render_inline_grid};
 pub use render_inline_table::{
     paint_inline_table_section, render_inline_tables_grid, render_json_table_inline,
 };
-pub use render_sidebar::{SIDEBAR_DOCK_COLS, SIDEBAR_MIN_COLS};
+pub use render_sidebar::{
+    SIDEBAR_DOCK_COLS, SIDEBAR_MIN_COLS, SIDEBAR_WIDE_DOCK_COLS, SIDEBAR_WIDE_MIN_COLS,
+};
 pub use schema::{
     ByteSpanV1, DiffAlgorithmV1, DiffLineV1, DiffSourceV1, FileMetaV1, FileStatusV1, HunkV1,
     KIND_DIFF_V1, KIND_FILE_DIFF_V1, KIND_TOTALS_V1, LineOriginV1, SeamDiffV1, SeamFileDiffV1,

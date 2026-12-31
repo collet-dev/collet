@@ -58,6 +58,62 @@ pub struct SeamFrameMeta {
     pub docked_sidebar: bool,
 }
 
+fn paint_masthead_hairline(
+    doc: &DocumentKind,
+    cols: u16,
+    rows: u16,
+    tokens: &SemanticTokens,
+    grid: &mut CellGrid,
+) {
+    if rows < 3 {
+        return;
+    }
+    let rule_bg = if matches!(doc, DocumentKind::Hex(_)) {
+        tokens.planes.surface
+    } else {
+        tokens.planes.ground
+    };
+    let rule_st = SgrStyle::fg(tokens.inks.border).with_bg(rule_bg);
+    for c in 0..cols {
+        grid.set(c, 1, "─", rule_st);
+    }
+}
+
+fn resolve_search_params(state: &SeamState) -> (&str, Option<u32>) {
+    if state.search.active || state.search.editing {
+        (
+            state.search.query.as_str(),
+            state.search.hits.get(state.search.hit_cursor).copied(),
+        )
+    } else {
+        ("", None)
+    }
+}
+
+fn resolve_primary_and_paint_sidebar(
+    state: &SeamState,
+    cols: u16,
+    body_rows: u16,
+    tokens: &SemanticTokens,
+    meta: &mut SeamFrameMeta,
+    grid: &mut CellGrid,
+) -> ColSpan {
+    match state.sidebar_dock_for(cols) {
+        DockLayout::Split {
+            primary,
+            divider_col,
+            dock,
+        } if body_rows > 0 => {
+            if let DocumentKind::Diff(ref d) = state.doc {
+                paint_sidebar_dock(grid, state, &d.files, dock, divider_col, body_rows, tokens);
+                meta.docked_sidebar = true;
+            }
+            primary
+        }
+        DockLayout::Split { primary, .. } | DockLayout::Collapsed { primary } => primary,
+    }
+}
+
 /// Paint one complete interactive `seam` frame into `grid`, returning structural [`SeamFrameMeta`]
 /// for mechanical verification by `FrameAuditor`.
 #[must_use]
@@ -79,34 +135,12 @@ pub fn paint_seam_frame_with_meta(
 
     let mut meta = SeamFrameMeta::default();
     paint_top_bar(state, cols, tokens, &mut meta, grid);
+    paint_masthead_hairline(&state.doc, cols, rows, tokens, grid);
 
-    let body_rows = rows.saturating_sub(2);
-    let dock_layout = state.sidebar_dock_for(cols);
-    let primary = match dock_layout {
-        DockLayout::Split {
-            primary,
-            divider_col,
-            dock,
-        } if body_rows > 0 => {
-            if let DocumentKind::Diff(ref d) = state.doc {
-                paint_sidebar_dock(grid, state, &d.files, dock, divider_col, body_rows, tokens);
-                meta.docked_sidebar = true;
-            }
-            primary
-        }
-        DockLayout::Split { primary, .. } | DockLayout::Collapsed { primary } => primary,
-    };
-
-    let active_hit_row = if state.search.active || state.search.editing {
-        state.search.hits.get(state.search.hit_cursor).copied()
-    } else {
-        None
-    };
-    let search_query = if state.search.active || state.search.editing {
-        state.search.query.as_str()
-    } else {
-        ""
-    };
+    let body_rows = rows.saturating_sub(3);
+    let primary =
+        resolve_primary_and_paint_sidebar(state, cols, body_rows, tokens, &mut meta, grid);
+    let (search_query, active_hit_row) = resolve_search_params(state);
     let ctx = PaintCtx {
         tokens,
         tier,
@@ -159,20 +193,13 @@ pub fn paint_seam_frame(
 fn paint_json_body(
     state: &SeamState,
     doc: &crate::json_doc::JsonStreamDoc,
-    cols: u16,
+    _cols: u16,
     body_rows: u16,
     ctx: PaintCtx<'_>,
     meta: &mut SeamFrameMeta,
     grid: &mut CellGrid,
 ) {
-    if body_rows == 0 {
-        return;
-    }
-    let rule_st = SgrStyle::fg(ctx.tokens.inks.border).with_bg(ctx.tokens.planes.ground);
-    for c in 0..cols {
-        grid.set(c, 1, "─", rule_st);
-    }
-    let data_rows = body_rows.saturating_sub(1);
+    let data_rows = body_rows;
     let total = u32::try_from(doc.visible_row_count()).unwrap_or(0);
     if total == 0 || data_rows == 0 {
         return;
@@ -241,9 +268,9 @@ fn paint_document_body(
             MIN_MUTED_CONTRAST_X100,
         );
         grid.put_str(
-            ctx.base_col.saturating_add(1),
-            1,
-            ctx.pane_cols.saturating_sub(2),
+            ctx.base_col.saturating_add(2),
+            2,
+            ctx.pane_cols.saturating_sub(3),
             "No differences.",
             SgrStyle::fg(fg).with_bg(ctx.tokens.planes.ground),
         );
@@ -261,7 +288,7 @@ fn paint_document_body(
         let Some(&blk) = state.vidx.blocks.get(b_idx) else {
             break;
         };
-        let screen_row = screen_off.saturating_add(1);
+        let screen_row = screen_off.saturating_add(2);
         let row_ctx = PaintCtx { v_row, ..ctx };
         paint_virtual_block_row(
             state,
@@ -463,12 +490,22 @@ fn paint_gap_row(
         ctx.pane_cols,
         SgrStyle::PLAIN.with_bg(bg),
     );
-    let banner = format!("···  {line_count} unchanged lines  ·  z to expand  ···");
-    let fitted = cut::fit_back(usize::from(ctx.pane_cols.saturating_sub(2)), &banner);
+    let label = format!("  {line_count} unchanged lines  ·  z to expand  ");
+    let fitted = cut::fit_back(usize::from(ctx.pane_cols.saturating_sub(4)), &label);
     let w = u16::try_from(display_width_sanitized(&fitted)).unwrap_or(0);
-    let start_x = ctx
-        .base_col
-        .saturating_add(ctx.pane_cols.saturating_sub(w) / 2);
+    let wing_end = ctx.pane_cols.saturating_sub(w) / 2;
+    let start_x = ctx.base_col.saturating_add(wing_end);
+    let rule_st = SgrStyle::fg(ctx.tokens.inks.border).with_bg(bg);
+    if wing_end >= 4 {
+        for c in ctx.base_col.saturating_add(2)..start_x {
+            grid.set(c, t.row, "─", rule_st);
+        }
+        let after = start_x.saturating_add(w);
+        let right_end = ctx.base_col.saturating_add(ctx.pane_cols).saturating_sub(2);
+        for c in after..right_end {
+            grid.set(c, t.row, "─", rule_st);
+        }
+    }
     let fg = clamp_fg_for_bg(
         ctx.tokens.inks.muted,
         bg,
@@ -551,7 +588,7 @@ mod tests {
         let sg = compute_split_geom(200, state.vidx.max_lineno).expect("split geom");
         let div_col = sg.left_gutter + 1 + sg.left_code;
         assert_eq!(
-            grid.cell_str(grid.get(div_col, 3).expect("divider cell")),
+            grid.cell_str(grid.get(div_col, 4).expect("divider cell")),
             "│"
         );
         assert!(dt.as_millis() < 50, "viewport paint too slow: {dt:?}");

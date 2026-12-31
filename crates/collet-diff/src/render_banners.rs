@@ -13,7 +13,8 @@ use crate::model::{FileDiff, FilePayload, Hunk};
 use crate::render_panes::{PaintCtx, fill_span};
 use crate::syntax_contrast::clamp_fg_for_bg;
 
-/// Paint a two-ink file path banner on `planes.surface` (`dir/` muted, `basename` bold ink).
+/// Paint a two-ink file path banner on `planes.surface` (`dir/` muted, `basename` bold ink,
+/// 2-col left padding matching hunk headers, and semantic `ok`/`danger` `+A` `−D` stats).
 pub(crate) fn paint_file_header(grid: &mut CellGrid, row: u16, file: &FileDiff, ctx: PaintCtx<'_>) {
     let bg = ctx.tokens.planes.surface;
     fill_span(
@@ -23,13 +24,19 @@ pub(crate) fn paint_file_header(grid: &mut CellGrid, row: u16, file: &FileDiff, 
         ctx.pane_cols,
         SgrStyle::PLAIN.with_bg(bg),
     );
-    let stats = format!("+{}  −{}", file.lines_added, file.lines_deleted);
-    let sw = u16::try_from(display_width_sanitized(&stats)).unwrap_or(0);
-    let path_avail = ctx.pane_cols.saturating_sub(sw.saturating_add(4));
+    let add_s = format!("+{}", file.lines_added);
+    let del_s = format!("−{}", file.lines_deleted);
+    let add_w = u16::try_from(display_width_sanitized(&add_s)).unwrap_or(0);
+    let del_w = u16::try_from(display_width_sanitized(&del_s)).unwrap_or(0);
+    let stats_w = add_w.saturating_add(2).saturating_add(del_w);
+    let r_pad: u16 = if ctx.pane_cols >= 60 { 2 } else { 1 };
+    let path_avail = ctx
+        .pane_cols
+        .saturating_sub(stats_w.saturating_add(r_pad).saturating_add(4));
     let clean = sanitize(file.effective_path());
     let fitted = cut::fit_front(usize::from(path_avail), &clean);
 
-    let mut x = ctx.base_col.saturating_add(1);
+    let mut x = ctx.base_col.saturating_add(2);
     if let Some((dir, base)) = fitted.rsplit_once('/') {
         let dir_part = format!("{dir}/");
         let dir_fg = clamp_fg_for_bg(
@@ -64,18 +71,44 @@ pub(crate) fn paint_file_header(grid: &mut CellGrid, row: u16, file: &FileDiff, 
         );
     }
 
-    if sw.saturating_add(2) < ctx.pane_cols {
-        let sx = ctx
+    if stats_w.saturating_add(r_pad).saturating_add(2) < ctx.pane_cols {
+        let right_excl = ctx
             .base_col
             .saturating_add(ctx.pane_cols)
-            .saturating_sub(sw.saturating_add(1));
-        let sec_fg = clamp_fg_for_bg(
-            ctx.tokens.inks.secondary,
+            .saturating_sub(r_pad);
+        let del_x = right_excl.saturating_sub(del_w);
+        let add_x = del_x.saturating_sub(2).saturating_sub(add_w);
+        let ok_fg = clamp_fg_for_bg(
+            ctx.tokens.accents.ok,
             bg,
             ctx.tokens,
             MIN_WCAG_CONTRAST_X100,
         );
-        grid.put_str(sx, row, sw, &stats, SgrStyle::fg(sec_fg).with_bg(bg));
+        let del_raw = if file.lines_deleted > 0 {
+            ctx.tokens.accents.danger
+        } else {
+            ctx.tokens.inks.muted
+        };
+        let del_min = if file.lines_deleted > 0 {
+            MIN_WCAG_CONTRAST_X100
+        } else {
+            MIN_MUTED_CONTRAST_X100
+        };
+        let del_fg = clamp_fg_for_bg(del_raw, bg, ctx.tokens, del_min);
+        grid.put_str(
+            add_x,
+            row,
+            add_w,
+            &add_s,
+            SgrStyle::fg(ok_fg).with_bg(bg).with_bold(),
+        );
+        grid.put_str(
+            del_x,
+            row,
+            del_w,
+            &del_s,
+            SgrStyle::fg(del_fg).with_bg(bg).with_bold(),
+        );
     }
 }
 
@@ -162,10 +195,11 @@ fn paint_hunk_right_badge(
     if rw.saturating_add(16) >= ctx.pane_cols {
         return ctx.base_col.saturating_add(ctx.pane_cols);
     }
+    let r_pad: u16 = if ctx.pane_cols >= 60 { 2 } else { 1 };
     let rx = ctx
         .base_col
         .saturating_add(ctx.pane_cols)
-        .saturating_sub(rw.saturating_add(1));
+        .saturating_sub(rw.saturating_add(r_pad));
     let rst = clamped_hunk_style(raw_fg, bg, bold, ctx.tokens);
     grid.put_str(rx, row, rw, &text, rst);
     rx.saturating_sub(2)

@@ -49,7 +49,7 @@ fn paint_masthead_right(
     grid: &mut CellGrid,
 ) -> u16 {
     let surf = tokens.planes.surface;
-    let right_margin: u16 = 1;
+    let right_margin: u16 = if cols >= 100 { 2 } else { 1 };
     let mut right_edge = cols.saturating_sub(right_margin);
 
     let (summary, sum_fg) = masthead_summary(state, tokens);
@@ -58,7 +58,8 @@ fn paint_masthead_right(
         let sx = right_edge.saturating_sub(sum_w);
         let fg = clamp_fg_for_bg(sum_fg, surf, tokens, MIN_WCAG_CONTRAST_X100);
         grid.put_str(sx, 0, sum_w, &summary, SgrStyle::fg(fg).with_bg(surf));
-        right_edge = sx.saturating_sub(2);
+        let gap: u16 = if cols >= 100 { 3 } else { 2 };
+        right_edge = sx.saturating_sub(gap);
     }
 
     paint_masthead_view_tabs(state, cols, left_x, right_edge, tokens, grid)
@@ -181,13 +182,14 @@ fn paint_masthead_view_tabs(
         DocumentKind::PlainText(_) => vec![("Pager", true)],
     };
 
+    let gap: u16 = if cols >= 100 { 2 } else { 1 };
     let mut total_w: u16 = 0;
-    for (idx, &(lbl, active)) in tabs.iter().enumerate() {
+    for (idx, &(lbl, _)) in tabs.iter().enumerate() {
         if idx > 0 {
-            total_w = total_w.saturating_add(1);
+            total_w = total_w.saturating_add(gap);
         }
         let lw = u16::try_from(display_width_sanitized(lbl)).unwrap_or(0);
-        total_w = total_w.saturating_add(if active { lw.saturating_add(2) } else { lw });
+        total_w = total_w.saturating_add(lw.saturating_add(2));
     }
     if right_edge < left_x.saturating_add(total_w).saturating_add(12) {
         return right_edge;
@@ -197,13 +199,9 @@ fn paint_masthead_view_tabs(
     let new_bound = x.saturating_sub(2);
     for (idx, (lbl, active)) in tabs.into_iter().enumerate() {
         if idx > 0 {
-            x = x.saturating_add(1);
+            x = x.saturating_add(gap);
         }
-        let text = if active {
-            format!(" {lbl} ")
-        } else {
-            lbl.to_string()
-        };
+        let text = format!(" {lbl} ");
         let w = u16::try_from(display_width_sanitized(&text)).unwrap_or(0);
         let st = if active { active_st } else { inactive_st };
         x = x.saturating_add(grid.put_str(x, 0, w, &text, st));

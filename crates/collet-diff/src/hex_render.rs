@@ -4,8 +4,6 @@
 //!
 //! Pure (`effects = []`), `#![forbid(unsafe_code)]`, zero panics, zero unchecked indexing.
 
-use core::fmt::Write as _;
-
 use collet_term::{MIN_MUTED_CONTRAST_X100, MIN_WCAG_CONTRAST_X100, SemanticTokens, SgrStyle};
 use collet_tui::{CellGrid, cut};
 
@@ -13,18 +11,15 @@ use crate::hex::{
     HEX_BYTES_PER_ROW, HexDisplayRow, HexDocument, hex_byte_style, hex_row_match_mask,
     hex_row_offset,
 };
+pub(crate) use crate::hex_decode_dock::hex_decode_dock_rows;
+use crate::hex_decode_dock::paint_decode_dock;
 use crate::reducer::SeamState;
 use crate::render_panes::{PaintCtx, fill_span};
 use crate::syntax_contrast::clamp_fg_for_bg;
 
-/// Number of bottom rows reserved for the live cursor byte-decode dock when viewport permits.
-pub(crate) const fn hex_decode_dock_rows(total_rows: u16) -> u16 {
-    if total_rows >= 10 { 3 } else { 0 }
-}
-
-/// Number of top rows reserved inside the hex body for the byte-column ruler + hairline.
+/// Number of top rows reserved inside the hex body (below Row 1 masthead hairline) for the byte ruler + hairline.
 pub(crate) const fn hex_ruler_rows(total_rows: u16) -> u16 {
-    if total_rows >= 6 { 2 } else { 0 }
+    if total_rows >= 8 { 2 } else { 0 }
 }
 
 /// Format an integer with ASCII comma thousands separators (`1148928` -> `"1,148,928"`).
@@ -65,7 +60,7 @@ pub(crate) fn hex_format_tag(bytes: &[u8]) -> Option<&'static str> {
     None
 }
 
-/// Paint the complete `S3a` hex workspace between row `1` and `rows - 1`.
+/// Paint the complete `S3a` hex workspace between row `2` (below Row 1 hairline) and `rows - 1`.
 pub(crate) fn paint_hex_view(
     state: &SeamState,
     doc: &HexDocument,
@@ -78,7 +73,7 @@ pub(crate) fn paint_hex_view(
     let dock_h = hex_decode_dock_rows(rows);
     let footer_y = rows.saturating_sub(1);
     let dock_top = footer_y.saturating_sub(dock_h);
-    let data_top = 1u16.saturating_add(ruler_h);
+    let data_top = 2u16.saturating_add(ruler_h);
 
     if ruler_h >= 2 {
         paint_hex_ruler(cols, ctx.tokens, grid);
@@ -103,7 +98,7 @@ pub(crate) fn paint_hex_view(
         paint_hex_display_row(grid, screen_y, doc, entry, is_selected, row_ctx);
     }
 
-    if dock_h >= 3 {
+    if dock_h >= 4 {
         paint_decode_dock(
             state,
             doc,
@@ -122,25 +117,25 @@ fn paint_hex_ruler(cols: u16, tokens: &SemanticTokens, grid: &mut CellGrid) {
     let hdr_st = SgrStyle::fg(hdr_fg).with_bg(surf).with_bold();
     let div_st = SgrStyle::fg(tokens.inks.border).with_bg(surf);
 
-    grid.fill_row(1, SgrStyle::PLAIN.with_bg(surf));
-    grid.put_str(2, 1, cols.saturating_sub(2), "OFFSET", hdr_st);
-    if cols > 11 {
-        grid.set(11, 1, "│", div_st);
+    grid.fill_row(2, SgrStyle::PLAIN.with_bg(surf));
+    grid.put_str(2, 2, cols.saturating_sub(2), "OFFSET", hdr_st);
+    if cols > 12 {
+        grid.set(12, 2, "│", div_st);
         let hex_hdr = "00 01 02 03 04 05 06 07  08 09 0a 0b 0c 0d 0e 0f";
-        grid.put_str(13, 1, cols.saturating_sub(13), hex_hdr, hdr_st);
+        grid.put_str(15, 2, cols.saturating_sub(15), hex_hdr, hdr_st);
     }
-    if cols > 66 {
-        grid.set(63, 1, "│", div_st);
-        grid.put_str(65, 1, cols.saturating_sub(65), "0123456789abcdef", hdr_st);
+    if cols > 68 {
+        grid.set(65, 2, "│", div_st);
+        grid.put_str(68, 2, cols.saturating_sub(68), "0123456789abcdef", hdr_st);
     }
-    if cols >= 96 {
-        grid.set(84, 1, "│", div_st);
-        grid.put_str(86, 1, cols.saturating_sub(86), "ANNOTATION", hdr_st);
+    if cols >= 99 {
+        grid.set(86, 2, "│", div_st);
+        grid.put_str(89, 2, cols.saturating_sub(89), "ANNOTATION", hdr_st);
     }
 
     let rule_st = SgrStyle::fg(tokens.inks.border).with_bg(tokens.planes.ground);
     for c in 0..cols {
-        grid.set(c, 2, "─", rule_st);
+        grid.set(c, 3, "─", rule_st);
     }
 }
 
@@ -212,8 +207,14 @@ fn paint_zero_run_band(
         "···  {} zero bytes collapsed (0x{start_offset:08x} .. 0x{end_offset:08x})  ·  z to unfold  ···",
         format_usize_commas(byte_len)
     );
-    let x = if ctx.pane_cols >= 84 {
-        ctx.base_col.saturating_add(13)
+    let x = if ctx.pane_cols >= 86 {
+        grid.set(
+            ctx.base_col.saturating_add(12),
+            row_y,
+            "│",
+            SgrStyle::fg(ctx.tokens.inks.border).with_bg(bg),
+        );
+        ctx.base_col.saturating_add(15)
     } else {
         ctx.base_col.saturating_add(2)
     };
@@ -280,17 +281,17 @@ fn paint_hex_data_row(
         off_st,
     );
 
-    if ctx.pane_cols <= 11 {
+    if ctx.pane_cols <= 12 {
         return;
     }
-    grid.set(ctx.base_col.saturating_add(11), row_y, "│", div_st);
+    grid.set(ctx.base_col.saturating_add(12), row_y, "│", div_st);
 
     let match_mask = hex_row_match_mask(doc, raw_row, ctx.search_query);
     let is_active_hit = ctx.active_hit_row == Some(ctx.v_row);
     paint_hex_bytes_and_ascii(grid, row_y, slice, bg, match_mask, is_active_hit, ctx);
 
-    if ctx.pane_cols >= 96 {
-        grid.set(ctx.base_col.saturating_add(84), row_y, "│", div_st);
+    if ctx.pane_cols >= 99 {
+        grid.set(ctx.base_col.saturating_add(86), row_y, "│", div_st);
         let note = annotate_hex_row(offset, slice);
         let note_fg = if is_selected {
             ctx.tokens.inks.ink
@@ -302,7 +303,7 @@ fn paint_hex_data_row(
                 MIN_MUTED_CONTRAST_X100,
             )
         };
-        let ax = ctx.base_col.saturating_add(86);
+        let ax = ctx.base_col.saturating_add(89);
         let avail = limit.saturating_sub(ax);
         let fitted = cut::fit_back(usize::from(avail), note);
         grid.put_str(ax, row_y, avail, &fitted, SgrStyle::fg(note_fg).with_bg(bg));
@@ -342,12 +343,12 @@ fn paint_hex_bytes_and_ascii(
     ctx: PaintCtx<'_>,
 ) {
     let limit = ctx.base_col.saturating_add(ctx.pane_cols);
-    let hex_limit = if ctx.pane_cols > 66 {
-        ctx.base_col.saturating_add(63)
+    let hex_limit = if ctx.pane_cols > 68 {
+        ctx.base_col.saturating_add(65)
     } else {
         limit
     };
-    let mut x = ctx.base_col.saturating_add(13);
+    let mut x = ctx.base_col.saturating_add(15);
     for i in 0..HEX_BYTES_PER_ROW {
         if i == 8 {
             x = x.saturating_add(1);
@@ -364,15 +365,15 @@ fn paint_hex_bytes_and_ascii(
         x = x.saturating_add(3);
     }
 
-    if ctx.pane_cols <= 66 {
+    if ctx.pane_cols <= 68 {
         return;
     }
     let div_st = SgrStyle::fg(ctx.tokens.inks.border).with_bg(bg);
-    grid.set(ctx.base_col.saturating_add(63), row_y, "│", div_st);
+    grid.set(ctx.base_col.saturating_add(65), row_y, "│", div_st);
     for (i, &b) in slice.iter().enumerate() {
         let ax = ctx
             .base_col
-            .saturating_add(65)
+            .saturating_add(68)
             .saturating_add(u16::try_from(i).unwrap_or(0));
         if ax >= limit {
             break;
@@ -417,100 +418,4 @@ fn annotate_hex_row(offset: usize, slice: &[u8]) -> &'static str {
         return "mixed payload";
     }
     "binary data"
-}
-
-fn paint_decode_dock(
-    state: &SeamState,
-    doc: &HexDocument,
-    cursor_row: usize,
-    cols: u16,
-    dock_top: u16,
-    tokens: &SemanticTokens,
-    grid: &mut CellGrid,
-) {
-    let surf = tokens.planes.surface;
-    for off in 0..3u16 {
-        grid.fill_row(dock_top.saturating_add(off), SgrStyle::PLAIN.with_bg(surf));
-    }
-    let rule_st = SgrStyle::fg(tokens.inks.border).with_bg(surf);
-    for c in 0..cols {
-        grid.set(c, dock_top, "─", rule_st);
-    }
-
-    let dec = doc.decode_at(cursor_row);
-    let r1 = dock_top.saturating_add(1);
-    let r2 = dock_top.saturating_add(2);
-
-    let title_fg = clamp_fg_for_bg(tokens.accents.focus, surf, tokens, MIN_WCAG_CONTRAST_X100);
-    let title = format!("DECODE @ 0x{:08x}", dec.offset);
-    let title_w = grid.put_str(
-        2,
-        r1,
-        cols.saturating_sub(2),
-        &title,
-        SgrStyle::fg(title_fg).with_bg(surf).with_bold(),
-    );
-
-    let mut details = String::new();
-    if let Some(u8v) = dec.u8_val {
-        let i8v = dec.i8_val.unwrap_or(0);
-        let _ = write!(details, "u8: {u8v} (0x{u8v:02x})  i8: {i8v}");
-    }
-    if let Some(u16v) = dec.u16_le {
-        let _ = write!(details, "  u16le: 0x{u16v:04x}");
-    }
-    if let Some(u32v) = dec.u32_le {
-        let _ = write!(details, "  u32le: 0x{u32v:08x}");
-    }
-    if !dec.ascii_preview.is_empty() {
-        let _ = write!(details, "  ASCII: \"{}\"", dec.ascii_preview);
-    }
-    if !state.search.query.is_empty() {
-        let _ = write!(
-            details,
-            "  match: /{}",
-            collet_term::sanitize(&state.search.query)
-        );
-    }
-
-    let det_x = 2u16.saturating_add(title_w).saturating_add(3);
-    if det_x < cols {
-        let avail = cols.saturating_sub(det_x).saturating_sub(1);
-        let fitted = cut::fit_back(usize::from(avail), &details);
-        let sec_fg = clamp_fg_for_bg(tokens.inks.secondary, surf, tokens, MIN_WCAG_CONTRAST_X100);
-        grid.put_str(
-            det_x,
-            r1,
-            avail,
-            &fitted,
-            SgrStyle::fg(sec_fg).with_bg(surf),
-        );
-    }
-
-    let muted_fg = clamp_fg_for_bg(tokens.inks.muted, surf, tokens, MIN_MUTED_CONTRAST_X100);
-    let fold_lbl = "ZERO-RUN FOLDING";
-    let lbl_w = grid.put_str(
-        2,
-        r2,
-        cols.saturating_sub(2),
-        fold_lbl,
-        SgrStyle::fg(muted_fg).with_bg(surf),
-    );
-    let hint_x = 2u16.saturating_add(lbl_w).saturating_add(3).max(det_x);
-    if hint_x < cols {
-        let avail = cols.saturating_sub(hint_x).saturating_sub(1);
-        let fold_msg = if doc.fold_zero_runs {
-            "0x00 bytes dimmed · ≥32-byte zero spans folded automatically (z toggle)"
-        } else {
-            "0x00 bytes dimmed · zero-run folding expanded (press z to fold ≥32-byte runs)"
-        };
-        let fitted = cut::fit_back(usize::from(avail), fold_msg);
-        grid.put_str(
-            hint_x,
-            r2,
-            avail,
-            &fitted,
-            SgrStyle::fg(muted_fg).with_bg(surf),
-        );
-    }
 }

@@ -226,7 +226,7 @@ fn origin_planes(
         LineOrigin::Deletion => (
             tokens.planes.diff_del_bg,
             tokens.planes.diff_del_word_bg,
-            "-",
+            "−",
             tokens.accents.danger,
         ),
         LineOrigin::Addition => (
@@ -291,6 +291,15 @@ pub fn paint_unified_diff_line(
     let new_s = format_lineno(line.new_lineno, ln_w);
     grid.put_str(col, row, ln_w, &new_s, SgrStyle::fg(new_fg).with_bg(bg));
     col = col.saturating_add(ln_w).saturating_add(1);
+
+    // Subtle vertical gutter hairline anchoring line numbers from diff content.
+    grid.set(
+        col,
+        row,
+        "│",
+        SgrStyle::fg(ctx.tokens.inks.border).with_bg(bg),
+    );
+    col = col.saturating_add(2);
 
     let mut sigil_style = SgrStyle::fg(sigil_fg).with_bg(bg);
     if line.origin != LineOrigin::Context {
@@ -434,15 +443,18 @@ fn paint_split_half(grid: &mut CellGrid, sp: SplitHalfSpec<'_>, ctx: PaintCtx<'_
     if line.origin != LineOrigin::Context {
         sig_st = sig_st.with_bold();
     }
+    // 1-space breathing between line number and sign ("   3 − "), plus 1-col right cushion before │.
     grid.put_str(
-        sp.start_col.saturating_add(sp.gutter_w),
+        sp.start_col.saturating_add(sp.gutter_w).saturating_add(1),
         sp.row,
         1,
         sigil,
         sig_st,
     );
-    let code_start = sp.start_col.saturating_add(sp.gutter_w).saturating_add(2);
-    let code_cols = sp.code_w.saturating_sub(1);
+    let code_start = sp.start_col.saturating_add(sp.gutter_w).saturating_add(3);
+    let code_cols = half_w
+        .saturating_sub(sp.gutter_w.saturating_add(3))
+        .saturating_sub(1);
     paint_code_slice(
         grid,
         CodeSliceSpec {

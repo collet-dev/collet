@@ -664,7 +664,7 @@ fn seam_s3_hex_json_tree_and_inline_tables_match_plates_and_pass_full_audit() {
     assert!(grids_text_differ(&grid_json, &grid_json_tbl));
     assert_matrix_clean("seam/s3b_json_table", &json_tbl_state, 29);
 
-    // S3c --inline Auto-Table (hyperfine + duckdb) 116x16
+    // S3c --inline Auto-Table (hyperfine + duckdb) 116x20
     let hf_raw = br#"{"results":[
         {"command":"gauge --summary","mean":0.00184,"stddev":0.00012,"min":0.00168,"max":0.00219},
         {"command":"ps aux","mean":0.00842,"stddev":0.00061,"min":0.00780,"max":0.00994},
@@ -686,7 +686,7 @@ fn seam_s3_hex_json_tree_and_inline_tables_match_plates_and_pass_full_audit() {
         ("duckdb -json | seam --inline", duck_tbl),
     ];
     let (grid_s3c, meta_s3c) =
-        render_inline_tables_grid(&pairs, ViewportGeom::new(116, 16), &tokens);
+        render_inline_tables_grid(&pairs, ViewportGeom::new(116, 20), &tokens);
     assert_eq!(meta_s3c.table_regions.len(), 2);
     assert_plate_golden(
         "seam/s3c_inline_table.plate",
@@ -694,7 +694,7 @@ fn seam_s3_hex_json_tree_and_inline_tables_match_plates_and_pass_full_audit() {
         &grid_s3c,
         &tokens,
     );
-    let violations = audit_plate_matrix(16, |geom, tok, _tier| {
+    let violations = audit_plate_matrix(20, |geom, tok, _tier| {
         let (g, sm) = render_inline_tables_grid(&pairs, geom, tok);
         (g, to_plate_meta(sm))
     });

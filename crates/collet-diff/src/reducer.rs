@@ -10,7 +10,9 @@ use collet_tui::{ColSpan, DockLayout, DockSide, InputEvent, Reducer, resolve_spl
 use crate::hex_render::{hex_decode_dock_rows, hex_ruler_rows};
 use crate::model::FileDiff;
 use crate::reducer_keys::handle_input;
-use crate::render_sidebar::{SIDEBAR_DOCK_COLS, SIDEBAR_MIN_COLS};
+use crate::render_sidebar::{
+    SIDEBAR_DOCK_COLS, SIDEBAR_MIN_COLS, SIDEBAR_WIDE_DOCK_COLS, SIDEBAR_WIDE_MIN_COLS,
+};
 use crate::virtual_index::{
     BlockKind, DocumentKind, MIN_SPLIT_COLS, ViewMode, VirtualDocIndex, clamp_viewport_scroll,
 };
@@ -132,7 +134,7 @@ impl SeamState {
         }
     }
 
-    /// Resolve the `SplitDock` Left File Rail geometry for `cols` (`>= 88c` docked at `28` cols).
+    /// Resolve the `SplitDock` Left File Rail geometry for `cols` (`34` cols at `>= 160c`, `28` at `88..=159c`).
     #[must_use]
     pub const fn sidebar_dock_for(&self, cols: u16) -> DockLayout {
         if !matches!(self.doc, DocumentKind::Diff(_)) || !self.ui.show_sidebar {
@@ -140,7 +142,12 @@ impl SeamState {
                 primary: ColSpan::new(0, cols),
             };
         }
-        resolve_split_dock(cols, SIDEBAR_MIN_COLS, SIDEBAR_DOCK_COLS, DockSide::Left)
+        let dock_cols = if cols >= SIDEBAR_WIDE_MIN_COLS {
+            SIDEBAR_WIDE_DOCK_COLS
+        } else {
+            SIDEBAR_DOCK_COLS
+        };
+        resolve_split_dock(cols, SIDEBAR_MIN_COLS, dock_cols, DockSide::Left)
     }
 
     /// Whether the Changed Files sidebar is currently visible for the current terminal width.
@@ -190,14 +197,13 @@ impl SeamState {
         self.effective_mode_for(self.nav.viewport_cols)
     }
 
-    /// Visible body row height (excluding top header, rulers/docks, and bottom status bar).
+    /// Visible body row height (excluding Row 0 masthead, Row 1 hairline, rulers/docks, and footer).
     #[must_use]
     pub const fn body_rows(&self) -> u32 {
-        let base = self.nav.viewport_rows.saturating_sub(2);
+        let base = self.nav.viewport_rows.saturating_sub(3);
         let extra = match self.doc {
             DocumentKind::Hex(_) => hex_ruler_rows(self.nav.viewport_rows)
                 .saturating_add(hex_decode_dock_rows(self.nav.viewport_rows)),
-            DocumentKind::JsonStream(_) => 1,
             _ => 0,
         };
         let r = base.saturating_sub(extra);
