@@ -166,8 +166,10 @@ Four **non-tautological** theorems (no `f = copy_of_f` mirror specs) verified wi
 | `reel exec [-- <cmd...>]` | Opt-in transparent PTY relay wrapping `$SHELL` (or `<cmd...>`); bypasses cleanly when `COLLET_NO_REEL=1` or falls back to plain shell on PTY failure; keys ring by `/proc/self/stat` `tty_nr` + start-ticks. |
 | `reel last [-n K] [--raw\|--strip]` | Emit the last command's output (or `K`-th previous, default `1`) to `stdout`. |
 | `reel out <SEQ \| -K \| --stdin-jsonl> [--raw\|--strip]` | Emit output of block `SEQ`, relative offset `-K`, or block(s) selected by `reel.block.v1` JSONL on `stdin`. |
-| `reel list [--jsonl \| --json]` | List recorded blocks in the current PTY's ring (`reel.block.v1`). |
+| `reel list [-n N] [--jsonl \| --json]` | List recorded blocks in the current PTY's ring (`reel.block.v1`). The table leads with each block's `-n` value, marks failures with `✗`, and on a terminal ends with the next commands to try. |
 | `reel locs [-n K] [--jsonl]` | Extract locations from the last (or `K`-th previous) block as `collet.loc.v1` JSONL. |
+
+`reel`'s own queries (`last`, `out`, `list`, `locs`, `status`), alone or heading a pipeline, are not recorded, so looking at the ring does not change what `-n 1` means ([ADR-0007](../decisions/0007-reel-queries-are-not-recorded.md)).
 
 ### Flagship $k \le 3$ Compositions
 

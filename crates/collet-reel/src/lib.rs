@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 pub mod loc;
+pub mod own;
 pub mod proc_stat;
 pub mod query;
 pub mod ring;
@@ -14,6 +15,7 @@ pub mod schema;
 pub mod segmenter;
 
 pub use loc::extract_locs;
+pub use own::is_reel_query_command;
 pub use proc_stat::{ProcStatIdentity, format_reel_key, parse_proc_stat_identity};
 pub use query::{
     BlockSelector, OutputMode, format_block_output, format_block_table, parse_out_selector,
