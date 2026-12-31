@@ -84,7 +84,7 @@ const fn chord(
     )
 }
 
-const SORT: &str = "sc/sm/si/st";
+const SORT: &str = "s c/m/i/t";
 
 const GAUGE_ENTRIES: &[BindingEntry] = &[
     // --- Canon motion & navigation ---

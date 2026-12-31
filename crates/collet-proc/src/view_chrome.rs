@@ -270,21 +270,6 @@ fn paint_signal_footer(
     }
 }
 
-fn format_derived_help_line() -> String {
-    let entries = GAUGE_KEYMAP.help_entries();
-    let mut out = String::from(" KEYS:");
-    for (idx, (key, desc)) in entries.iter().enumerate() {
-        if idx > 0 {
-            out.push_str(" ·");
-        }
-        out.push(' ');
-        out.push_str(key);
-        out.push(' ');
-        out.push_str(desc);
-    }
-    out
-}
-
 fn footer_right_telemetry(state: &GaugeState, snap: &SystemSnapshot) -> String {
     let scan_tenths = snap.scan_duration_us / 100;
     if state.ui.inspector_open
@@ -391,20 +376,6 @@ pub(crate) fn paint_bottom_chrome(
             geom.cols,
             &cut::fit_back(usize::from(geom.cols), &line),
             banner_st,
-        );
-        return CursorPlacement::HIDDEN;
-    }
-
-    if state.view.show_help {
-        let help_st = SgrStyle::fg(tokens.inks.secondary).with_bg(tokens.planes.surface);
-        grid.fill_row(footer_y, help_st);
-        let line = format_derived_help_line();
-        grid.put_str(
-            0,
-            footer_y,
-            geom.cols,
-            &cut::fit_back(usize::from(geom.cols), &line),
-            help_st,
         );
         return CursorPlacement::HIDDEN;
     }

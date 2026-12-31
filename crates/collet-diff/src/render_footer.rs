@@ -16,7 +16,6 @@ use crate::json_doc::JsonViewMode;
 use crate::keymap::{SEAM_KEYMAP, seam_mode_for};
 use crate::reducer::SeamState;
 use crate::render::{SeamFrameMeta, SeamHankoSpan};
-use crate::render_panes::fill_span;
 use crate::row_text::cursor_line_number;
 use crate::selection::VisualKind;
 use crate::syntax_contrast::clamp_fg_for_bg;
@@ -193,23 +192,8 @@ fn paint_find_bar(
 }
 
 /// Paint the centered help card derived directly from [`SEAM_KEYMAP`].
-pub(crate) fn paint_help_card(cols: u16, rows: u16, tokens: &SemanticTokens, grid: &mut CellGrid) {
+pub(crate) fn paint_help_card(tokens: &SemanticTokens, grid: &mut CellGrid) {
     let entries = SEAM_KEYMAP.help_entries();
-    let mut lines: Vec<String> = vec![" seam — Key Canon (Esc / ? / F1 to close) ".to_string()];
-    let columns: usize = if cols >= 72 { 3 } else { 2 };
-    for row in entries.chunks(columns) {
-        let mut line = String::from(" ");
-        for (key, label) in row {
-            let _ = write!(line, "{key:<9} {label:<12} ");
-        }
-        lines.push(line);
-    }
-    let card_w = u16::try_from(columns.saturating_mul(23).saturating_add(1)).unwrap_or(47);
-    let max_lines = usize::from(rows.saturating_sub(2)).max(1);
-    let shown = lines.get(..lines.len().min(max_lines)).unwrap_or(&[]);
-    let card_h = u16::try_from(shown.len()).unwrap_or(1);
-    let x0 = cols.saturating_sub(card_w) / 2;
-    let y0 = rows.saturating_sub(card_h) / 2;
     let fg = clamp_fg_for_bg(
         tokens.inks.ink,
         tokens.planes.raised,
@@ -217,11 +201,5 @@ pub(crate) fn paint_help_card(cols: u16, rows: u16, tokens: &SemanticTokens, gri
         MIN_WCAG_CONTRAST_X100,
     );
     let style = SgrStyle::fg(fg).with_bg(tokens.planes.raised);
-    let w = card_w.min(cols.saturating_sub(x0));
-    for (i, text) in shown.iter().enumerate() {
-        let r = y0.saturating_add(u16::try_from(i).unwrap_or(0));
-        fill_span(grid, x0, r, w, style);
-        let fit = cut::fit_back(usize::from(w), text);
-        grid.put_str(x0, r, w, &fit, style);
-    }
+    collet_tui::paint_help_card(grid, "seam — Key Canon", &entries, style);
 }

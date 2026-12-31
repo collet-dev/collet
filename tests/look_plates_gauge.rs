@@ -1016,6 +1016,21 @@ fn gauge_list_motions_yanks_and_mouse_selection() {
     ));
     assert!(state.ui.nav.drag.is_none());
 
+    // The help card lists every bound key in full.
+    gauge_keys(&mut state, "?");
+    assert_matrix_clean("gauge/help", &state, 31);
+    let tokens = SemanticTokens::for_palette(PaletteId::StropCopper);
+    let geom = ViewportGeom::new(120, 31);
+    let (grid, _) = render_state(&state, geom, &tokens, ColorTier::TrueColor);
+    let shown = (0..31u16)
+        .flat_map(|r| (0..120u16).map(move |c| (c, r)))
+        .filter_map(|(c, r)| grid.get(c, r).map(|cell| grid.cell_str(cell)))
+        .collect::<String>();
+    for (key, _) in collet_proc::GAUGE_KEYMAP.help_entries() {
+        assert!(shown.contains(key), "help card must show {key}: {shown}");
+    }
+    gauge_keys(&mut state, "?");
+
     gauge_keys(&mut state, "F");
     let group = state.ui.pinned_group.clone().expect("group header");
     assert_eq!(gauge_keys(&mut state, "y"), yanked(&group.display_name()));

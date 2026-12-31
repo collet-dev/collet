@@ -13,6 +13,7 @@ pub mod diff;
 pub mod dock;
 pub mod field;
 pub mod grid;
+pub mod help;
 pub mod keys;
 pub mod layout;
 pub mod motion;
@@ -49,6 +50,7 @@ pub use field::{
     FieldKeyOutcome, LineField, MAX_FIELD_BYTES, handle_field_key, move_word_left, move_word_right,
 };
 pub use grid::CellGrid;
+pub use help::paint_help_card;
 pub use keys::{InputEvent, KeyCode, KeyDecoder, Modifiers, MouseKind};
 pub use layout::{
     CutMode, CutPlan, ELLIPSIS,

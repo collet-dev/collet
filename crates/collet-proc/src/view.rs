@@ -8,9 +8,10 @@ use core::ops::Range;
 use collet_term::{SemanticTokens, SgrStyle};
 use collet_tui::{
     CellGrid, ColSpan, ColumnAlign, CursorPlacement, DockLayout, DockSide, View, ViewportGeom,
-    resolve_split_dock, restyle_screen_selection,
+    paint_help_card, resolve_split_dock, restyle_screen_selection,
 };
 
+use crate::keymap::GAUGE_KEYMAP;
 use crate::nav::TableLayout;
 use crate::state::{GaugeState, GaugeTab};
 use crate::view_chrome::{paint_bottom_chrome, paint_masthead};
@@ -205,6 +206,12 @@ pub fn render_alt_screen_with_meta(
     paint_drag_selection(grid, state, tokens);
 
     meta.cursor = paint_bottom_chrome(state, snap, geom, tokens, &mut meta, grid);
+    if state.view.show_help {
+        let st = SgrStyle::fg(tokens.inks.ink).with_bg(tokens.planes.raised);
+        paint_help_card(grid, "gauge — Key Canon", &GAUGE_KEYMAP.help_entries(), st);
+        // The card covers part of the table, so its columns are no longer aligned on screen.
+        meta.table_regions.clear();
+    }
     meta
 }
 

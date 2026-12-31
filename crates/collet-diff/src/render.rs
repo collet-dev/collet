@@ -174,7 +174,7 @@ pub fn paint_seam_frame_with_meta(
         paint_status_bar(state, cols, rows.saturating_sub(1), tokens, &mut meta, grid);
     }
     if state.ui.show_help && cols >= 30 && rows >= 10 {
-        paint_help_card(cols, rows, tokens, grid);
+        paint_help_card(tokens, grid);
     }
 
     meta.cursor = if state.search.editing && rows >= 2 {
