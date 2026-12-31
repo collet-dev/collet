@@ -21,6 +21,9 @@ fn main() {
         println!("cargo:rustc-cdylib-link-arg=-Wl,--gc-sections");
         if env::var("PROFILE").as_deref() == Ok("release") {
             println!("cargo:rustc-cdylib-link-arg=-Wl,--strip-all");
+            // Release builds abort on panic and Bash never unwinds through this library, so
+            // the `.eh_frame_hdr` lookup table (about 5.7 KiB of the 512 KiB budget) is dead.
+            println!("cargo:rustc-cdylib-link-arg=-Wl,--no-eh-frame-hdr");
         }
     }
 }
