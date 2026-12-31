@@ -72,6 +72,14 @@ pub fn render_completion_card(
     paint_top_border(&mut grid, opts, tokens);
     paint_side_borders(&mut grid, card_h, tokens);
 
+    // The name column is as wide as the longest name, so long branch names stay apart, but
+    // takes no more than half the card. Every item counts, so scrolling does not move it.
+    let widest = opts
+        .items
+        .iter()
+        .map(|i| display_width_sanitized(&i.display));
+    let widest = u16::try_from(widest.max().unwrap_or(0)).unwrap_or(u16::MAX);
+    let label_budget = (card_w / 4).clamp(14, 22).max(widest.min(card_w / 2));
     let scroll = compute_scroll(opts.selected, vis_count, opts.items.len());
     for slot in 0..vis_count {
         let idx = scroll.saturating_add(slot);
@@ -81,6 +89,7 @@ pub fn render_completion_card(
                 &mut grid,
                 row,
                 item,
+                label_budget,
                 idx == opts.selected,
                 opts.matched_prefix,
                 tokens,
@@ -226,6 +235,7 @@ fn paint_candidate_row(
     grid: &mut CellGrid,
     row: u16,
     item: &CompletionItem,
+    label_budget: u16,
     is_sel: bool,
     matched_prefix: &str,
     tokens: &SemanticTokens,
@@ -246,7 +256,7 @@ fn paint_candidate_row(
     }
 
     let inner_end = w.saturating_sub(3);
-    let label_budget = (w / 4).clamp(14, 22).min(inner_end.saturating_sub(5));
+    let label_budget = label_budget.min(inner_end.saturating_sub(5));
     let label_clean = sanitize(&item.display);
     let label_fit = cut::fit(CutMode::Back, usize::from(label_budget), &label_clean);
     // Matched letters are bold and underlined, so they also show without colour.
@@ -476,5 +486,51 @@ mod tests {
         assert!(row.contains("…") && row.contains("WindowsApps"), "{row}");
         assert!(!row.contains("not run"), "{row}");
         assert_eq!(row.chars().count(), usize::from(grid.cols()));
+    }
+
+    #[test]
+    fn long_names_get_a_wider_column_so_they_can_be_told_apart() {
+        let tokens = SemanticTokens::for_palette(PaletteId::ColletDark);
+        let branch = |name: &str| CompletionItem {
+            insert: name.to_string(),
+            display: name.to_string(),
+            desc: "branch".to_string(),
+            kind: CompletionKind::GitRef,
+            score: 0,
+        };
+        let items = [
+            branch("worktree-agent-a06ef7c2e30398cff9"),
+            branch("worktree-agent-a7553c2e30398cff9"),
+            branch("main"),
+        ];
+        let opts = CompletionCardOpts {
+            title: "completions",
+            subtitle: "· git",
+            matched_prefix: "wor",
+            items: &items,
+            selected: 0,
+            max_cols: 96,
+            max_visible: 8,
+        };
+        let (grid, _) = render_completion_card(&opts, &tokens);
+        assert!(grid.is_well_formed());
+        assert!(row_text(&grid, 1).contains("worktree-agent-a06ef7c2e30398cff9  git"));
+        assert!(row_text(&grid, 2).contains("worktree-agent-a7553c2e30398cff9   git"));
+        // The kind column stays aligned on the short row.
+        let col = |r: u16| {
+            row_text(&grid, r)
+                .find("git ")
+                .map(|b| row_text(&grid, r)[..b].chars().count())
+        };
+        assert_eq!(col(1), col(3));
+
+        // Half the card is the limit; beyond it the name is cut as before.
+        let narrow = CompletionCardOpts {
+            max_cols: 44,
+            ..opts
+        };
+        let (grid, _) = render_completion_card(&narrow, &tokens);
+        assert!(grid.is_well_formed());
+        assert!(row_text(&grid, 1).contains('…'), "{}", row_text(&grid, 1));
     }
 }
