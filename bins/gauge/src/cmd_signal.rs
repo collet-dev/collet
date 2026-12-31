@@ -9,7 +9,7 @@ use collet_proc::{
     ProcessRef, SignalKind, SignalOutcome, SignalResultItemV1, SignalScope, SignalTargetWireV1,
     StartTicks, ValidPid, build_signal_envelope,
 };
-use collet_schema::{EXIT_ERROR, EXIT_OK, to_canonical_json};
+use collet_schema::{EXIT_FAILURE, EXIT_OK, to_canonical_json};
 
 use crate::cli::SignalCliArgs;
 use crate::event_loop::{GaugeClock, write_stdout_epipe_safe};
@@ -144,5 +144,5 @@ pub fn run_signal_cmd(
         s
     };
     let _ = write_stdout_epipe_safe(output.as_bytes())?;
-    Ok(if any_failed { EXIT_ERROR } else { EXIT_OK })
+    Ok(if any_failed { EXIT_FAILURE } else { EXIT_OK })
 }

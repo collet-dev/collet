@@ -1,9 +1,13 @@
-//! Argument parsers for all `stride` CLI subcommands (RFC-0004 §6, Issue #20).
+//! Declarative argument parsers for all `stride` CLI subcommands backed by `collet-cli`
+//! (RFC-0004 §6, RFC-0011).
 
 use std::path::PathBuf;
 
+use collet_cli::{ColorChoice, ParseAction, Parsed, STRIDE_SPEC, UsageError, parse, stride_flags};
 use collet_index::{HistoryScopeWire, PromptStyle};
 use collet_term::PaletteId;
+
+use crate::cmd_theme::ThemeCmd;
 
 #[derive(Debug, Clone, Default)]
 pub struct PromptStyleArgs {
@@ -13,6 +17,7 @@ pub struct PromptStyleArgs {
     pub clock_hhmm: Option<String>,
 }
 
+/// Prompt rendering options (`12` fields <= 12).
 #[derive(Debug, Clone)]
 pub struct PromptArgs {
     pub status: i32,
@@ -23,6 +28,8 @@ pub struct PromptArgs {
     pub vi_normal: bool,
     pub style: PromptStyleArgs,
     pub palette: Option<PaletteId>,
+    pub color: ColorChoice,
+    pub no_color: bool,
     pub stat_budget_us: u64,
     pub json: bool,
 }
@@ -38,6 +45,8 @@ impl Default for PromptArgs {
             vi_normal: false,
             style: PromptStyleArgs::default(),
             palette: None,
+            color: ColorChoice::Auto,
+            no_color: false,
             stat_budget_us: 800,
             json: false,
         }
@@ -52,6 +61,7 @@ pub struct HookArgs {
     pub max_events: u64,
 }
 
+/// History/search options (`12` fields <= 12).
 #[derive(Debug, Clone)]
 pub struct HistoryArgs {
     pub query: String,
@@ -63,14 +73,31 @@ pub struct HistoryArgs {
     pub height: u16,
     pub json: bool,
     pub jsonl: bool,
+    pub palette: Option<PaletteId>,
+    pub color: ColorChoice,
+    pub no_color: bool,
 }
 
 #[derive(Debug, Clone)]
 pub enum JumpCmd {
-    Add { path: PathBuf },
-    Query { terms: Vec<String>, json: bool },
-    List { limit: usize, json: bool },
-    Interactive { query: String, height: u16 },
+    Add {
+        path: PathBuf,
+    },
+    Query {
+        terms: Vec<String>,
+        json: bool,
+    },
+    List {
+        limit: usize,
+        json: bool,
+    },
+    Interactive {
+        query: String,
+        height: u16,
+        palette: Option<PaletteId>,
+        color: ColorChoice,
+        no_color: bool,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -85,6 +112,7 @@ pub struct InitArgs {
     pub cd_cmd: Option<String>,
 }
 
+/// Generic fuzzy stdin picker options (`9` fields <= 12).
 #[derive(Debug, Clone)]
 pub struct PickArgs {
     pub multi: bool,
@@ -93,6 +121,9 @@ pub struct PickArgs {
     pub height: u16,
     pub filter_only: bool,
     pub select_one: bool,
+    pub palette: Option<PaletteId>,
+    pub color: ColorChoice,
+    pub no_color: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -101,6 +132,23 @@ pub struct CompleteArgs {
     pub cursor: Option<usize>,
     pub limit: usize,
     pub json: bool,
+}
+
+/// Resolved top-level `stride` CLI command (`12` variants <= 16).
+#[derive(Debug, Clone)]
+pub enum StrideCmd {
+    Help(Vec<&'static str>),
+    Version,
+    Prompt(PromptArgs),
+    Hook(HookArgs),
+    Record(HookArgs),
+    History(HistoryArgs),
+    Jump(JumpCmd),
+    Pick(PickArgs),
+    Complete(CompleteArgs),
+    Theme(ThemeCmd),
+    Import(ImportSource),
+    Init(InitArgs),
 }
 
 pub fn parse_palette(name: &str) -> Option<PaletteId> {
@@ -117,394 +165,318 @@ pub fn parse_scope(name: &str) -> Option<HistoryScopeWire> {
     }
 }
 
-pub fn next_val<'a>(args: &'a [String], idx: usize, flag: &str) -> Result<&'a str, String> {
-    args.get(idx)
-        .map(String::as_str)
-        .ok_or_else(|| format!("missing value for {flag}"))
-}
-
-pub fn parse_prompt_args(args: &[String]) -> Result<PromptArgs, String> {
-    let mut cfg = PromptArgs::default();
-    let mut i: usize = 0;
-    while i < args.len() {
-        let flag = args.get(i).map_or("", String::as_str);
-        i = parse_one_prompt_flag(&mut cfg, args, i, flag)?;
-        i = i.saturating_add(1);
+/// Parse top-level `stride` arguments (`argv[1..]`) via `collet-cli`.
+pub fn parse_stride_args(args: &[String]) -> Result<StrideCmd, UsageError> {
+    if args.is_empty() {
+        return Ok(StrideCmd::Help(Vec::new()));
     }
-    Ok(cfg)
-}
-
-fn parse_one_prompt_flag(
-    cfg: &mut PromptArgs,
-    args: &[String],
-    mut i: usize,
-    flag: &str,
-) -> Result<usize, String> {
-    match flag {
-        "--json" => cfg.json = true,
-        "--vi-normal" => cfg.vi_normal = true,
-        "--compact" => cfg.style.compact = true,
-        "--style" => {
-            i = i.saturating_add(1);
-            let name = next_val(args, i, flag)?;
-            cfg.style.style = Some(
-                PromptStyle::from_name(name)
-                    .ok_or_else(|| format!("unknown prompt style: {name}"))?,
-            );
-        }
-        "--status" => {
-            i = i.saturating_add(1);
-            cfg.status = next_val(args, i, flag)?
-                .parse::<i32>()
-                .map_err(|_| "invalid --status integer".to_string())?;
-        }
-        "--duration-ms" => {
-            i = i.saturating_add(1);
-            cfg.duration_ms = next_val(args, i, flag)?
-                .parse::<u64>()
-                .map_err(|_| "invalid --duration-ms integer".to_string())?;
-        }
-        "--jobs" => {
-            i = i.saturating_add(1);
-            cfg.jobs = next_val(args, i, flag)?
-                .parse::<u16>()
-                .map_err(|_| "invalid --jobs integer".to_string())?;
-        }
-        "--cwd" => {
-            i = i.saturating_add(1);
-            cfg.cwd_override = Some(PathBuf::from(next_val(args, i, flag)?));
-        }
-        "--cols" => {
-            i = i.saturating_add(1);
-            cfg.cols_override = Some(
-                next_val(args, i, flag)?
-                    .parse::<u16>()
-                    .map_err(|_| "invalid --cols integer".to_string())?,
-            );
-        }
-        "--stamp" => {
-            i = i.saturating_add(1);
-            cfg.style.stamp_label = Some(next_val(args, i, flag)?.to_string());
-        }
-        "--clock" => {
-            i = i.saturating_add(1);
-            cfg.style.clock_hhmm = Some(next_val(args, i, flag)?.to_string());
-        }
-        "--palette" => {
-            i = i.saturating_add(1);
-            let name = next_val(args, i, flag)?;
-            cfg.palette =
-                Some(parse_palette(name).ok_or_else(|| format!("unknown palette: {name}"))?);
-        }
-        "--git-budget-us" => {
-            i = i.saturating_add(1);
-            cfg.stat_budget_us = next_val(args, i, flag)?
-                .parse::<u64>()
-                .map_err(|_| "invalid --git-budget-us integer".to_string())?;
-        }
-        other => return Err(format!("unknown prompt option: {other}")),
-    }
-    Ok(i)
-}
-
-pub fn parse_hook_args(args: &[String]) -> Result<HookArgs, String> {
-    let mut prompt = PromptArgs::default();
-    let mut cmd: Option<String> = None;
-    let mut session_id: u64 = 0;
-    let mut max_events: u64 = crate::wal::DEFAULT_MAX_EVENTS;
-    let mut i: usize = 0;
-    while i < args.len() {
-        let flag = args.get(i).map_or("", String::as_str);
-        match flag {
-            "--cmd" => {
-                i = i.saturating_add(1);
-                cmd = Some(next_val(args, i, flag)?.to_string());
-            }
-            "--session" => {
-                i = i.saturating_add(1);
-                session_id = next_val(args, i, flag)?
-                    .parse::<u64>()
-                    .map_err(|_| "invalid --session integer".to_string())?;
-            }
-            "--max-events" => {
-                i = i.saturating_add(1);
-                max_events = next_val(args, i, flag)?
-                    .parse::<u64>()
-                    .map_err(|_| "invalid --max-events integer".to_string())?;
-            }
-            _ => {
-                i = parse_one_prompt_flag(&mut prompt, args, i, flag)?;
-            }
-        }
-        i = i.saturating_add(1);
-    }
-    Ok(HookArgs {
-        prompt,
-        cmd,
-        session_id,
-        max_events,
-    })
-}
-
-pub fn parse_history_args(args: &[String]) -> Result<HistoryArgs, String> {
-    let mut cfg = HistoryArgs {
-        query: String::new(),
-        scope: HistoryScopeWire::Global,
-        exit_zero_only: false,
-        session_id: None,
-        limit: 50,
-        inline: false,
-        height: 10,
-        json: false,
-        jsonl: false,
+    let parsed = match parse(&STRIDE_SPEC, args)? {
+        ParseAction::Help(path) => return Ok(StrideCmd::Help(path)),
+        ParseAction::Version => return Ok(StrideCmd::Version),
+        ParseAction::Run(p) => p,
     };
-    let mut i: usize = 0;
-    while i < args.len() {
-        let flag = args.get(i).map_or("", String::as_str);
-        i = parse_one_history_flag(&mut cfg, args, i, flag)?;
-        i = i.saturating_add(1);
-    }
-    Ok(cfg)
-}
-
-fn parse_one_history_flag(
-    cfg: &mut HistoryArgs,
-    args: &[String],
-    mut i: usize,
-    flag: &str,
-) -> Result<usize, String> {
-    match flag {
-        "--json" => cfg.json = true,
-        "--jsonl" => cfg.jsonl = true,
-        "--inline" => cfg.inline = true,
-        "--exit-zero" => cfg.exit_zero_only = true,
-        "--query" | "-q" => {
-            i = i.saturating_add(1);
-            cfg.query = next_val(args, i, flag)?.to_string();
-        }
-        "--scope" => {
-            i = i.saturating_add(1);
-            let s = next_val(args, i, flag)?;
-            cfg.scope = parse_scope(s).ok_or_else(|| format!("unknown scope: {s}"))?;
-        }
-        "--session" => {
-            i = i.saturating_add(1);
-            cfg.session_id = Some(
-                next_val(args, i, flag)?
-                    .parse::<u64>()
-                    .map_err(|_| "invalid --session integer".to_string())?,
-            );
-        }
-        "--limit" | "-n" => {
-            i = i.saturating_add(1);
-            cfg.limit = next_val(args, i, flag)?
-                .parse::<usize>()
-                .map_err(|_| "invalid --limit integer".to_string())?;
-        }
-        "--height" => {
-            i = i.saturating_add(1);
-            cfg.height = next_val(args, i, flag)?
-                .parse::<u16>()
-                .map_err(|_| "invalid --height integer".to_string())?;
-        }
-        other if !other.starts_with('-') => {
-            if !cfg.query.is_empty() {
-                cfg.query.push(' ');
-            }
-            cfg.query.push_str(other);
-        }
-        other => return Err(format!("unknown history/search option: {other}")),
-    }
-    Ok(i)
-}
-
-pub fn parse_jump_args(args: &[String]) -> Result<JumpCmd, String> {
-    let sub = args.first().map_or("list", String::as_str);
-    let rest = args.get(1..).unwrap_or(&[]);
-    match sub {
-        "add" => {
-            let p = rest
-                .first()
-                .ok_or_else(|| "jump add requires a directory path".to_string())?;
-            Ok(JumpCmd::Add {
-                path: PathBuf::from(p),
-            })
-        }
-        "query" => parse_jump_query(rest),
-        "list" => parse_jump_list(rest),
-        "interactive" => parse_jump_interactive(rest),
-        other => Err(format!("unknown jump subcommand: {other}")),
-    }
-}
-
-fn parse_jump_query(args: &[String]) -> Result<JumpCmd, String> {
-    let mut terms = Vec::new();
-    let mut json = false;
-    for arg in args {
-        if arg == "--json" {
-            json = true;
-        } else {
-            terms.push(arg.clone());
-        }
-    }
-    Ok(JumpCmd::Query { terms, json })
-}
-
-fn parse_jump_list(args: &[String]) -> Result<JumpCmd, String> {
-    let mut limit: usize = 50;
-    let mut json = false;
-    let mut i: usize = 0;
-    while i < args.len() {
-        let flag = args.get(i).map_or("", String::as_str);
-        match flag {
-            "--json" => json = true,
-            "--limit" | "-n" => {
-                i = i.saturating_add(1);
-                limit = next_val(args, i, flag)?
-                    .parse::<usize>()
-                    .map_err(|_| "invalid --limit integer".to_string())?;
-            }
-            other => return Err(format!("unknown jump list option: {other}")),
-        }
-        i = i.saturating_add(1);
-    }
-    Ok(JumpCmd::List { limit, json })
-}
-
-fn parse_jump_interactive(args: &[String]) -> Result<JumpCmd, String> {
-    let mut query = String::new();
-    let mut height: u16 = 10;
-    let mut i: usize = 0;
-    while i < args.len() {
-        let flag = args.get(i).map_or("", String::as_str);
-        match flag {
-            "--query" | "-q" => {
-                i = i.saturating_add(1);
-                query = next_val(args, i, flag)?.to_string();
-            }
-            "--height" => {
-                i = i.saturating_add(1);
-                height = next_val(args, i, flag)?
-                    .parse::<u16>()
-                    .map_err(|_| "invalid --height integer".to_string())?;
-            }
-            other if !other.starts_with('-') => {
-                if !query.is_empty() {
-                    query.push(' ');
-                }
-                query.push_str(other);
-            }
-            other => return Err(format!("unknown jump interactive option: {other}")),
-        }
-        i = i.saturating_add(1);
-    }
-    Ok(JumpCmd::Interactive { query, height })
-}
-
-pub fn parse_import_args(args: &[String]) -> Result<ImportSource, String> {
-    let flag = args.first().map_or("", String::as_str);
-    let val = next_val(args, 1, flag)?;
-    match flag {
-        "--bash" => Ok(ImportSource::BashHistory(PathBuf::from(val))),
-        "--atuin" => Ok(ImportSource::AtuinSqlite(PathBuf::from(val))),
-        other => Err(format!(
-            "expected --bash <file> or --atuin <db>, got {other}"
+    match parsed.subcommand() {
+        None => Ok(StrideCmd::Help(Vec::new())),
+        Some("prompt") => Ok(StrideCmd::Prompt(build_prompt(&parsed)?)),
+        Some("hook") => Ok(StrideCmd::Hook(build_hook(&parsed)?)),
+        Some("record") => Ok(StrideCmd::Record(build_hook(&parsed)?)),
+        Some("history" | "search") => Ok(StrideCmd::History(build_history(&parsed)?)),
+        Some("jump") => Ok(StrideCmd::Jump(build_jump(&parsed)?)),
+        Some("pick") => Ok(StrideCmd::Pick(build_pick(&parsed))),
+        Some("complete") => Ok(StrideCmd::Complete(build_complete(&parsed))),
+        Some("theme") => Ok(StrideCmd::Theme(build_theme(&parsed)?)),
+        Some("import") => Ok(StrideCmd::Import(build_import(&parsed)?)),
+        Some("init") => Ok(StrideCmd::Init(build_init(&parsed)?)),
+        Some(other) => Err(UsageError::with_hint(
+            "stride",
+            format!("unknown command '{other}'"),
+            "see 'stride --help'.",
         )),
     }
 }
 
-pub fn parse_init_args(args: &[String]) -> Result<InitArgs, String> {
-    let shell = args.first().map_or("", String::as_str);
+fn color_choice(parsed: &Parsed) -> ColorChoice {
+    parsed
+        .value(stride_flags::COLOR)
+        .and_then(ColorChoice::from_name)
+        .unwrap_or(ColorChoice::Auto)
+}
+
+fn flag_palette(parsed: &Parsed) -> Option<PaletteId> {
+    parsed.value(stride_flags::THEME).and_then(parse_palette)
+}
+
+fn build_prompt(parsed: &Parsed) -> Result<PromptArgs, UsageError> {
+    let mut cfg = PromptArgs::default();
+    if let Some(s) = parsed.i32_val(stride_flags::STATUS) {
+        cfg.status = s;
+    }
+    if let Some(d) = parsed.u64_val(stride_flags::DURATION_MS) {
+        cfg.duration_ms = d;
+    }
+    if let Some(j) = parsed.u16_val(stride_flags::JOBS) {
+        cfg.jobs = j;
+    }
+    if let Some(cwd) = parsed.value(stride_flags::CWD) {
+        cfg.cwd_override = Some(PathBuf::from(cwd));
+    }
+    cfg.cols_override = parsed.u16_val(stride_flags::COLS);
+    cfg.vi_normal = parsed.has(stride_flags::VI_NORMAL);
+    cfg.style.compact = parsed.has(stride_flags::COMPACT);
+    if let Some(name) = parsed.value(stride_flags::STYLE) {
+        cfg.style.style = Some(PromptStyle::from_name(name).ok_or_else(|| {
+            UsageError::new(
+                "stride",
+                format!("invalid value '{name}' for '--style' (expected kiln|hairline)"),
+            )
+        })?);
+    }
+    cfg.style.stamp_label = parsed.value(stride_flags::STAMP).map(str::to_string);
+    cfg.style.clock_hhmm = parsed.value(stride_flags::CLOCK).map(str::to_string);
+    if let Some(b) = parsed.u64_val(stride_flags::GIT_BUDGET_US) {
+        cfg.stat_budget_us = b;
+    }
+    cfg.json = parsed.has(stride_flags::JSON);
+    cfg.palette = flag_palette(parsed);
+    cfg.color = color_choice(parsed);
+    cfg.no_color = parsed.has(stride_flags::NO_COLOR);
+    Ok(cfg)
+}
+
+fn build_hook(parsed: &Parsed) -> Result<HookArgs, UsageError> {
+    let prompt = build_prompt(parsed)?;
+    Ok(HookArgs {
+        prompt,
+        cmd: parsed.value(stride_flags::CMD).map(str::to_string),
+        session_id: parsed.u64_val(stride_flags::SESSION).unwrap_or(0),
+        max_events: parsed
+            .u64_val(stride_flags::MAX_EVENTS)
+            .unwrap_or(crate::wal::DEFAULT_MAX_EVENTS),
+    })
+}
+
+fn build_history(parsed: &Parsed) -> Result<HistoryArgs, UsageError> {
+    let mut query = parsed.value(stride_flags::QUERY).unwrap_or("").to_string();
+    for pos in parsed.positionals() {
+        if !query.is_empty() {
+            query.push(' ');
+        }
+        query.push_str(pos);
+    }
+    let scope = match parsed.value(stride_flags::SCOPE) {
+        Some(s) => parse_scope(s).ok_or_else(|| {
+            UsageError::new(
+                "stride",
+                format!("invalid value '{s}' for '--scope' (expected global|cwd|repo|session)"),
+            )
+        })?,
+        None => HistoryScopeWire::Global,
+    };
+    Ok(HistoryArgs {
+        query,
+        scope,
+        exit_zero_only: parsed.has(stride_flags::EXIT_ZERO),
+        session_id: parsed.u64_val(stride_flags::SESSION),
+        limit: parsed.usize_val(stride_flags::LIMIT).unwrap_or(50),
+        inline: parsed.has(stride_flags::INLINE),
+        height: parsed.u16_val(stride_flags::HEIGHT).unwrap_or(10),
+        json: parsed.has(stride_flags::JSON),
+        jsonl: parsed.has(stride_flags::JSONL),
+        palette: flag_palette(parsed),
+        color: color_choice(parsed),
+        no_color: parsed.has(stride_flags::NO_COLOR),
+    })
+}
+
+fn build_jump(parsed: &Parsed) -> Result<JumpCmd, UsageError> {
+    let sub = parsed.subcommand_path().get(1).copied().unwrap_or("list");
+    match sub {
+        "add" => {
+            let p = parsed.positionals().first().ok_or_else(|| {
+                UsageError::with_hint(
+                    "stride",
+                    "missing required argument '<DIR>' for 'stride jump add'",
+                    "see 'stride jump add --help'.",
+                )
+            })?;
+            Ok(JumpCmd::Add {
+                path: PathBuf::from(p),
+            })
+        }
+        "query" => Ok(JumpCmd::Query {
+            terms: parsed.positionals().to_vec(),
+            json: parsed.has(stride_flags::JSON),
+        }),
+        "list" => Ok(JumpCmd::List {
+            limit: parsed.usize_val(stride_flags::LIMIT).unwrap_or(50),
+            json: parsed.has(stride_flags::JSON),
+        }),
+        "interactive" => {
+            let mut query = parsed.value(stride_flags::QUERY).unwrap_or("").to_string();
+            for pos in parsed.positionals() {
+                if !query.is_empty() {
+                    query.push(' ');
+                }
+                query.push_str(pos);
+            }
+            Ok(JumpCmd::Interactive {
+                query,
+                height: parsed.u16_val(stride_flags::HEIGHT).unwrap_or(10),
+                palette: flag_palette(parsed),
+                color: color_choice(parsed),
+                no_color: parsed.has(stride_flags::NO_COLOR),
+            })
+        }
+        other => Err(UsageError::with_hint(
+            "stride",
+            format!("unknown command '{other}'"),
+            "see 'stride jump --help'.",
+        )),
+    }
+}
+
+fn build_pick(parsed: &Parsed) -> PickArgs {
+    PickArgs {
+        multi: parsed.has(stride_flags::MULTI),
+        json: parsed.has(stride_flags::JSON),
+        query: parsed.value(stride_flags::QUERY).unwrap_or("").to_string(),
+        height: parsed.u16_val(stride_flags::HEIGHT).unwrap_or(10),
+        filter_only: parsed.has(stride_flags::FILTER),
+        select_one: parsed.has(stride_flags::SELECT_ONE),
+        palette: flag_palette(parsed),
+        color: color_choice(parsed),
+        no_color: parsed.has(stride_flags::NO_COLOR),
+    }
+}
+
+fn build_complete(parsed: &Parsed) -> CompleteArgs {
+    CompleteArgs {
+        line: parsed.value(stride_flags::LINE).map(str::to_string),
+        cursor: parsed.usize_val(stride_flags::CURSOR),
+        limit: parsed.usize_val(stride_flags::LIMIT).unwrap_or(50),
+        json: parsed.has(stride_flags::JSON),
+    }
+}
+
+fn resolve_theme_palette(parsed: &Parsed) -> Result<Option<PaletteId>, UsageError> {
+    if let Some(p) = flag_palette(parsed) {
+        return Ok(Some(p));
+    }
+    if let Some(pos) = parsed.positionals().first() {
+        let p = parse_palette(pos).ok_or_else(|| {
+            UsageError::new(
+                "stride",
+                format!(
+                    "invalid value '{pos}' for '[PALETTE]' (expected {})",
+                    collet_cli::PALETTE_HELP_LIST
+                ),
+            )
+        })?;
+        return Ok(Some(p));
+    }
+    Ok(None)
+}
+
+fn build_theme(parsed: &Parsed) -> Result<ThemeCmd, UsageError> {
+    let sub = parsed.subcommand_path().get(1).copied().unwrap_or("list");
+    let dir = parsed.value(stride_flags::DIR).map(PathBuf::from);
+    let json = parsed.has(stride_flags::JSON);
+    match sub {
+        "env" => Ok(ThemeCmd::Env {
+            palette: resolve_theme_palette(parsed)?,
+            config_dir: dir,
+        }),
+        "apply" => Ok(ThemeCmd::Apply {
+            palette: resolve_theme_palette(parsed)?,
+            dir,
+            dry_run: parsed.has(stride_flags::DRY_RUN),
+        }),
+        "osc" => Ok(ThemeCmd::Osc {
+            palette: resolve_theme_palette(parsed)?,
+        }),
+        "check" => Ok(ThemeCmd::Check {
+            palette: resolve_theme_palette(parsed)?,
+            json,
+        }),
+        "list" => Ok(ThemeCmd::List { json }),
+        other => Err(UsageError::with_hint(
+            "stride",
+            format!("unknown command '{other}'"),
+            "see 'stride theme --help'.",
+        )),
+    }
+}
+
+fn build_import(parsed: &Parsed) -> Result<ImportSource, UsageError> {
+    match (
+        parsed.value(stride_flags::BASH),
+        parsed.value(stride_flags::ATUIN),
+    ) {
+        (Some(p), None) => Ok(ImportSource::BashHistory(PathBuf::from(p))),
+        (None, Some(p)) => Ok(ImportSource::AtuinSqlite(PathBuf::from(p))),
+        (Some(_), Some(_)) => Err(UsageError::with_hint(
+            "stride",
+            "--bash and --atuin cannot be combined",
+            "see 'stride import --help'.",
+        )),
+        (None, None) => Err(UsageError::with_hint(
+            "stride",
+            "missing import source (expected --bash <FILE> or --atuin <DB>)",
+            "see 'stride import --help'.",
+        )),
+    }
+}
+
+fn build_init(parsed: &Parsed) -> Result<InitArgs, UsageError> {
+    let shell = parsed.positionals().first().map_or("", String::as_str);
     if shell != "bash" {
-        return Err(format!(
-            "only 'stride init bash' is supported, got '{shell}'"
+        return Err(UsageError::with_hint(
+            "stride",
+            format!("invalid value '{shell}' for '<SHELL>' (expected bash)"),
+            "see 'stride init --help'.",
         ));
     }
-    let mut with_z = false;
-    let mut cd_cmd: Option<String> = None;
-    let mut i: usize = 1;
-    while i < args.len() {
-        let flag = args.get(i).map_or("", String::as_str);
-        match flag {
-            "--with-z" => with_z = true,
-            "--cmd" => {
-                i = i.saturating_add(1);
-                cd_cmd = Some(next_val(args, i, flag)?.to_string());
-            }
-            other => return Err(format!("unknown init bash option: {other}")),
-        }
-        i = i.saturating_add(1);
-    }
-    Ok(InitArgs { with_z, cd_cmd })
+    Ok(InitArgs {
+        with_z: parsed.has(stride_flags::WITH_Z),
+        cd_cmd: parsed.value(stride_flags::CMD).map(str::to_string),
+    })
 }
 
-pub fn parse_pick_args(args: &[String]) -> Result<PickArgs, String> {
-    let mut cfg = PickArgs {
-        multi: false,
-        json: false,
-        query: String::new(),
-        height: 10,
-        filter_only: false,
-        select_one: false,
-    };
-    let mut i: usize = 0;
-    while i < args.len() {
-        let flag = args.get(i).map_or("", String::as_str);
-        match flag {
-            "--multi" | "-m" => cfg.multi = true,
-            "--json" => cfg.json = true,
-            "--filter" => cfg.filter_only = true,
-            "--select-1" | "-1" => cfg.select_one = true,
-            "--query" | "-q" => {
-                i = i.saturating_add(1);
-                cfg.query = next_val(args, i, flag)?.to_string();
-            }
-            "--height" => {
-                i = i.saturating_add(1);
-                cfg.height = next_val(args, i, flag)?
-                    .parse::<u16>()
-                    .map_err(|_| "invalid --height integer".to_string())?;
-            }
-            other => return Err(format!("unknown pick option: {other}")),
-        }
-        i = i.saturating_add(1);
-    }
-    Ok(cfg)
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-pub fn parse_complete_args(args: &[String]) -> Result<CompleteArgs, String> {
-    let mut cfg = CompleteArgs {
-        line: None,
-        cursor: None,
-        limit: 50,
-        json: false,
-    };
-    let mut i: usize = 0;
-    while i < args.len() {
-        let flag = args.get(i).map_or("", String::as_str);
-        match flag {
-            "--json" => cfg.json = true,
-            "--line" => {
-                i = i.saturating_add(1);
-                cfg.line = Some(next_val(args, i, flag)?.to_string());
-            }
-            "--cursor" => {
-                i = i.saturating_add(1);
-                cfg.cursor = Some(
-                    next_val(args, i, flag)?
-                        .parse::<usize>()
-                        .map_err(|_| "invalid --cursor integer".to_string())?,
-                );
-            }
-            "--limit" | "-n" => {
-                i = i.saturating_add(1);
-                cfg.limit = next_val(args, i, flag)?
-                    .parse::<usize>()
-                    .map_err(|_| "invalid --limit integer".to_string())?;
-            }
-            _ => {}
-        }
-        i = i.saturating_add(1);
+    fn args(xs: &[&str]) -> Vec<String> {
+        xs.iter().map(|s| (*s).to_string()).collect()
     }
-    Ok(cfg)
+
+    #[test]
+    fn stride_spec_is_valid_and_subcommand_help_works() {
+        assert_eq!(collet_cli::check_spec(&STRIDE_SPEC), Ok(()));
+
+        assert!(matches!(
+            parse_stride_args(&args(&["pick", "--help"])),
+            Ok(StrideCmd::Help(ref p)) if p == &["pick"]
+        ));
+        assert!(matches!(
+            parse_stride_args(&args(&["help", "search"])),
+            Ok(StrideCmd::Help(ref p)) if p == &["search"]
+        ));
+        assert!(matches!(
+            parse_stride_args(&args(&["jump", "query", "-h"])),
+            Ok(StrideCmd::Help(ref p)) if p == &["jump", "query"]
+        ));
+        assert!(matches!(
+            parse_stride_args(&args(&["theme", "--help"])),
+            Ok(StrideCmd::Help(ref p)) if p == &["theme"]
+        ));
+        assert!(matches!(
+            parse_stride_args(&args(&["prompt", "--palette", "copper"])),
+            Ok(StrideCmd::Prompt(ref p)) if p.palette == Some(PaletteId::StropCopper)
+        ));
+        assert!(matches!(
+            parse_stride_args(&args(&["prompt", "--theme", "alder-olive"])),
+            Ok(StrideCmd::Prompt(ref p)) if p.palette == Some(PaletteId::AlderOlive)
+        ));
+    }
 }

@@ -12,6 +12,7 @@ description = "Sub-10ms native Rust git diff reviewer and streaming stdin code p
 workspace = true
 
 [dependencies]
+collet-cli.workspace = true
 collet-diff.workspace = true
 collet-schema.workspace = true
 collet-term.workspace = true

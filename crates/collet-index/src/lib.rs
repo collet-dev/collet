@@ -36,8 +36,8 @@ pub use complete::{
 };
 pub use complete_card::{CompletionCardOpts, render_completion_card, render_tab_popup_plate};
 pub use complete_specs::{
-    BUILTIN_SPECS, StaticCommandSpec, StaticSpecEntry, UserCommandSpec, lookup_static_spec,
-    parse_user_spec_toml,
+    BUILTIN_SPECS, StaticCommandSpec, StaticSpecEntry, UserCommandSpec, collet_completion_specs,
+    has_builtin_spec, lookup_collet_completion_spec, lookup_static_spec, parse_user_spec_toml,
 };
 pub use drawer::{DrawerAction, DrawerCandidate, DrawerKind, DrawerState, render_drawer_grid};
 pub use editor::{Cursor2D, EditorEffect, KeymapMode, LineEditor, ViOp, ViSubmode};

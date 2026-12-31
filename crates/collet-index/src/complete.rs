@@ -8,7 +8,7 @@
 use collet_term::{SemanticTokens, SgrStyle, sanitize};
 use collet_tui::{CellGrid, CutMode, cut};
 
-use crate::complete_specs::{UserCommandSpec, lookup_static_spec};
+use crate::complete_specs::{UserCommandSpec, lookup_collet_completion_spec, lookup_static_spec};
 use crate::fuzzy::score_single;
 
 /// Built-in Bash 5.x shell commands eligible at word position 0.
@@ -322,20 +322,49 @@ pub fn collect_spec_candidates(
             &user.flags,
         );
     }
+    if let Some(gen_spec) = lookup_collet_completion_spec(&ctx.cmd_name) {
+        wants_git = wants_git || gen_spec.completes_git_refs;
+        push_generated_spec(&mut out, ctx, &gen_spec);
+    }
     if let Some(st) = lookup_static_spec(&ctx.cmd_name) {
         wants_git = wants_git || st.completes_git_refs;
-        if ctx.word_index == 1 && !ctx.prefix.starts_with('-') {
-            for e in st.subcommands {
-                out.push(make_spec_item(e.label, e.desc, CompletionKind::Subcommand));
-            }
-        }
-        if ctx.prefix.starts_with('-') || ctx.word_index > 1 || st.subcommands.is_empty() {
-            for e in st.flags {
-                out.push(make_spec_item(e.label, e.desc, CompletionKind::Flag));
-            }
-        }
+        push_static_spec(&mut out, ctx, st);
     }
     (out, wants_git)
+}
+
+fn push_generated_spec(
+    out: &mut Vec<CompletionItem>,
+    ctx: &CompletionContext,
+    gen_spec: &collet_cli::GeneratedCompletionSpec,
+) {
+    if ctx.word_index == 1 && !ctx.prefix.starts_with('-') {
+        for e in &gen_spec.subcommands {
+            out.push(make_spec_item(&e.label, e.desc, CompletionKind::Subcommand));
+        }
+    }
+    if ctx.prefix.starts_with('-') || ctx.word_index > 1 || gen_spec.subcommands.is_empty() {
+        for e in &gen_spec.flags {
+            out.push(make_spec_item(&e.label, e.desc, CompletionKind::Flag));
+        }
+    }
+}
+
+fn push_static_spec(
+    out: &mut Vec<CompletionItem>,
+    ctx: &CompletionContext,
+    st: &crate::complete_specs::StaticCommandSpec,
+) {
+    if ctx.word_index == 1 && !ctx.prefix.starts_with('-') {
+        for e in st.subcommands {
+            out.push(make_spec_item(e.label, e.desc, CompletionKind::Subcommand));
+        }
+    }
+    if ctx.prefix.starts_with('-') || ctx.word_index > 1 || st.subcommands.is_empty() {
+        for e in st.flags {
+            out.push(make_spec_item(e.label, e.desc, CompletionKind::Flag));
+        }
+    }
 }
 
 fn push_spec_pairs(

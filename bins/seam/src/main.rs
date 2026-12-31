@@ -19,16 +19,19 @@ use std::os::fd::AsFd;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use collet_cli::{SEAM_SPEC, render_help, render_version, resolve_env_theme};
 use collet_diff::{
     DiffDocument, DiffSourceV1, DocumentKind, FileDiff, HexDocument, JsonStreamDoc, PlainDocument,
     SeamUiConfig, StreamKind, apply_intraline_to_hunk, is_binary_blob, parse_unified_patch,
     sniff_json_stream, sniff_stream_kind, split_lines,
 };
-use collet_schema::{EXIT_ERROR, EXIT_OK, EXIT_USAGE};
+use collet_schema::{
+    EXIT_FAILURE, EXIT_NEGATIVE, EXIT_OK, EXIT_USAGE, ErrorEnvelope, ToolName, to_canonical_json,
+};
 use collet_term::{ColorTier, SemanticTokens, TermCaps, TermEnv};
 use rustix::fs::{AtFlags, Mode, OFlags, fstat, open, statat};
 
-use crate::cli::{CliConfig, HELP_TEXT, OutputMode, parse_args};
+use crate::cli::{CliConfig, OutputMode, parse_args};
 use crate::git_loader::{load_git_diff, looks_like_git_revspec};
 use crate::git_rename::build_file_diff_from_bytes;
 use crate::git_tree::DiffOpts;
@@ -301,13 +304,21 @@ fn run_with_caps(
 #[tauten::startup]
 fn main() -> ExitCode {
     let clock = SeamClock::mint();
+    let tool_theme = std::env::var("SEAM_THEME").ok();
+    let collet_theme = std::env::var("COLLET_THEME").ok();
+    let collet_palette = std::env::var("COLLET_PALETTE").ok();
+    let alder_theme = std::env::var("ALDER_THEME").ok();
     let env = StartupEnv {
         no_color: std::env::var("NO_COLOR").is_ok_and(|v| !v.is_empty()),
         term: std::env::var("TERM").ok(),
         colorterm: std::env::var("COLORTERM").ok(),
-        theme_hint: std::env::var("COLLET_THEME")
-            .ok()
-            .or_else(|| std::env::var("ALDER_THEME").ok()),
+        theme_hint: resolve_env_theme(
+            tool_theme.as_deref(),
+            collet_theme.as_deref(),
+            collet_palette.as_deref(),
+            alder_theme.as_deref(),
+        )
+        .map(str::to_string),
         cwd: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
         stdin_is_piped: stdin_has_piped_input(),
         stdout_is_tty: rustix::termios::isatty(rustix::stdio::stdout()),
@@ -320,21 +331,11 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cfg = match parse_args(&args) {
         Ok(c) => c,
-        Err(msg) => {
-            let _ = writeln!(io::stderr().lock(), "seam: {msg}");
+        Err(err) => {
+            let _ = writeln!(io::stderr().lock(), "{}", err.format_cli());
             return exit_from_code(EXIT_USAGE);
         }
     };
-
-    if cfg.show_help {
-        let _ = write_stdout_epipe_safe(HELP_TEXT.as_bytes());
-        return exit_from_code(EXIT_OK);
-    }
-    if cfg.show_version {
-        let line = format!("seam {}\n", env!("CARGO_PKG_VERSION"));
-        let _ = write_stdout_epipe_safe(line.as_bytes());
-        return exit_from_code(EXIT_OK);
-    }
 
     let caps = TermCaps::detect(&TermEnv {
         no_color: cfg.flags.no_color || env.no_color,
@@ -344,6 +345,26 @@ fn main() -> ExitCode {
         alder_theme: cfg.theme.as_deref().or(env.theme_hint.as_deref()),
     });
     let tokens = SemanticTokens::for_palette(caps.preferred_palette);
+    let color_tier = cfg
+        .flags
+        .color
+        .resolve_tier(cfg.flags.no_color, caps.color_tier);
+
+    if cfg.show_help {
+        let help_tier = if env.stdout_is_tty {
+            color_tier
+        } else {
+            ColorTier::NoColor
+        };
+        let text = render_help(&SEAM_SPEC, None, env.cols.min(80), &tokens, help_tier);
+        let _ = write_stdout_epipe_safe(text.as_bytes());
+        return exit_from_code(EXIT_OK);
+    }
+    if cfg.show_version {
+        let line = render_version(&SEAM_SPEC);
+        let _ = write_stdout_epipe_safe(line.as_bytes());
+        return exit_from_code(EXIT_OK);
+    }
 
     let cwd_fd = match open(
         &env.cwd,
@@ -352,31 +373,43 @@ fn main() -> ExitCode {
     ) {
         Ok(fd) => fd,
         Err(e) => {
-            let _ = writeln!(
-                io::stderr().lock(),
-                "seam: cannot open working directory: {e}"
-            );
-            return exit_from_code(EXIT_ERROR);
+            let msg = format!("cannot open working directory: {e}");
+            emit_runtime_error(&cfg, &msg);
+            return exit_from_code(EXIT_FAILURE);
         }
     };
 
     let renv = RenderEnv {
         clock,
         tokens,
-        tier: caps.color_tier,
+        tier: color_tier,
         cols: env.cols,
     };
     match run_with_caps(&cfg, &env, cwd_fd.as_fd(), renv) {
         Ok(has_changes) => {
             if cfg.flags.exit_code && has_changes {
-                exit_from_code(1)
+                exit_from_code(EXIT_NEGATIVE)
             } else {
                 exit_from_code(EXIT_OK)
             }
         }
         Err(e) => {
-            let _ = writeln!(io::stderr().lock(), "seam: {e}");
-            exit_from_code(EXIT_ERROR)
+            emit_runtime_error(&cfg, &e.to_string());
+            exit_from_code(EXIT_FAILURE)
+        }
+    }
+}
+
+fn emit_runtime_error(cfg: &CliConfig, msg: &str) {
+    let _ = writeln!(io::stderr().lock(), "seam: {msg}");
+    if matches!(
+        cfg.output_mode,
+        OutputMode::JsonCompact | OutputMode::JsonFull | OutputMode::Jsonl
+    ) {
+        let env = ErrorEnvelope::v1(ToolName::Seam, "seam.error", msg);
+        if let Ok(mut json) = to_canonical_json(&env) {
+            json.push('\n');
+            let _ = write_stdout_epipe_safe(json.as_bytes());
         }
     }
 }

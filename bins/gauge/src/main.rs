@@ -14,15 +14,16 @@ use std::io::{self, Write};
 use std::os::fd::OwnedFd;
 use std::process::ExitCode;
 
+use collet_cli::{GAUGE_SPEC, render_help_path, render_version, resolve_env_theme};
 use collet_proc::{
     GaugeState, build_ports_envelope, build_snapshot_envelope, build_summary_envelope,
     compute_frame, format_ports_plain, format_summary,
 };
-use collet_schema::{EXIT_ERROR, EXIT_OK, EXIT_USAGE, to_canonical_json};
+use collet_schema::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE, to_canonical_json};
 use collet_term::{ColorTier, SemanticTokens, TermCaps, TermEnv};
 use rustix::fs::{Mode, OFlags, open};
 
-use crate::cli::{CliConfig, HELP_TEXT, RunMode, parse_args};
+use crate::cli::{CliConfig, RunMode, parse_args};
 use crate::cmd_signal::run_signal_cmd;
 use crate::event_loop::{
     GaugeClock, run_interactive, run_jsonl, sleep_ms, timed_scan, write_stdout_epipe_safe,
@@ -37,6 +38,7 @@ struct StartupEnv {
     colorterm: Option<String>,
     theme_hint: Option<String>,
     active_grove: Option<String>,
+    cols: u16,
 }
 
 fn open_dir_cap(path: &str) -> io::Result<OwnedFd> {
@@ -140,41 +142,40 @@ fn exit_from_code(code: i32) -> ExitCode {
 #[tauten::startup]
 fn main() -> ExitCode {
     let clock = GaugeClock::mint();
+    let tool_theme = std::env::var("GAUGE_THEME").ok();
+    let collet_theme = std::env::var("COLLET_THEME").ok();
+    let collet_palette = std::env::var("COLLET_PALETTE").ok();
+    let alder_theme = std::env::var("ALDER_THEME").ok();
     let startup_env = StartupEnv {
         no_color: std::env::var("NO_COLOR").is_ok_and(|v| !v.is_empty()),
         term: std::env::var("TERM").ok(),
         colorterm: std::env::var("COLORTERM").ok(),
-        theme_hint: std::env::var("COLLET_THEME")
-            .ok()
-            .or_else(|| std::env::var("ALDER_THEME").ok()),
+        theme_hint: resolve_env_theme(
+            tool_theme.as_deref(),
+            collet_theme.as_deref(),
+            collet_palette.as_deref(),
+            alder_theme.as_deref(),
+        )
+        .map(str::to_string),
         active_grove: std::env::var("CONTAINER_ID")
             .ok()
             .map(|s| collet_term::sanitize(&s))
             .filter(|s| !s.is_empty()),
+        cols: std::env::var("COLUMNS")
+            .ok()
+            .and_then(|s| s.parse::<u16>().ok())
+            .unwrap_or(80),
     };
 
     let stdout_is_tty = rustix::termios::isatty(rustix::stdio::stdout());
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cfg = match parse_args(&args, stdout_is_tty) {
         Ok(c) => c,
-        Err(msg) => {
-            let _ = writeln!(io::stderr().lock(), "gauge: {msg}");
+        Err(err) => {
+            let _ = writeln!(io::stderr().lock(), "{}", err.format_cli());
             return exit_from_code(EXIT_USAGE);
         }
     };
-
-    match cfg.mode {
-        RunMode::Help => {
-            let _ = write_stdout_epipe_safe(HELP_TEXT.as_bytes());
-            return exit_from_code(EXIT_OK);
-        }
-        RunMode::Version => {
-            let line = format!("gauge {}\n", env!("CARGO_PKG_VERSION"));
-            let _ = write_stdout_epipe_safe(line.as_bytes());
-            return exit_from_code(EXIT_OK);
-        }
-        _ => {}
-    }
 
     let caps = TermCaps::detect(&TermEnv {
         no_color: cfg.no_color || startup_env.no_color,
@@ -184,12 +185,38 @@ fn main() -> ExitCode {
         alder_theme: cfg.theme.as_deref().or(startup_env.theme_hint.as_deref()),
     });
     let tokens = SemanticTokens::for_palette(caps.preferred_palette);
+    let color_tier = cfg.color.resolve_tier(cfg.no_color, caps.color_tier);
+
+    match &cfg.mode {
+        RunMode::Help(path) => {
+            let help_tier = if stdout_is_tty {
+                color_tier
+            } else {
+                ColorTier::NoColor
+            };
+            let text = render_help_path(
+                &GAUGE_SPEC,
+                path,
+                startup_env.cols.min(80),
+                &tokens,
+                help_tier,
+            );
+            let _ = write_stdout_epipe_safe(text.as_bytes());
+            return exit_from_code(EXIT_OK);
+        }
+        RunMode::Version => {
+            let line = render_version(&GAUGE_SPEC);
+            let _ = write_stdout_epipe_safe(line.as_bytes());
+            return exit_from_code(EXIT_OK);
+        }
+        _ => {}
+    }
 
     let proc_dir = match open_dir_cap("/proc") {
         Ok(fd) => fd,
         Err(e) => {
             let _ = writeln!(io::stderr().lock(), "gauge: failed to open /proc: {e}");
-            return exit_from_code(EXIT_ERROR);
+            return exit_from_code(EXIT_FAILURE);
         }
     };
     let dir_caps = ProcDirCaps {
@@ -211,7 +238,7 @@ fn main() -> ExitCode {
             Ok(fd) => fd,
             Err(e) => {
                 let _ = writeln!(io::stderr().lock(), "gauge: failed to open /proc: {e}");
-                return exit_from_code(EXIT_ERROR);
+                return exit_from_code(EXIT_FAILURE);
             }
         };
         let pidfds = RustixPidfds::from_caps(sig_proc, open_dir_cap("/sys/fs/cgroup").ok());
@@ -219,7 +246,7 @@ fn main() -> ExitCode {
             Ok(code) => exit_from_code(code),
             Err(e) => {
                 let _ = writeln!(io::stderr().lock(), "gauge: {e}");
-                exit_from_code(EXIT_ERROR)
+                exit_from_code(EXIT_FAILURE)
             }
         };
     }
@@ -229,7 +256,7 @@ fn main() -> ExitCode {
         | RunMode::SummaryJson
         | RunMode::Ports
         | RunMode::PortsJson
-        | RunMode::Json => run_one_shot(&cfg, &mut scanner, clock, caps.color_tier, &tokens),
+        | RunMode::Json => run_one_shot(&cfg, &mut scanner, clock, color_tier, &tokens),
         RunMode::Jsonl { interval_ms, count } => run_jsonl(
             &mut scanner,
             clock,
@@ -242,7 +269,7 @@ fn main() -> ExitCode {
                 Ok(fd) => fd,
                 Err(e) => {
                     let _ = writeln!(io::stderr().lock(), "gauge: failed to open /proc: {e}");
-                    return exit_from_code(EXIT_ERROR);
+                    return exit_from_code(EXIT_FAILURE);
                 }
             };
             let pidfds = RustixPidfds::from_caps(sig_proc, open_dir_cap("/sys/fs/cgroup").ok());
@@ -250,16 +277,16 @@ fn main() -> ExitCode {
             if let Some(q) = cfg.initial_filter {
                 state.ui.filter_text = collet_term::sanitize(&q);
             }
-            run_interactive(state, &mut scanner, clock, &pidfds, tokens, caps.color_tier)
+            run_interactive(state, &mut scanner, clock, &pidfds, tokens, color_tier)
         }
-        RunMode::Help | RunMode::Version | RunMode::Signal(_) => Ok(()),
+        RunMode::Help(_) | RunMode::Version | RunMode::Signal(_) => Ok(()),
     };
 
     match result {
         Ok(()) => exit_from_code(EXIT_OK),
         Err(e) => {
             let _ = writeln!(io::stderr().lock(), "gauge: {e}");
-            exit_from_code(EXIT_ERROR)
+            exit_from_code(EXIT_FAILURE)
         }
     }
 }

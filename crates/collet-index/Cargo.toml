@@ -12,6 +12,7 @@ description = "Pure prompt layout, secret redaction, fuzzy/frecency ranking, and
 workspace = true
 
 [dependencies]
+collet-cli.workspace = true
 collet-schema.workspace = true
 collet-term.workspace = true
 collet-tui.workspace = true

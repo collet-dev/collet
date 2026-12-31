@@ -14,6 +14,11 @@ match = ["collet_schema", "collet_schema::**"]
 effects = []
 allowed_deps = []
 
+[components.collet_cli]
+match = ["collet_cli", "collet_cli::**"]
+effects = []
+allowed_deps = ["collet_term", "collet_schema"]
+
 [components.collet_tui]
 match = ["collet_tui", "collet_tui::**"]
 effects = []
@@ -34,7 +39,7 @@ allowed_deps = ["collet_term", "collet_schema", "collet_tui"]
 [components.collet_index]
 match = ["collet_index", "collet_index::**"]
 effects = []
-allowed_deps = ["collet_term", "collet_schema", "collet_tui"]
+allowed_deps = ["collet_term", "collet_schema", "collet_cli", "collet_tui"]
 
 # --- Tier 3: Shared Synchronous TTY Edge Adapter ---
 
@@ -48,17 +53,17 @@ allowed_deps = ["collet_term", "collet_tui"]
 [components.gauge]
 match = ["gauge", "gauge::**"]
 effects = ["fs.read", "fs.write", "clock", "env", "process"]
-allowed_deps = ["collet_term", "collet_schema", "collet_tui", "collet_proc", "collet_tty"]
+allowed_deps = ["collet_term", "collet_schema", "collet_cli", "collet_tui", "collet_proc", "collet_tty"]
 
 [components.seam]
 match = ["seam", "seam::**"]
 effects = ["fs.read", "fs.write", "clock", "env"]
-allowed_deps = ["collet_term", "collet_schema", "collet_tui", "collet_diff", "collet_tty"]
+allowed_deps = ["collet_term", "collet_schema", "collet_cli", "collet_tui", "collet_diff", "collet_tty"]
 
 [components.stride]
 match = ["stride", "stride::**"]
 effects = ["fs.read", "fs.write", "clock", "env"]
-allowed_deps = ["collet_term", "collet_schema", "collet_tui", "collet_index", "collet_tty"]
+allowed_deps = ["collet_term", "collet_schema", "collet_cli", "collet_tui", "collet_index", "collet_tty"]
 
 [components.stride_builtin]
 match = ["stride_builtin", "stride_builtin::**"]
@@ -73,6 +78,7 @@ effects = []
 allowed_deps = [
     "collet_term",
     "collet_schema",
+    "collet_cli",
     "collet_tui",
     "collet_proc",
     "collet_diff",

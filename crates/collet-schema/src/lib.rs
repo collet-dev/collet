@@ -13,6 +13,7 @@ pub use encode::{
     write_jsonl,
 };
 pub use envelope::{
-    EXIT_ERROR, EXIT_OK, EXIT_SIGINT, EXIT_USAGE, ErrorEnvelope, JsonEnvelope, ToolName, WireError,
+    EXIT_ERROR, EXIT_FAILURE, EXIT_NEGATIVE, EXIT_OK, EXIT_SIGINT, EXIT_USAGE, ErrorEnvelope,
+    JsonEnvelope, ToolName, WireError,
 };
 pub use units::{BasisPoints, ByteCount, Micros, Millis, SchemaVersion};

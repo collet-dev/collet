@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use collet_index::{
     BASH_BUILTINS, CompletionContext, CompletionItem, CompletionKind, UserCommandSpec,
-    collect_spec_candidates, lookup_static_spec, parse_completion_context, parse_user_spec_toml,
+    collect_spec_candidates, has_builtin_spec, parse_completion_context, parse_user_spec_toml,
     quote_shell_candidate, rank_completions,
 };
 use rustix::fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags, open, statat};
@@ -66,7 +66,7 @@ pub fn should_query_compreply(ctx: &CompletionContext, specs_dir: &Path) -> bool
     if ctx.word_index == 0 || ctx.is_var || ctx.cmd_name.is_empty() {
         return false;
     }
-    if lookup_static_spec(&ctx.cmd_name).is_some() {
+    if has_builtin_spec(&ctx.cmd_name) {
         return false;
     }
     let user_specs = load_user_specs(specs_dir);

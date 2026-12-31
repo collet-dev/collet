@@ -247,7 +247,8 @@ pub(crate) fn collect_bash_env(get_sv: GetStringValueFn) -> BashPromptEnv {
         no_color: read_bash_var(get_sv, b"NO_COLOR\0").is_some(),
         term: read_bash_var(get_sv, b"TERM\0"),
         colorterm: read_bash_var(get_sv, b"COLORTERM\0"),
-        palette_hint: read_bash_var(get_sv, b"COLLET_PALETTE\0"),
+        palette_hint: read_bash_var(get_sv, b"COLLET_THEME\0")
+            .or_else(|| read_bash_var(get_sv, b"COLLET_PALETTE\0")),
         cols,
         keymap,
     }

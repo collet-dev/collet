@@ -1,5 +1,6 @@
-//! Zero-dependency CLI argument parser for `gauge` (RFC-0002 §3.4, Issue #26).
+//! Declarative CLI argument parser for `gauge` backed by `collet-cli` (RFC-0002 §3.4, RFC-0011).
 
+use collet_cli::{ColorChoice, GAUGE_SPEC, ParseAction, Parsed, UsageError, gauge_flags, parse};
 use collet_proc::{GaugeTab, GroupKey, SignalKind, SortColumn, ViewConfig};
 
 /// Parsed arguments for `gauge signal` race-free `pidfd` subcommand.
@@ -13,7 +14,7 @@ pub struct SignalCliArgs {
 }
 
 /// Top-level execution mode selected by CLI flags and TTY detection.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunMode {
     Interactive,
     Summary,
@@ -26,58 +27,24 @@ pub enum RunMode {
         interval_ms: u64,
         count: Option<u64>,
     },
-    Help,
+    Help(Vec<&'static str>),
     Version,
 }
 
-/// Parsed CLI configuration (`7` fields, within budget).
+/// Parsed CLI configuration (`8` fields <= 12).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CliConfig {
     pub mode: RunMode,
     pub sample_ms: Option<u64>,
     pub verbose: bool,
     pub theme: Option<String>,
+    pub color: ColorChoice,
     pub no_color: bool,
     pub view: ViewConfig,
     pub initial_filter: Option<String>,
 }
 
-/// CLI usage text printed by `--help` / `-h`.
-pub const HELP_TEXT: &str = "\
-gauge — Linux & WSL2 process, cgroups v2, PSI, ports & grove observatory
-
-USAGE:
-  gauge [OPTIONS]
-  gauge --ports [--json]
-  gauge signal --pid <PID> --start-ticks <TICKS> [--sig TERM|KILL|INT|HUP|STOP|CONT] [--json]
-  gauge signal --stdin-jsonl [--sig TERM] [--json]
-
-MODES:
-  (default)             Interactive AltScreen TUI on /dev/tty (auto --json if stdout is piped)
-  --summary             One-shot 6-line terminal health summary (default --sample-ms 25)
-  --ports               One-shot listening TCP / bound UDP port table with owning ProcessRef
-  --json                Emit deterministic gauge.snapshot.v1 (or gauge.summary.v1 / gauge.ports.v1)
-  --jsonl               Stream newline-delimited gauge.snapshot.v1 JSON envelopes
-  signal                Deliver a 3-step pidfd-verified signal to (pid, start_ticks) target(s)
-
-OPTIONS:
-  --sample-ms <MS>      CPU delta sample window in ms (default: 25 for --summary, 100 for --json; 0 disables wait)
-  -i, --interval-ms <N> Interval in ms for --jsonl or interactive sampling (default: 1000)
-  -n, --count <N>       Maximum frames to emit in --jsonl mode
-  --filter <QUERY>      Pre-fill live process filter
-  --grove <NAME>        Filter processes to a specific grove name
-  --tree                Start in F5 parent-child tree view
-  --group-by-grove      Start in G group-by-grove rollup view
-  --sort <COL>          Sort column: cpu | mem | io | pid | time | grove
-  --threads             Show user-space threads (TIDs)
-  --theme <NAME>        Theme: collet-dark | collet-light | alder-dark | alder-light | strop | ansi
-  --no-color            Disable ANSI color output
-  --verbose             Show unavailable optional telemetry notes in --summary
-  -h, --help            Print this help text
-  -V, --version         Print version
-";
-
-fn parse_sort_col(val: &str) -> Result<SortColumn, String> {
+fn parse_sort_col(val: &str) -> Result<SortColumn, UsageError> {
     match val {
         "cpu" => Ok(SortColumn::Cpu),
         "mem" => Ok(SortColumn::Mem),
@@ -85,162 +52,156 @@ fn parse_sort_col(val: &str) -> Result<SortColumn, String> {
         "pid" => Ok(SortColumn::Pid),
         "time" => Ok(SortColumn::Time),
         "grove" => Ok(SortColumn::Grove),
-        other => Err(format!("invalid --sort column '{other}'")),
+        other => Err(UsageError::new(
+            "gauge",
+            format!("invalid value '{other}' for '--sort' (expected cpu|mem|io|pid|time|grove)"),
+        )),
     }
 }
 
-fn next_val(args: &[String], idx: &mut usize, flag: &str) -> Result<String, String> {
-    *idx += 1;
-    args.get(*idx)
-        .cloned()
-        .ok_or_else(|| format!("missing value for {flag}"))
-}
-
-fn parse_u64_arg(args: &[String], idx: &mut usize, flag: &str) -> Result<u64, String> {
-    let raw = next_val(args, idx, flag)?;
-    raw.parse::<u64>()
-        .map_err(|_| format!("invalid integer '{raw}' for {flag}"))
-}
-
-fn parse_signal_subcommand(args: &[String]) -> Result<CliConfig, String> {
-    let mut cfg = SignalCliArgs {
-        pid: None,
-        start_ticks: None,
-        signal: SignalKind::Term,
-        stdin_jsonl: false,
-        json: false,
+fn build_signal_config(parsed: &Parsed) -> Result<CliConfig, UsageError> {
+    let pid = parsed.u32_val(gauge_flags::SIG_PID);
+    let start_ticks = parsed.u64_val(gauge_flags::SIG_START_TICKS);
+    let stdin_jsonl = parsed.has(gauge_flags::SIG_STDIN_JSONL);
+    let json = parsed.has(gauge_flags::JSON);
+    let signal = match parsed.value(gauge_flags::SIG_NAME) {
+        Some(name) => SignalKind::from_name(name).ok_or_else(|| {
+            UsageError::new(
+                "gauge",
+                format!(
+                    "invalid value '{name}' for '--sig' (expected TERM|KILL|INT|HUP|STOP|CONT|USR1|USR2)"
+                ),
+            )
+        })?,
+        None => SignalKind::Term,
     };
-    let mut idx: usize = 0;
-    while let Some(arg) = args.get(idx).map(String::as_str) {
-        match arg {
-            "-h" | "--help" => return Ok(quick_mode(RunMode::Help)),
-            "--stdin-jsonl" => cfg.stdin_jsonl = true,
-            "--json" => cfg.json = true,
-            "--pid" => {
-                let v = parse_u64_arg(args, &mut idx, arg)?;
-                cfg.pid = Some(u32::try_from(v).map_err(|_| format!("invalid --pid '{v}'"))?);
-            }
-            "--start-ticks" => cfg.start_ticks = Some(parse_u64_arg(args, &mut idx, arg)?),
-            "--sig" | "-s" => {
-                let name = next_val(args, &mut idx, arg)?;
-                cfg.signal = SignalKind::from_name(&name)
-                    .ok_or_else(|| format!("unknown signal '{name}'"))?;
-            }
-            other => return Err(format!("unknown signal argument '{other}'")),
-        }
-        idx += 1;
+    if !stdin_jsonl && (pid.is_none() || start_ticks.is_none()) {
+        return Err(UsageError::with_hint(
+            "gauge",
+            "gauge signal requires --pid <P> --start-ticks <T> or --stdin-jsonl",
+            "see 'gauge signal --help'.",
+        ));
     }
-    if !cfg.stdin_jsonl && (cfg.pid.is_none() || cfg.start_ticks.is_none()) {
-        return Err("gauge signal requires --pid <P> --start-ticks <T> or --stdin-jsonl".into());
+    if stdin_jsonl && (pid.is_some() || start_ticks.is_some()) {
+        return Err(UsageError::with_hint(
+            "gauge",
+            "--stdin-jsonl cannot be combined with --pid or --start-ticks",
+            "see 'gauge signal --help'.",
+        ));
     }
-    if cfg.stdin_jsonl && (cfg.pid.is_some() || cfg.start_ticks.is_some()) {
-        return Err("--stdin-jsonl cannot be combined with --pid / --start-ticks".into());
-    }
-    Ok(quick_mode(RunMode::Signal(cfg)))
+    let mut cfg = quick_mode(RunMode::Signal(SignalCliArgs {
+        pid,
+        start_ticks,
+        signal,
+        stdin_jsonl,
+        json,
+    }));
+    apply_global_style(parsed, &mut cfg);
+    Ok(cfg)
 }
 
-#[derive(Default)]
-struct RawFlags {
-    summary: bool,
-    ports: bool,
-    json: bool,
-    jsonl: bool,
-    interval_ms: Option<u64>,
-    count: Option<u64>,
-    sample_ms: Option<u64>,
-    verbose: bool,
-    theme: Option<String>,
-    no_color: bool,
-    initial_filter: Option<String>,
-}
+fn resolve_mode(parsed: &Parsed, stdout_is_tty: bool) -> Result<RunMode, UsageError> {
+    let summary = parsed.has(gauge_flags::SUMMARY);
+    let ports = parsed.has(gauge_flags::PORTS);
+    let json = parsed.has(gauge_flags::JSON);
+    let jsonl = parsed.has(gauge_flags::JSONL);
 
-fn resolve_mode(raw: &RawFlags, stdout_is_tty: bool) -> Result<RunMode, String> {
-    if raw.jsonl && (raw.summary || raw.ports || raw.json) {
-        return Err("--jsonl cannot be combined with --summary, --ports, or --json".into());
+    if jsonl && (summary || ports || json) {
+        return Err(UsageError::with_hint(
+            "gauge",
+            "--jsonl cannot be combined with --summary, --ports, or --json",
+            "see 'gauge --help'.",
+        ));
     }
-    if raw.summary && raw.ports {
-        return Err("--summary and --ports cannot be combined".into());
+    if summary && ports {
+        return Err(UsageError::with_hint(
+            "gauge",
+            "--summary and --ports cannot be combined",
+            "see 'gauge --help'.",
+        ));
     }
-    if raw.jsonl {
+    if jsonl {
         return Ok(RunMode::Jsonl {
-            interval_ms: raw.interval_ms.unwrap_or(1000).max(10),
-            count: raw.count,
+            interval_ms: parsed
+                .u64_val(gauge_flags::INTERVAL_MS)
+                .unwrap_or(1000)
+                .max(10),
+            count: parsed.u64_val(gauge_flags::COUNT),
         });
     }
-    if raw.ports && raw.json {
+    if ports && json {
         return Ok(RunMode::PortsJson);
     }
-    if raw.ports {
+    if ports {
         return Ok(RunMode::Ports);
     }
-    if raw.summary && raw.json {
+    if summary && json {
         return Ok(RunMode::SummaryJson);
     }
-    if raw.summary {
+    if summary {
         return Ok(RunMode::Summary);
     }
-    if raw.json || !stdout_is_tty {
+    if json || !stdout_is_tty {
         return Ok(RunMode::Json);
     }
     Ok(RunMode::Interactive)
 }
 
+fn apply_global_style(parsed: &Parsed, cfg: &mut CliConfig) {
+    cfg.theme = parsed.value(gauge_flags::THEME).map(str::to_string);
+    cfg.no_color = parsed.has(gauge_flags::NO_COLOR);
+    cfg.color = parsed
+        .value(gauge_flags::COLOR)
+        .and_then(ColorChoice::from_name)
+        .unwrap_or(ColorChoice::Auto);
+}
+
 /// Parse CLI arguments (excluding `argv[0]`) into a validated [`CliConfig`].
-pub fn parse_args(args: &[String], stdout_is_tty: bool) -> Result<CliConfig, String> {
-    if args.first().map(String::as_str) == Some("signal") {
-        return parse_signal_subcommand(args.get(1..).unwrap_or(&[]));
+pub fn parse_args(args: &[String], stdout_is_tty: bool) -> Result<CliConfig, UsageError> {
+    let parsed = match parse(&GAUGE_SPEC, args)? {
+        ParseAction::Help(path) => return Ok(quick_mode(RunMode::Help(path))),
+        ParseAction::Version => return Ok(quick_mode(RunMode::Version)),
+        ParseAction::Run(p) => p,
+    };
+    if parsed.subcommand() == Some("signal") {
+        return build_signal_config(&parsed);
     }
 
-    let mut raw = RawFlags::default();
     let mut view = ViewConfig::default();
-    let mut idx: usize = 0;
-
-    while let Some(arg) = args.get(idx).map(String::as_str) {
-        match arg {
-            "-h" | "--help" => return Ok(quick_mode(RunMode::Help)),
-            "-V" | "--version" => return Ok(quick_mode(RunMode::Version)),
-            "--summary" => raw.summary = true,
-            "--ports" => raw.ports = true,
-            "--json" => raw.json = true,
-            "--jsonl" => raw.jsonl = true,
-            "--verbose" => raw.verbose = true,
-            "--no-color" => raw.no_color = true,
-            "--tree" => view.tab = GaugeTab::Tree,
-            "--group-by-grove" => view.tab = GaugeTab::Groups,
-            "--threads" => view.show_threads = true,
-            "--sample-ms" => raw.sample_ms = Some(parse_u64_arg(args, &mut idx, arg)?),
-            "-i" | "--interval-ms" => {
-                let ms = parse_u64_arg(args, &mut idx, arg)?;
-                raw.interval_ms = Some(ms);
-                view.sample_interval_ms = ms.clamp(100, 60_000);
-            }
-            "-n" | "--count" => raw.count = Some(parse_u64_arg(args, &mut idx, arg)?),
-            "--filter" => raw.initial_filter = Some(next_val(args, &mut idx, arg)?),
-            "--grove" => {
-                let g = next_val(args, &mut idx, arg)?;
-                view.grove_filter = Some(GroupKey::Grove(g));
-            }
-            "--sort" => {
-                let col = parse_sort_col(&next_val(args, &mut idx, arg)?)?;
-                view.sort_col = col;
-                view.sort_desc = !matches!(col, SortColumn::Pid | SortColumn::Grove);
-            }
-            "--theme" => raw.theme = Some(next_val(args, &mut idx, arg)?),
-            other => return Err(format!("unknown argument '{other}' (try --help)")),
-        }
-        idx += 1;
+    if parsed.has(gauge_flags::TREE) {
+        view.tab = GaugeTab::Tree;
+    }
+    if parsed.has(gauge_flags::GROUP_BY_GROVE) {
+        view.tab = GaugeTab::Groups;
+    }
+    if parsed.has(gauge_flags::THREADS) {
+        view.show_threads = true;
+    }
+    if let Some(ms) = parsed.u64_val(gauge_flags::INTERVAL_MS) {
+        view.sample_interval_ms = ms.clamp(100, 60_000);
+    }
+    if let Some(g) = parsed.value(gauge_flags::GROVE) {
+        view.grove_filter = Some(GroupKey::Grove(g.to_string()));
+    }
+    if let Some(col_name) = parsed.value(gauge_flags::SORT) {
+        let col = parse_sort_col(col_name)?;
+        view.sort_col = col;
+        view.sort_desc = !matches!(col, SortColumn::Pid | SortColumn::Grove);
     }
 
-    let mode = resolve_mode(&raw, stdout_is_tty)?;
-    Ok(CliConfig {
+    let mode = resolve_mode(&parsed, stdout_is_tty)?;
+    let mut cfg = CliConfig {
         mode,
-        sample_ms: raw.sample_ms,
-        verbose: raw.verbose,
-        theme: raw.theme,
-        no_color: raw.no_color,
+        sample_ms: parsed.u64_val(gauge_flags::SAMPLE_MS),
+        verbose: parsed.has(gauge_flags::VERBOSE),
+        theme: None,
+        color: ColorChoice::Auto,
+        no_color: false,
         view,
-        initial_filter: raw.initial_filter,
-    })
+        initial_filter: parsed.value(gauge_flags::FILTER).map(str::to_string),
+    };
+    apply_global_style(&parsed, &mut cfg);
+    Ok(cfg)
 }
 
 fn quick_mode(mode: RunMode) -> CliConfig {
@@ -249,6 +210,7 @@ fn quick_mode(mode: RunMode) -> CliConfig {
         sample_ms: None,
         verbose: false,
         theme: None,
+        color: ColorChoice::Auto,
         no_color: false,
         view: ViewConfig::default(),
         initial_filter: None,
@@ -260,7 +222,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn piped_stdout_defaults_to_json_and_explicit_flags_parse() {
+    fn gauge_spec_is_valid_and_all_modes_parse_cleanly() {
+        assert_eq!(collet_cli::check_spec(&GAUGE_SPEC), Ok(()));
+
         let piped = parse_args(&[], false).expect("piped default");
         assert_eq!(piped.mode, RunMode::Json);
 
@@ -302,5 +266,8 @@ mod tests {
                 ..
             })
         ));
+
+        let help = parse_args(&["signal".into(), "--help".into()], true).expect("signal help");
+        assert_eq!(help.mode, RunMode::Help(vec!["signal"]));
     }
 }

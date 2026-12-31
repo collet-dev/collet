@@ -12,6 +12,7 @@ description = "Dense Linux/WSL2 process & system observatory with cgroups v2, PS
 workspace = true
 
 [dependencies]
+collet-cli.workspace = true
 collet-proc.workspace = true
 collet-schema.workspace = true
 collet-term.workspace = true

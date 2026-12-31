@@ -23,19 +23,19 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use collet_cli::{ColorChoice, STRIDE_SPEC, render_help_path, render_version, resolve_env_theme};
 use collet_index::PromptStyle;
-use collet_schema::{EXIT_ERROR, EXIT_OK, EXIT_USAGE};
+use collet_schema::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
+use collet_term::ColorTier;
 use rustix::time::{ClockId, clock_gettime};
 
-use crate::cli_args::{
-    parse_complete_args, parse_history_args, parse_hook_args, parse_import_args, parse_init_args,
-    parse_jump_args, parse_pick_args, parse_prompt_args,
-};
+use crate::cli_args::{StrideCmd, parse_stride_args};
 use crate::cli_init::{InitBashOpts, render_bash_init};
 use crate::cmd_run::{
-    run_complete, run_history_or_search, run_hook, run_import, run_jump, run_pick, run_prompt,
+    resolve_theme, run_complete, run_history_or_search, run_hook, run_import, run_jump, run_pick,
+    run_prompt,
 };
-use crate::cmd_theme::{parse_theme_args, run_theme};
+use crate::cmd_theme::run_theme;
 use crate::git_probe::read_string_bounded;
 
 /// Explicit wall + monotonic clock capability minted at `#[tauten::startup]`.
@@ -63,8 +63,8 @@ pub struct TermSnapshot {
     pub no_color: bool,
     pub term: Option<String>,
     pub colorterm: Option<String>,
-    pub alder_theme: Option<String>,
-    pub palette_hint: Option<String>,
+    pub theme_hint: Option<String>,
+    pub stdout_is_tty: bool,
     pub theme_dir: PathBuf,
 }
 
@@ -133,14 +133,22 @@ fn capture_startup_env() -> StartupEnv {
             .join("collet")
             .join("theme")
     };
+    let tool_theme = env::var("STRIDE_THEME").ok();
+    let collet_theme = env::var("COLLET_THEME").ok();
+    let collet_palette = env::var("COLLET_PALETTE").ok();
+    let alder_theme = env::var("ALDER_THEME").ok();
     let term = TermSnapshot {
         no_color: env::var_os("NO_COLOR").is_some(),
         term: env::var("TERM").ok(),
         colorterm: env::var("COLORTERM").ok(),
-        alder_theme: env::var("COLLET_THEME")
-            .ok()
-            .or_else(|| env::var("ALDER_THEME").ok()),
-        palette_hint: env::var("COLLET_PALETTE").ok(),
+        theme_hint: resolve_env_theme(
+            tool_theme.as_deref(),
+            collet_theme.as_deref(),
+            collet_palette.as_deref(),
+            alder_theme.as_deref(),
+        )
+        .map(str::to_string),
+        stdout_is_tty: rustix::termios::isatty(rustix::stdio::stdout()),
         theme_dir,
     };
     let cols = env::var("COLUMNS")
@@ -285,46 +293,48 @@ fn exit_from(code: i32) -> ExitCode {
     ExitCode::from(u8::try_from(code).unwrap_or(1))
 }
 
-fn print_help() {
-    let mut out = io::stdout().lock();
-    let _ = writeln!(
-        out,
-        "stride {} — Collet zero-fork Bash shell companion\n\
-         Usage: stride <prompt|hook|record|history|search|jump|pick|complete|theme|import|init> [options]",
-        env!("CARGO_PKG_VERSION")
-    );
-}
-
-fn dispatch(sub: &str, rest: &[String], env_snap: &StartupEnv, clock: StrideClock) -> i32 {
-    match sub {
-        "" | "-h" | "--help" => {
-            print_help();
-            EXIT_OK
+fn dispatch(args: &[String], env_snap: &StartupEnv, clock: StrideClock) -> i32 {
+    let cmd = match parse_stride_args(args) {
+        Ok(c) => c,
+        Err(err) => {
+            let _ = writeln!(io::stderr(), "{}", err.format_cli());
+            return EXIT_USAGE;
         }
-        "-V" | "--version" => {
-            let _ = writeln!(io::stdout().lock(), "stride {}", env!("CARGO_PKG_VERSION"));
-            EXIT_OK
+    };
+    let result = match cmd {
+        StrideCmd::Help(path) => {
+            let (tokens, tier) = resolve_theme(env_snap, None, ColorChoice::Auto, false);
+            let help_tier = if env_snap.term.stdout_is_tty {
+                tier
+            } else {
+                ColorTier::NoColor
+            };
+            let text = render_help_path(
+                &STRIDE_SPEC,
+                &path,
+                env_snap.host.cols.min(80),
+                &tokens,
+                help_tier,
+            );
+            let _ = io::stdout().lock().write_all(text.as_bytes());
+            return EXIT_OK;
         }
-        "prompt" => run_sub(parse_prompt_args(rest), |c| {
-            run_prompt(env_snap, &c, clock).map(|()| EXIT_OK)
-        }),
-        "hook" => run_sub(parse_hook_args(rest), |c| {
-            run_hook(env_snap, &c, clock, true).map(|()| EXIT_OK)
-        }),
-        "record" => run_sub(parse_hook_args(rest), |c| {
-            run_hook(env_snap, &c, clock, false).map(|()| EXIT_OK)
-        }),
-        "history" | "search" => run_sub(parse_history_args(rest), |c| {
-            run_history_or_search(env_snap, &c, clock)
-        }),
-        "jump" => run_sub(parse_jump_args(rest), |c| run_jump(env_snap, &c, clock)),
-        "pick" => run_sub(parse_pick_args(rest), |c| run_pick(env_snap, &c, clock)),
-        "complete" => run_sub(parse_complete_args(rest), |c| run_complete(env_snap, &c)),
-        "theme" => run_sub(parse_theme_args(rest), |c| run_theme(env_snap, &c)),
-        "import" => run_sub(parse_import_args(rest), |c| {
-            run_import(env_snap, &c, clock).map(|()| EXIT_OK)
-        }),
-        "init" => run_sub(parse_init_args(rest), |c| {
+        StrideCmd::Version => {
+            let _ = io::stdout()
+                .lock()
+                .write_all(render_version(&STRIDE_SPEC).as_bytes());
+            return EXIT_OK;
+        }
+        StrideCmd::Prompt(c) => run_prompt(env_snap, &c, clock).map(|()| EXIT_OK),
+        StrideCmd::Hook(c) => run_hook(env_snap, &c, clock, true).map(|()| EXIT_OK),
+        StrideCmd::Record(c) => run_hook(env_snap, &c, clock, false).map(|()| EXIT_OK),
+        StrideCmd::History(c) => run_history_or_search(env_snap, &c, clock),
+        StrideCmd::Jump(c) => run_jump(env_snap, &c, clock),
+        StrideCmd::Pick(c) => run_pick(env_snap, &c, clock),
+        StrideCmd::Complete(c) => run_complete(env_snap, &c),
+        StrideCmd::Theme(c) => run_theme(env_snap, &c),
+        StrideCmd::Import(c) => run_import(env_snap, &c, clock).map(|()| EXIT_OK),
+        StrideCmd::Init(c) => {
             let script = render_bash_init(&InitBashOpts {
                 with_z: c.with_z,
                 cd_cmd: c.cd_cmd,
@@ -335,27 +345,13 @@ fn dispatch(sub: &str, rest: &[String], env_snap: &StartupEnv, clock: StrideCloc
                 .write_all(script.as_bytes())
                 .map(|()| EXIT_OK)
                 .map_err(|e| e.to_string())
-        }),
-        other => {
-            let _ = writeln!(io::stderr(), "stride: unknown subcommand '{other}'");
-            EXIT_USAGE
-        }
-    }
-}
-
-fn run_sub<T>(parsed: Result<T, String>, exec: impl FnOnce(T) -> Result<i32, String>) -> i32 {
-    let cfg = match parsed {
-        Ok(c) => c,
-        Err(msg) => {
-            let _ = writeln!(io::stderr(), "stride: {msg}");
-            return EXIT_USAGE;
         }
     };
-    match exec(cfg) {
+    match result {
         Ok(code) => code,
         Err(err) => {
             let _ = writeln!(io::stderr(), "stride: {err}");
-            EXIT_ERROR
+            EXIT_FAILURE
         }
     }
 }
@@ -365,7 +361,5 @@ fn main() -> ExitCode {
     let clock = StrideClock::mint();
     let env_snap = capture_startup_env();
     let args: Vec<String> = env::args().skip(1).collect();
-    let sub = args.first().map_or("", String::as_str);
-    let rest = args.get(1..).unwrap_or(&[]);
-    exit_from(dispatch(sub, rest, &env_snap, clock))
+    exit_from(dispatch(&args, &env_snap, clock))
 }

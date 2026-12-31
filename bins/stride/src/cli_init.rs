@@ -108,11 +108,16 @@ __stride_prompt_hook() {
 
 __stride_ctrl_r() {
   local selected
-  selected="$("$__STRIDE_BIN" search --inline --query "$READLINE_LINE" --session "$$")"
+  local rc=0
+  selected="$("$__STRIDE_BIN" search --inline --query "$READLINE_LINE" --session "$$")" || rc=$?
+  if (( rc == 130 )); then
+    return 0
+  fi
   if [[ -n "$selected" ]]; then
     READLINE_LINE="$selected"
     READLINE_POINT=${#READLINE_LINE}
   fi
+  return $rc
 }
 
 PS0='${__stride_pad:0:$((__stride_start_us=10#${EPOCHREALTIME/./}, 0))}'
@@ -150,7 +155,14 @@ z() {
 
 zi() {
   local dest
-  dest="$("$__STRIDE_BIN" jump interactive --query "$*")" || return $?
+  local rc=0
+  dest="$("$__STRIDE_BIN" jump interactive --query "$*")" || rc=$?
+  if (( rc == 130 )); then
+    return 0
+  fi
+  if (( rc != 0 )); then
+    return $rc
+  fi
   if [[ -n "$dest" ]]; then
     builtin cd -- "$dest"
   fi

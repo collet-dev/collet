@@ -5,14 +5,14 @@
 use std::io::{self, Write};
 use std::path::PathBuf;
 
-use collet_schema::{EXIT_ERROR, EXIT_OK};
+use collet_cli::ColorChoice;
+use collet_schema::{EXIT_NEGATIVE, EXIT_OK};
 use collet_term::bridges::{
     apply_sentinel_block, audit_palette_contrast, build_all_bridge_files, env_vars, terminal,
 };
 use collet_term::{PaletteId, SemanticTokens};
 
 use crate::StartupEnv;
-use crate::cli_args::next_val;
 use crate::cmd_run::resolve_theme;
 use crate::fs_atomic::write_atomic_0644;
 use crate::git_probe::read_string_bounded;
@@ -41,153 +41,8 @@ pub enum ThemeCmd {
     },
 }
 
-fn parse_palette_flag(args: &[String], idx: usize, flag: &str) -> Result<PaletteId, String> {
-    let name = next_val(args, idx, flag)?;
-    PaletteId::from_name(name).ok_or_else(|| format!("unknown palette: {name}"))
-}
-
-/// Parse arguments following `stride theme`.
-pub fn parse_theme_args(args: &[String]) -> Result<ThemeCmd, String> {
-    let sub = args.first().map_or("list", String::as_str);
-    let rest = args.get(1..).unwrap_or(&[]);
-    match sub {
-        "env" => parse_env(rest),
-        "apply" => parse_apply(rest),
-        "osc" => parse_osc(rest),
-        "check" => parse_check(rest),
-        "list" => parse_list(rest),
-        other => Err(format!(
-            "unknown theme subcommand '{other}' (expected env|apply|osc|check|list)"
-        )),
-    }
-}
-
-fn parse_env(args: &[String]) -> Result<ThemeCmd, String> {
-    let mut palette = None;
-    let mut config_dir = None;
-    let mut i: usize = 0;
-    while i < args.len() {
-        let flag = args.get(i).map_or("", String::as_str);
-        match flag {
-            "--theme" | "--palette" | "-t" => {
-                i = i.saturating_add(1);
-                palette = Some(parse_palette_flag(args, i, flag)?);
-            }
-            "--dir" | "--config-dir" => {
-                i = i.saturating_add(1);
-                config_dir = Some(PathBuf::from(next_val(args, i, flag)?));
-            }
-            other if !other.starts_with('-') && palette.is_none() => {
-                palette = Some(
-                    PaletteId::from_name(other)
-                        .ok_or_else(|| format!("unknown palette: {other}"))?,
-                );
-            }
-            other => return Err(format!("unknown theme env option: {other}")),
-        }
-        i = i.saturating_add(1);
-    }
-    Ok(ThemeCmd::Env {
-        palette,
-        config_dir,
-    })
-}
-
-fn parse_apply(args: &[String]) -> Result<ThemeCmd, String> {
-    let mut palette = None;
-    let mut dir = None;
-    let mut dry_run = false;
-    let mut i: usize = 0;
-    while i < args.len() {
-        let flag = args.get(i).map_or("", String::as_str);
-        match flag {
-            "--theme" | "--palette" | "-t" => {
-                i = i.saturating_add(1);
-                palette = Some(parse_palette_flag(args, i, flag)?);
-            }
-            "--dir" | "--config-dir" => {
-                i = i.saturating_add(1);
-                dir = Some(PathBuf::from(next_val(args, i, flag)?));
-            }
-            "--dry-run" => dry_run = true,
-            other if !other.starts_with('-') && palette.is_none() => {
-                palette = Some(
-                    PaletteId::from_name(other)
-                        .ok_or_else(|| format!("unknown palette: {other}"))?,
-                );
-            }
-            other => return Err(format!("unknown theme apply option: {other}")),
-        }
-        i = i.saturating_add(1);
-    }
-    Ok(ThemeCmd::Apply {
-        palette,
-        dir,
-        dry_run,
-    })
-}
-
-fn parse_osc(args: &[String]) -> Result<ThemeCmd, String> {
-    let mut palette = None;
-    let mut i: usize = 0;
-    while i < args.len() {
-        let flag = args.get(i).map_or("", String::as_str);
-        match flag {
-            "--theme" | "--palette" | "-t" => {
-                i = i.saturating_add(1);
-                palette = Some(parse_palette_flag(args, i, flag)?);
-            }
-            other if !other.starts_with('-') && palette.is_none() => {
-                palette = Some(
-                    PaletteId::from_name(other)
-                        .ok_or_else(|| format!("unknown palette: {other}"))?,
-                );
-            }
-            other => return Err(format!("unknown theme osc option: {other}")),
-        }
-        i = i.saturating_add(1);
-    }
-    Ok(ThemeCmd::Osc { palette })
-}
-
-fn parse_check(args: &[String]) -> Result<ThemeCmd, String> {
-    let mut palette = None;
-    let mut json = false;
-    let mut i: usize = 0;
-    while i < args.len() {
-        let flag = args.get(i).map_or("", String::as_str);
-        match flag {
-            "--json" => json = true,
-            "--theme" | "--palette" | "-t" => {
-                i = i.saturating_add(1);
-                palette = Some(parse_palette_flag(args, i, flag)?);
-            }
-            other if !other.starts_with('-') && palette.is_none() => {
-                palette = Some(
-                    PaletteId::from_name(other)
-                        .ok_or_else(|| format!("unknown palette: {other}"))?,
-                );
-            }
-            other => return Err(format!("unknown theme check option: {other}")),
-        }
-        i = i.saturating_add(1);
-    }
-    Ok(ThemeCmd::Check { palette, json })
-}
-
-fn parse_list(args: &[String]) -> Result<ThemeCmd, String> {
-    let mut json = false;
-    for arg in args {
-        match arg.as_str() {
-            "--json" => json = true,
-            other => return Err(format!("unknown theme list option: {other}")),
-        }
-    }
-    Ok(ThemeCmd::List { json })
-}
-
 fn resolve_tokens(env_snap: &StartupEnv, palette: Option<PaletteId>) -> SemanticTokens {
-    let (tokens, _) = resolve_theme(env_snap, palette);
+    let (tokens, _) = resolve_theme(env_snap, palette, ColorChoice::Auto, false);
     tokens
 }
 
@@ -308,7 +163,7 @@ fn run_check(env_snap: &StartupEnv, palette: Option<PaletteId>, json: bool) -> R
     Ok(if report.all_passed {
         EXIT_OK
     } else {
-        EXIT_ERROR
+        EXIT_NEGATIVE
     })
 }
 
@@ -345,6 +200,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+    use crate::cli_args::{StrideCmd, parse_stride_args};
     use crate::{CompleteEnv, HostCtx, TermSnapshot};
 
     fn test_env(dir: &std::path::Path) -> StartupEnv {
@@ -360,8 +216,8 @@ mod tests {
                 no_color: false,
                 term: Some("xterm-256color".to_string()),
                 colorterm: Some("truecolor".to_string()),
-                alder_theme: Some("strop-copper".to_string()),
-                palette_hint: None,
+                theme_hint: Some("strop-copper".to_string()),
+                stdout_is_tty: true,
                 theme_dir: dir.join("theme"),
             },
             host: HostCtx {
@@ -393,14 +249,17 @@ mod tests {
         let tmux = target_dir.join("tmux-theme.conf");
         fs::write(&tmux, "# keep my custom tmux line\nset -g mouse on\n").expect("seed tmux");
 
-        let cmd = parse_theme_args(&[
+        let StrideCmd::Theme(cmd) = parse_stride_args(&[
+            "theme".into(),
             "apply".into(),
             "--theme".into(),
             "strop-copper".into(),
             "--dir".into(),
             target_dir.to_string_lossy().into_owned(),
         ])
-        .expect("parse apply");
+        .expect("parse apply") else {
+            panic!("expected ThemeCmd");
+        };
         assert_eq!(run_theme(&env_snap, &cmd).expect("apply 1"), EXIT_OK);
 
         let first = fs::read_to_string(&tmux).expect("read tmux");
@@ -428,8 +287,15 @@ mod tests {
             assert!(target_dir.join(rel).exists(), "missing bridge file {rel}");
         }
 
-        let check = parse_theme_args(&["check".into(), "--theme".into(), "copper".into()])
-            .expect("parse check");
+        let StrideCmd::Theme(check) = parse_stride_args(&[
+            "theme".into(),
+            "check".into(),
+            "--theme".into(),
+            "copper".into(),
+        ])
+        .expect("parse check") else {
+            panic!("expected ThemeCmd");
+        };
         assert_eq!(run_theme(&env_snap, &check).expect("check"), EXIT_OK);
     }
 }

@@ -2,18 +2,19 @@
 
 use std::io::{self, BufRead, Read, Write};
 
+use collet_cli::ColorChoice;
 use collet_index::{
     DrawerKind, DrawerState, PickItemWire, PickReportWire, PromptBudgetCols, PromptContextWire,
     PromptInputs, PromptLayout, PromptStyleOpts, PromptTelemetryWire, build_history_envelope,
     build_history_item_envelope, build_jump_envelope, build_pick_envelope, build_prompt_envelope,
     fit_prompt,
 };
-use collet_schema::{EXIT_OK, to_canonical_json};
+use collet_schema::{EXIT_NEGATIVE, EXIT_OK, EXIT_SIGINT, to_canonical_json};
 use collet_term::{ColorTier, PaletteId, SemanticTokens, TermCaps, TermEnv};
 use rustix::fs::{Access, AtFlags, CWD, accessat};
 
 use crate::cli_args::{
-    CompleteArgs, HistoryArgs, HookArgs, ImportSource, JumpCmd, PickArgs, PromptArgs, parse_palette,
+    CompleteArgs, HistoryArgs, HookArgs, ImportSource, JumpCmd, PickArgs, PromptArgs,
 };
 use crate::git_probe::{monotonic_us, probe_git_prompt};
 use crate::tier2_fs::{Tier2Env, complete_line_tier2};
@@ -28,30 +29,21 @@ use crate::{StartupEnv, StrideClock};
 pub fn resolve_theme(
     env_snap: &StartupEnv,
     palette_override: Option<PaletteId>,
+    color: ColorChoice,
+    no_color_flag: bool,
 ) -> (SemanticTokens, ColorTier) {
+    let suppress_color = no_color_flag || env_snap.term.no_color;
     let term_env = TermEnv {
         is_tty: true,
-        no_color: env_snap.term.no_color,
+        no_color: suppress_color,
         term: env_snap.term.term.as_deref(),
         colorterm: env_snap.term.colorterm.as_deref(),
-        alder_theme: env_snap.term.alder_theme.as_deref(),
+        alder_theme: env_snap.term.theme_hint.as_deref(),
     };
     let caps = TermCaps::detect(&term_env);
-    let palette_id = palette_override
-        .or_else(|| {
-            env_snap
-                .term
-                .palette_hint
-                .as_deref()
-                .and_then(parse_palette)
-        })
-        .unwrap_or(caps.preferred_palette);
+    let palette_id = palette_override.unwrap_or(caps.preferred_palette);
     let tokens = SemanticTokens::for_palette(palette_id);
-    let tier = if env_snap.term.no_color {
-        ColorTier::NoColor
-    } else {
-        caps.color_tier
-    };
+    let tier = color.resolve_tier(suppress_color, caps.color_tier);
     (tokens, tier)
 }
 
@@ -66,7 +58,7 @@ pub fn run_prompt(
     let git = probe_git_prompt(cwd_path, cfg.stat_budget_us, env_snap.host.cross_fs);
     let probe_elapsed_us = monotonic_us().saturating_sub(t0);
 
-    let (tokens, tier) = resolve_theme(env_snap, cfg.palette);
+    let (tokens, tier) = resolve_theme(env_snap, cfg.palette, cfg.color, cfg.no_color);
     let context = PromptContextWire {
         gripsack_env: env_snap.host.gripsack_env.clone(),
         grove_id: env_snap.host.grove_id.clone(),
@@ -180,7 +172,7 @@ pub fn run_history_or_search(
     let grove_id = env_snap.host.grove_id.clone().unwrap_or_default();
 
     if cfg.inline {
-        let (tokens, tier) = resolve_theme(env_snap, None);
+        let (tokens, tier) = resolve_theme(env_snap, cfg.palette, cfg.color, cfg.no_color);
         let ctx = HistoryDrawerCtx {
             initial_query: cfg.query.clone(),
             scope: cfg.scope,
@@ -201,7 +193,7 @@ pub fn run_history_or_search(
             },
         )?;
         if outcome.cancelled {
-            return Ok(1);
+            return Ok(EXIT_SIGINT);
         }
         if let Some(first) = outcome.selected.first() {
             let mut out = io::stdout().lock();
@@ -262,7 +254,7 @@ pub fn run_jump(env_snap: &StartupEnv, cmd: &JumpCmd, clock: StrideClock) -> Res
                 writeln!(out, "{}", best.dir_path).map_err(|e| e.to_string())?;
                 Ok(EXIT_OK)
             } else {
-                Ok(1)
+                Ok(EXIT_NEGATIVE)
             }
         }
         JumpCmd::List { limit, json } => {
@@ -280,8 +272,14 @@ pub fn run_jump(env_snap: &StartupEnv, cmd: &JumpCmd, clock: StrideClock) -> Res
             }
             Ok(EXIT_OK)
         }
-        JumpCmd::Interactive { query, height } => {
-            let (tokens, tier) = resolve_theme(env_snap, None);
+        JumpCmd::Interactive {
+            query,
+            height,
+            palette,
+            color,
+            no_color,
+        } => {
+            let (tokens, tier) = resolve_theme(env_snap, *palette, *color, *no_color);
             let outcome = run_jump_drawer(
                 &mut store,
                 query,
@@ -293,7 +291,7 @@ pub fn run_jump(env_snap: &StartupEnv, cmd: &JumpCmd, clock: StrideClock) -> Res
                 },
             )?;
             if outcome.cancelled {
-                return Ok(1);
+                return Ok(EXIT_SIGINT);
             }
             if let Some(first) = outcome.selected.first() {
                 let mut out = io::stdout().lock();
@@ -332,36 +330,45 @@ pub fn run_pick(env_snap: &StartupEnv, cfg: &PickArgs, clock: StrideClock) -> Re
     let total_input = u32::try_from(lines.len()).unwrap_or(u32::MAX);
     let now_ms = clock.now_unix_ms();
 
-    let outcome = if lines.is_empty() {
-        DrawerOutcome {
-            selected: Vec::new(),
-            execute_now: false,
-            cancelled: true,
-            final_query: cfg.query.clone(),
-        }
+    let (outcome, user_cancelled) = if lines.is_empty() {
+        (
+            DrawerOutcome {
+                selected: Vec::new(),
+                execute_now: false,
+                cancelled: true,
+                final_query: cfg.query.clone(),
+            },
+            false,
+        )
     } else if cfg.filter_only {
         let mut st = DrawerState::new(DrawerKind::Pick { multi: cfg.multi }, &cfg.query);
         refilter_pick(&lines, &mut st);
         let cancelled = st.items.is_empty();
-        DrawerOutcome {
-            selected: st.items,
-            execute_now: false,
-            cancelled,
-            final_query: st.query,
-        }
+        (
+            DrawerOutcome {
+                selected: st.items,
+                execute_now: false,
+                cancelled,
+                final_query: st.query,
+            },
+            false,
+        )
     } else {
         let mut preview = DrawerState::new(DrawerKind::Pick { multi: cfg.multi }, &cfg.query);
         refilter_pick(&lines, &mut preview);
         if cfg.select_one && preview.items.len() == 1 {
-            DrawerOutcome {
-                selected: preview.items,
-                execute_now: false,
-                cancelled: false,
-                final_query: preview.query,
-            }
+            (
+                DrawerOutcome {
+                    selected: preview.items,
+                    execute_now: false,
+                    cancelled: false,
+                    final_query: preview.query,
+                },
+                false,
+            )
         } else {
-            let (tokens, tier) = resolve_theme(env_snap, None);
-            run_pick_drawer(
+            let (tokens, tier) = resolve_theme(env_snap, cfg.palette, cfg.color, cfg.no_color);
+            let out = run_pick_drawer(
                 &lines,
                 &cfg.query,
                 cfg.multi,
@@ -370,11 +377,13 @@ pub fn run_pick(env_snap: &StartupEnv, cfg: &PickArgs, clock: StrideClock) -> Re
                     tier,
                     tokens,
                 },
-            )?
+            )?;
+            let was_cancelled = out.cancelled;
+            (out, was_cancelled)
         }
     };
 
-    emit_pick_output(cfg, total_input, &outcome, now_ms)
+    emit_pick_output(cfg, total_input, &outcome, user_cancelled, now_ms)
 }
 
 fn read_pick_stdin() -> Result<Vec<String>, String> {
@@ -397,6 +406,7 @@ fn emit_pick_output(
     cfg: &PickArgs,
     total_input: u32,
     outcome: &DrawerOutcome,
+    user_cancelled: bool,
     now_ms: u64,
 ) -> Result<i32, String> {
     let mut out = io::stdout().lock();
@@ -425,8 +435,10 @@ fn emit_pick_output(
             writeln!(out, "{}", item.label).map_err(|e| e.to_string())?;
         }
     }
-    if outcome.cancelled {
-        Ok(1)
+    if user_cancelled {
+        Ok(EXIT_SIGINT)
+    } else if outcome.cancelled {
+        Ok(EXIT_NEGATIVE)
     } else {
         Ok(EXIT_OK)
     }

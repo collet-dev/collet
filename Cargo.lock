@@ -141,6 +141,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "collet-cli"
+version = "0.2.1"
+dependencies = [
+ "collet-schema",
+ "collet-term",
+ "proptest",
+]
+
+[[package]]
 name = "collet-diff"
 version = "0.2.1"
 dependencies = [
@@ -158,6 +167,7 @@ dependencies = [
 name = "collet-index"
 version = "0.2.1"
 dependencies = [
+ "collet-cli",
  "collet-schema",
  "collet-term",
  "collet-tui",
@@ -203,6 +213,7 @@ dependencies = [
 name = "collet-tests"
 version = "0.2.1"
 dependencies = [
+ "collet-cli",
  "collet-diff",
  "collet-index",
  "collet-proc",
@@ -408,6 +419,7 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 name = "gauge"
 version = "0.2.1"
 dependencies = [
+ "collet-cli",
  "collet-proc",
  "collet-schema",
  "collet-term",
@@ -1288,6 +1300,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 name = "seam"
 version = "0.2.1"
 dependencies = [
+ "collet-cli",
  "collet-diff",
  "collet-schema",
  "collet-term",
@@ -1416,6 +1429,7 @@ checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
 name = "stride"
 version = "0.2.1"
 dependencies = [
+ "collet-cli",
  "collet-index",
  "collet-schema",
  "collet-term",

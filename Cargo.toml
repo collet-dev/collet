@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/collet-term",
     "crates/collet-schema",
+    "crates/collet-cli",
     "crates/collet-tui",
     "crates/collet-proc",
     "crates/collet-diff",
@@ -39,6 +40,7 @@ undocumented_unsafe_blocks = "deny"
 [workspace.dependencies]
 collet-term = { path = "crates/collet-term" }
 collet-schema = { path = "crates/collet-schema" }
+collet-cli = { path = "crates/collet-cli" }
 collet-tui = { path = "crates/collet-tui" }
 collet-proc = { path = "crates/collet-proc" }
 collet-diff = { path = "crates/collet-diff" }
@@ -81,4 +83,7 @@ opt-level = "z"
 opt-level = "z"
 
 [profile.release.package.collet-term]
+opt-level = "z"
+
+[profile.release.package.collet-cli]
 opt-level = "z"

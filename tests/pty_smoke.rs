@@ -2313,8 +2313,120 @@ fn stride_pick_drawer_cancels_on_lone_escape() {
         wait_for_exit(&mut *child, &rx, &mut pty_bytes, deadline).expect("drawer exit on ESC");
     drop(rx);
     let _ = rt.join();
-    assert!(
-        matches!(status.exit_code(), 0 | 1 | 130),
-        "unexpected exit code on Esc cancel: {status:?}"
+    assert_eq!(
+        status.exit_code(),
+        130,
+        "Esc cancel in stride pick must exit 130 (EXIT_SIGINT): {status:?}"
     );
+}
+
+#[test]
+fn cli_grammar_help_version_typo_hints_and_exit_code_matrix() {
+    let gauge = gauge_bin_path();
+    let seam = seam_bin_path();
+    let stride = stride_bin_path();
+    let td = TempDir::new().expect("tempdir");
+
+    // 1. Unified --help and -V across all three binaries + stride subcommands (exit 0).
+    for (bin, args, needle) in [
+        (&gauge, vec!["--help"], "USAGE"),
+        (&gauge, vec!["signal", "--help"], "--start-ticks"),
+        (&seam, vec!["--help"], "EXIT STATUS"),
+        (&stride, vec!["--help"], "COMMANDS"),
+        (&stride, vec!["pick", "--help"], "--multi"),
+        (&stride, vec!["search", "--help"], "--inline"),
+        (&stride, vec!["jump", "--help"], "interactive"),
+        (&stride, vec!["jump", "query", "--help"], "--json"),
+        (&stride, vec!["theme", "--help"], "apply"),
+        (&stride, vec!["help", "pick"], "--select-1"),
+    ] {
+        let out = std::process::Command::new(bin)
+            .args(&args)
+            .output()
+            .expect("run --help");
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{bin:?} {args:?} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let txt = String::from_utf8(out.stdout).expect("utf8");
+        assert!(
+            !txt.contains('\x1b'),
+            "piped --help leaked ANSI for {bin:?} {args:?}"
+        );
+        assert!(txt.contains(needle), "missing {needle:?} in {txt:?}");
+    }
+
+    for (bin, prefix) in [(&gauge, "gauge "), (&seam, "seam "), (&stride, "stride ")] {
+        let out = std::process::Command::new(bin)
+            .arg("-V")
+            .output()
+            .expect("run -V");
+        assert_eq!(out.status.code(), Some(0));
+        let txt = String::from_utf8(out.stdout).expect("utf8");
+        assert!(txt.starts_with(prefix), "unexpected -V output: {txt:?}");
+    }
+
+    // 2. Usage errors exit 2 with uniform `<bin>: <message>\n  hint: ...` + typo suggestion.
+    let bad_seam = std::process::Command::new(&seam)
+        .arg("--stged")
+        .output()
+        .expect("seam typo");
+    assert_eq!(bad_seam.status.code(), Some(2));
+    let seam_err = String::from_utf8(bad_seam.stderr).expect("utf8");
+    assert!(seam_err.contains("seam: unknown option '--stged'"));
+    assert!(seam_err.contains("hint: did you mean '--staged'?"));
+
+    let bad_gauge = std::process::Command::new(&gauge)
+        .arg("--prts")
+        .output()
+        .expect("gauge typo");
+    assert_eq!(bad_gauge.status.code(), Some(2));
+    let gauge_err = String::from_utf8(bad_gauge.stderr).expect("utf8");
+    assert!(gauge_err.contains("gauge: unknown option '--prts'"));
+    assert!(gauge_err.contains("hint: did you mean '--ports'?"));
+
+    let bad_stride = std::process::Command::new(&stride)
+        .arg("pik")
+        .output()
+        .expect("stride typo");
+    assert_eq!(bad_stride.status.code(), Some(2));
+    let stride_err = String::from_utf8(bad_stride.stderr).expect("utf8");
+    assert!(stride_err.contains("stride: unknown command 'pik'"));
+    assert!(stride_err.contains("hint: did you mean 'pick'?"));
+
+    // 3. Runtime errors exit 3 (EXIT_FAILURE), distinct from EXIT_NEGATIVE (1).
+    let seam_runtime = std::process::Command::new(&seam)
+        .args(["--json", "nonexistent_revspec_xyz"])
+        .current_dir(td.path())
+        .output()
+        .expect("seam runtime error");
+    assert_eq!(
+        seam_runtime.status.code(),
+        Some(3),
+        "seam runtime failure must exit 3 (EXIT_FAILURE), got {:?}",
+        seam_runtime.status.code()
+    );
+    let err_env: serde_json::Value =
+        serde_json::from_slice(&seam_runtime.stdout).expect("ErrorEnvelope JSON on --json failure");
+    assert_eq!(err_env["tool"], "seam");
+    assert_eq!(err_env["error"]["code"], "seam.error");
+
+    // 4. Negative outcome (0 matches / empty pick) exits 1 (EXIT_NEGATIVE).
+    let empty_pick = std::process::Command::new(&stride)
+        .args(["pick", "--filter", "--query", "zzz_no_match"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("empty pick");
+    assert_eq!(empty_pick.status.code(), Some(1));
+
+    // 5. stride init bash wrappers handle exit 130 cleanly.
+    let init_out = std::process::Command::new(&stride)
+        .args(["init", "bash", "--with-z"])
+        .output()
+        .expect("init bash --with-z");
+    assert_eq!(init_out.status.code(), Some(0));
+    let script = String::from_utf8(init_out.stdout).expect("utf8");
+    assert!(script.contains("(( rc == 130 ))"));
 }

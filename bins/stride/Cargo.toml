@@ -12,6 +12,7 @@ description = "Zero-fork sub-2ms Bash prompt and synchronous SQLite WAL Ctrl-R i
 workspace = true
 
 [dependencies]
+collet-cli.workspace = true
 collet-index.workspace = true
 collet-schema.workspace = true
 collet-term.workspace = true

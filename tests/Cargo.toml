@@ -17,6 +17,7 @@ collet-term.workspace = true
 collet-tui.workspace = true
 
 [dev-dependencies]
+collet-cli.workspace = true
 collet-diff.workspace = true
 collet-index.workspace = true
 collet-proc.workspace = true

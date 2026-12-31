@@ -1,0 +1,19 @@
+[package]
+name = "collet-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Pure declarative CLI grammar, argument parser, help renderer, and completion generator for Collet instruments (RFC-0011)."
+
+[lints]
+workspace = true
+
+[dependencies]
+collet-schema.workspace = true
+collet-term.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

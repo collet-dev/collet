@@ -1,7 +1,9 @@
-//! Compiled declarative `.stride-spec` tables for Collet instruments and Borrowed Giants
-//! + pure zero-dep user `.toml` spec parser (RFC-0004 §2.3.2, Issue #21).
+//! Compiled declarative `.stride-spec` tables for Borrowed Giants + generated Collet
+//! completion specs derived directly from `collet_cli::specs` (RFC-0004 §2.3.2, RFC-0011 §2.8).
 //!
 //! Zero `man`/`groff` scraping, zero regex, zero panics or slice indexing.
+
+use collet_cli::{GeneratedCompletionSpec, specs::completion_for_command, to_completion_specs};
 
 /// One static subcommand or flag entry with short description.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,68 +34,9 @@ const fn s(label: &'static str, desc: &'static str) -> StaticSpecEntry {
     StaticSpecEntry { label, desc }
 }
 
-/// Compiled static specifications for Collet (`gauge`, `seam`, `stride`) and Borrowed Giants.
+/// Compiled static specifications for Borrowed Giants (Collet instruments are generated
+/// directly from `collet_cli::specs` via [`collet_completion_specs`]).
 pub const BUILTIN_SPECS: &[StaticCommandSpec] = &[
-    StaticCommandSpec {
-        name: "stride",
-        subcommands: &[
-            s("prompt", "Render sub-2ms zero-fork PS1 prompt"),
-            s("hook", "Record command + render PS1 in one call"),
-            s("record", "Record a command into SQLite WAL"),
-            s("history", "Query fuzzy history (--json/--jsonl)"),
-            s("search", "Interactive Ctrl-R inline history drawer"),
-            s("jump", "Frecency directory jump (z/zi)"),
-            s("pick", "Generic stdin fuzzy choice drawer"),
-            s("complete", "Tier 2 native shell completions"),
-            s("import", "Import bash_history or Atuin SQLite"),
-            s("init", "Emit Bash Stage A/B integration script"),
-        ],
-        flags: &[
-            s("--json", "Emit canonical Collet v1 JSON envelope"),
-            s("--jsonl", "Emit streaming v1 JSONL records"),
-            s("--multi", "Allow multi-select in stride pick"),
-            s("--query", "Initial fuzzy query string"),
-            s("--scope", "History scope (global|cwd|repo|session)"),
-            s("--exit-zero", "Filter to exit-0 commands only"),
-            s("--compact", "Single-line compact prompt layout"),
-            s("--with-z", "Enable z/zi directory jumper functions"),
-            s("--help", "Show usage summary"),
-            s("--version", "Print stride version"),
-        ],
-        completes_git_refs: false,
-    },
-    StaticCommandSpec {
-        name: "gauge",
-        subcommands: &[
-            s("ps", "Snapshot process tree"),
-            s("kill", "PID-reuse-safe process signal"),
-            s("cgroup", "Cgroup attribution summary"),
-        ],
-        flags: &[
-            s("--json", "Emit gauge.snapshot.v1 JSON"),
-            s("--tree", "Show process forest hierarchy"),
-            s("--sort", "Sort metric (cpu|rss|pid)"),
-            s("--interval-ms", "Refresh interval in milliseconds"),
-            s("--help", "Show usage summary"),
-        ],
-        completes_git_refs: false,
-    },
-    StaticCommandSpec {
-        name: "seam",
-        subcommands: &[
-            s("diff", "View semantic diff hunks"),
-            s("status", "Show worktree status"),
-            s("log", "Inspect commit diffs"),
-        ],
-        flags: &[
-            s("--staged", "Inspect staged index diff"),
-            s("--split", "Side-by-side split view"),
-            s("--unified", "Unified diff view"),
-            s("--json", "Emit seam.diff.v1 JSON"),
-            s("--help", "Show usage summary"),
-        ],
-        completes_git_refs: true,
-    },
     StaticCommandSpec {
         name: "git",
         subcommands: &[
@@ -294,10 +237,28 @@ pub const BUILTIN_SPECS: &[StaticCommandSpec] = &[
     },
 ];
 
-/// Lookup a compiled static command spec by binary name.
+/// Lookup a compiled static Borrowed Giant command spec by binary name.
 #[must_use]
 pub fn lookup_static_spec(cmd: &str) -> Option<&'static StaticCommandSpec> {
     BUILTIN_SPECS.iter().find(|spec| spec.name == cmd)
+}
+
+/// Generate Collet instrument completion specs directly from `collet_cli::specs`.
+#[must_use]
+pub fn collet_completion_specs() -> Vec<GeneratedCompletionSpec> {
+    to_completion_specs()
+}
+
+/// Look up a generated Collet completion spec by binary name (`gauge`, `seam`, `stride`).
+#[must_use]
+pub fn lookup_collet_completion_spec(cmd: &str) -> Option<GeneratedCompletionSpec> {
+    completion_for_command(cmd)
+}
+
+/// Return `true` when `cmd` has either a generated Collet spec or a static Borrowed Giant spec.
+#[must_use]
+pub fn has_builtin_spec(cmd: &str) -> bool {
+    matches!(cmd, "gauge" | "seam" | "stride") || lookup_static_spec(cmd).is_some()
 }
 
 /// Parse a simple user `.stride-spec` TOML file (`name = "..."`, `[subcommands]`, `[flags]`).
@@ -362,4 +323,73 @@ fn unquote_toml(s: &str) -> String {
             .to_string();
     }
     s.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generated_collet_completions_match_cli_specs_and_eliminate_drift() {
+        let gauge = lookup_collet_completion_spec("gauge").expect("gauge spec");
+        let gauge_subs: Vec<&str> = gauge.subcommands.iter().map(|e| e.label.as_str()).collect();
+        assert_eq!(gauge_subs, vec!["signal"]);
+        assert!(
+            !gauge_subs.contains(&"ps")
+                && !gauge_subs.contains(&"kill")
+                && !gauge_subs.contains(&"cgroup")
+        );
+        let gauge_flags: Vec<&str> = gauge.flags.iter().map(|e| e.label.as_str()).collect();
+        for f in [
+            "--ports",
+            "--summary",
+            "--json",
+            "--jsonl",
+            "--theme",
+            "--color",
+            "--no-color",
+        ] {
+            assert!(gauge_flags.contains(&f), "missing gauge flag {f}");
+        }
+
+        let seam = lookup_collet_completion_spec("seam").expect("seam spec");
+        assert!(seam.subcommands.is_empty(), "seam has no subcommands");
+        assert!(seam.completes_git_refs);
+        let seam_flags: Vec<&str> = seam.flags.iter().map(|e| e.label.as_str()).collect();
+        for f in [
+            "--staged",
+            "--split",
+            "--unified",
+            "--pick-hunk",
+            "--locate",
+            "--hex",
+            "--json",
+            "--jsonl",
+            "--theme",
+            "--color",
+        ] {
+            assert!(seam_flags.contains(&f), "missing seam flag {f}");
+        }
+
+        let stride = lookup_collet_completion_spec("stride").expect("stride spec");
+        let stride_subs: Vec<&str> = stride
+            .subcommands
+            .iter()
+            .map(|e| e.label.as_str())
+            .collect();
+        for sub in [
+            "prompt", "hook", "record", "history", "search", "jump", "pick", "complete", "theme",
+            "import", "init",
+        ] {
+            assert!(
+                stride_subs.contains(&sub),
+                "missing stride subcommand {sub}"
+            );
+        }
+        assert!(has_builtin_spec("gauge"));
+        assert!(has_builtin_spec("seam"));
+        assert!(has_builtin_spec("stride"));
+        assert!(has_builtin_spec("git"));
+        assert!(!has_builtin_spec("nonexistent_tool_xyz"));
+    }
 }

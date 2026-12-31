@@ -6,10 +6,17 @@ use serde::{Deserialize, Serialize};
 
 use crate::units::{Millis, SchemaVersion};
 
-/// Standard CLI exit codes shared across all Collet instruments.
+/// Standard CLI exit codes shared across all Collet instruments (RFC-0011 §2.6).
 pub const EXIT_OK: i32 = 0;
-pub const EXIT_ERROR: i32 = 1;
+/// Valid negative outcome: differences exist (`--exit-code`), 0 matches, or empty pick.
+pub const EXIT_NEGATIVE: i32 = 1;
+/// Command-line usage or flag parsing error.
 pub const EXIT_USAGE: i32 = 2;
+/// Runtime, I/O, git, revspec, or database failure.
+pub const EXIT_FAILURE: i32 = 3;
+/// Compatibility alias for [`EXIT_FAILURE`].
+pub const EXIT_ERROR: i32 = EXIT_FAILURE;
+/// Interactive cancel (`Esc` / `Ctrl-C`) or `SIGINT`.
 pub const EXIT_SIGINT: i32 = 130;
 
 /// Canonical Tier 1 Collet instrument identifier.

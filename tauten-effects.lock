@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "by_crate": {
+    "collet_cli": [],
     "collet_diff": [],
     "collet_index": [],
     "collet_proc": [],
@@ -24,6 +25,7 @@
     ]
   },
   "by_component": {
+    "collet_cli": [],
     "collet_diff": [],
     "collet_index": [],
     "collet_proc": [],
