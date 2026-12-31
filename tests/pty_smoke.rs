@@ -2377,12 +2377,13 @@ fn stride_libstride_ghost_and_tab_propose_never_run_path_executable_pty() {
     writer.flush().expect("flush accept");
     wait_marker(b"FRESH_TOOL_RAN", &mut run_bytes);
 
-    // 3. A symlinked executable is proposed too, and `Tab` completes its unique match
-    //    (`zqli` has no fuzzy match in `zqfreshtool`, so no popup opens).
+    // 3. A symlinked executable is proposed too, and `Tab` inserts it at once: it is the
+    //    only command starting with `zql`. (`zqfreshtool` contains `z`, `q`, `l` in order,
+    //    but fuzzy matches are a fallback, so no list opens and `Enter` runs the command.)
     let mut link_bytes = Vec::new();
-    writer.write_all(b"zqli").expect("type zqli");
-    writer.flush().expect("flush zqli");
-    wait_marker(b"nkedtool\x1b[0m", &mut link_bytes);
+    writer.write_all(b"zql").expect("type zql");
+    writer.flush().expect("flush zql");
+    wait_marker(b"inkedtool\x1b[0m", &mut link_bytes);
     writer.write_all(b"\t\r").expect("Tab + Enter");
     writer.flush().expect("flush Tab");
     wait_marker(b"LINKED_TOOL_RAN", &mut link_bytes);

@@ -697,6 +697,41 @@ mod tests {
     }
 
     #[test]
+    fn tab_inserts_a_unique_prefix_match_and_lists_fuzzy_ones_only_as_a_fallback() {
+        let tab = || InputEvent::Key {
+            code: KeyCode::Tab,
+            mods: Modifiers::NONE,
+        };
+        let mut session = StrideSession::new();
+        session.set_layout_metrics(100, 2, None);
+        session.path_cache.cmds = ["gauge", "gnusha1sum", "gtk-launch"]
+            .map(String::from)
+            .to_vec();
+
+        // `gnusha1sum` and `gtk-launch` contain `g`, `a`, `u` in order, but only `gauge`
+        // starts with `gau`: it is inserted directly and no list opens.
+        session.editor.set_buffer("gau");
+        let _ = session.handle_input_event(tab());
+        assert!(!session.popup.active);
+        assert_eq!(session.editor.buffer(), "gauge");
+
+        session.editor.set_buffer("gt");
+        let _ = session.handle_input_event(tab());
+        assert!(!session.popup.active);
+        assert_eq!(session.editor.buffer(), "gtk-launch");
+
+        // Nothing starts with `gsm`: the fuzzy match is offered instead of nothing.
+        session.editor.set_buffer("gsm");
+        let _ = session.handle_input_event(tab());
+        assert_eq!(session.editor.buffer(), "gnusha1sum");
+
+        session.editor.set_buffer("g");
+        let _ = session.handle_input_event(tab());
+        assert!(session.popup.active);
+        assert_eq!(session.popup.items.len(), 3);
+    }
+
+    #[test]
     fn tab_popup_opens_cycles_accepts_and_dismisses_cleanly() {
         let mut session = StrideSession::new();
         session.set_layout_metrics(100, 2, None);

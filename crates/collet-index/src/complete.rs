@@ -8,8 +8,8 @@
 use collet_term::{SemanticTokens, SgrStyle, sanitize};
 use collet_tui::{CellGrid, CutMode, cut};
 
+pub use crate::complete_rank::{is_windows_exe, rank_completions};
 use crate::complete_specs::{UserCommandSpec, lookup_collet_completion_spec, lookup_static_spec};
-use crate::fuzzy::score_single;
 
 /// Built-in Bash 5.x shell commands eligible at word position 0.
 pub const BASH_BUILTINS: &[&str] = &[
@@ -397,75 +397,6 @@ fn make_spec_item(label: &str, desc: &str, kind: CompletionKind) -> CompletionIt
     }
 }
 
-/// Filter, deduplicate, and rank completion candidates against `prefix`.
-#[must_use]
-pub fn rank_completions(
-    prefix: &str,
-    candidates: Vec<CompletionItem>,
-    limit: usize,
-) -> Vec<CompletionItem> {
-    let mut ranked = Vec::new();
-    let needle = prefix.trim_start_matches(['"', '\'']);
-
-    for mut item in candidates {
-        item.display = sanitize(&item.display);
-        item.desc = sanitize(&item.desc);
-        let score = if needle.is_empty() {
-            100
-        } else if item.display.starts_with(needle) {
-            1_000u32.saturating_sub(u32::try_from(item.display.len().min(500)).unwrap_or(500))
-        } else if let Some(m) = score_single(needle, &item.display) {
-            m.score
-        } else {
-            continue;
-        };
-        let demotion = if item.kind == CompletionKind::Command && is_windows_exe(&item.display) {
-            WINDOWS_EXE_DEMOTION
-        } else {
-            0
-        };
-        item.score = score
-            .saturating_add(kind_bonus(item.kind))
-            .saturating_sub(demotion);
-        ranked.push(item);
-    }
-
-    ranked.sort_by(|a, b| {
-        b.score
-            .cmp(&a.score)
-            .then_with(|| a.display.len().cmp(&b.display.len()))
-            .then_with(|| a.display.cmp(&b.display))
-    });
-    ranked.dedup_by(|a, b| a.insert == b.insert);
-    ranked.truncate(limit.max(1));
-    ranked
-}
-
-/// Score taken from a Windows `.exe` command, so it ranks below every native prefix match
-/// but stays above fuzzy-only matches (WSL interop runs it, yet it is rarely the intent).
-const WINDOWS_EXE_DEMOTION: u32 = 400;
-
-/// `true` when `name` carries a Windows `.exe` extension (ASCII case-insensitive).
-#[must_use]
-pub fn is_windows_exe(name: &str) -> bool {
-    name.rsplit_once('.')
-        .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("exe"))
-}
-
-const fn kind_bonus(kind: CompletionKind) -> u32 {
-    match kind {
-        CompletionKind::Subcommand => 64,
-        CompletionKind::Flag => 48,
-        CompletionKind::GitRef => 40,
-        CompletionKind::Dir => 32,
-        CompletionKind::Command => 24,
-        CompletionKind::Builtin => 16,
-        CompletionKind::EnvVar => 16,
-        CompletionKind::Path => 12,
-        CompletionKind::Custom => 0,
-    }
-}
-
 /// Render a multi-column completion drawer grid (`height <= 6`) with 1-line description footer.
 #[must_use]
 pub fn render_completion_grid(
@@ -570,36 +501,5 @@ mod tests {
         let tokens = SemanticTokens::for_palette(PaletteId::ColletDark);
         let grid = render_completion_grid(&ranked, 0, 80, 6, &tokens);
         assert!(grid.is_well_formed());
-    }
-
-    #[test]
-    fn windows_exe_commands_rank_below_native_prefix_matches_but_above_fuzzy() {
-        let cmd = |name: &str| CompletionItem {
-            insert: name.to_string(),
-            display: name.to_string(),
-            desc: "command".to_string(),
-            kind: CompletionKind::Command,
-            score: 0,
-        };
-        let cands = [
-            "wsl.exe",
-            "wslview-with-a-rather-long-name",
-            "wslpath",
-            "wget-ssl",
-        ];
-        let ranked = rank_completions("wsl", cands.into_iter().map(cmd).collect(), 10);
-        let order: Vec<&str> = ranked.iter().map(|c| c.display.as_str()).collect();
-        assert_eq!(
-            order,
-            [
-                "wslpath",
-                "wslview-with-a-rather-long-name",
-                "wsl.exe",
-                "wget-ssl"
-            ]
-        );
-        assert!(
-            is_windows_exe("NOTEPAD.EXE") && !is_windows_exe("exe") && !is_windows_exe("a.dll")
-        );
     }
 }

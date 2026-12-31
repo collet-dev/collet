@@ -8,6 +8,7 @@ pub mod bash_highlight;
 pub mod bash_lex;
 pub mod complete;
 pub mod complete_card;
+mod complete_rank;
 pub mod complete_specs;
 pub mod doctor;
 pub mod drawer;
