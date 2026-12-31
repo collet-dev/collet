@@ -1,34 +1,70 @@
-# Formal Terminal Completeness Basis (𝓑)
+# Formal Terminal Completeness Basis ($\mathcal{B}_2$)
 
-Plain `/bin/bash` is already Turing-complete—and operationally miserable when engineers or agents must regex-scrape `ps aux`, `ss -tulpn`, or `git diff` prose. This document records the **operational spanning basis** audited across all eight workstation domains of a Linux x86\_64 & WSL2 developer terminal.
+Plain `/bin/bash` is already Turing-complete—and operationally miserable when engineers or agents must regex-scrape `ps aux`, `ss -tulpn`, `git diff`, or re-run slow commands just to recover a printed path. This document records the revised, **multiplexer-free** operational spanning basis **$\mathcal{B}_2$** ([RFC-0007](rfcs/0007-basis-revision-and-tier1-audit.md), [RFC-0013](rfcs/0013-reel-transcript-relay.md)) for a Linux x86\_64 & WSL2 developer terminal.
 
-Live web edition: <https://collet-dev.github.io/basis.html>
+Full mathematical exposition & 26-task catalogue: <https://github.com/collet-dev/collet/wiki/Terminal-Completeness-Basis>
 
-## 1. Coupled Planes & Four Bridge Morphisms
+---
 
-A CLI basis $\mathcal{B}$ is **operationally complete** over workstation state $\mathcal{S} = \prod_{d=1}^{8} S_d$ iff every daily engineering task factors into a short chain ($k \le 3$) obeying **Zero-Scraping Closure** and **Interactive Latency Closure** ($<2\text{ ms}$ prompt/keystroke, $<16\text{ ms}$ frame):
+## 1. Typed Carriers, Coupled Planes & Five Bridge Morphisms
 
-- **Machine / Pipe Plane ($\mathcal{M}$):** $f : \text{Stream}\langle\tau_1\rangle \to \text{Stream}\langle\tau_2\rangle$ over $\tau \in \{\text{Bytes}, \text{Lines}, \text{SchemaJSON}, \text{UnifiedPatch}\}$.
-- **Interactive TTY Plane ($\mathcal{H}$):** pure state-reducer lenses $V : S_d \times \text{Event}_{\text{TTY}} \to S_d' \times \text{Effect}$ bound explicitly to `/dev/tty`.
-- **Bridge Morphisms ($\mathcal{H} \leftrightarrows \mathcal{M}$):**
-  1. **Reification ($\eta : \mathcal{H} \to \mathcal{M}$):** schema-locked integer-unit `--json` / `--jsonl` (`TAU-P001`).
-  2. **Inspection Sink ($\epsilon_{\text{view}} : \mathcal{M} \to \mathcal{H}$):** virtualized `/dev/tty` paging (`... | seam`).
-  3. **Interactive Choice ($\chi : \text{Stream}\langle\tau\rangle \xrightarrow{\text{/dev/tty}} \text{Option}\langle\tau\rangle$):** fuzzy selection (`... | stride pick`).
-  4. **Temporal Lift ($\Omega$):** reactive filesystem watch (`watchexec`, $\Omega_{\text{watch}}$) and statistical benchmarking (`hyperfine`, $\Omega_{\text{bench}}$).
+Fix an explicit catalogue $T$ of engineering tasks (`docs/basis/tasks.toml`, verified by `tests/basis.rs` in `M7`). A basis $\mathcal{B}_2$ is **operationally complete for $T$ at bound $k \le 3$** iff every task in $T$ has a type-checked witness chain of at most $k$ tool invocations satisfying five closures:
 
-## 2. Structural Minimality of Tier 1 (`|Tier 1| = 3`)
+- **C1 (Zero-Scraping):** No machine pipeline parses prose intended for a human.
+- **C2 (Zero-Retyping):** A human never re-types or re-locates a datum (`path:line:col`, PID, commit OID) that a tool in the chain already held in structured form.
+- **C3 (Latency):** $< 2\text{ ms}$ median per keystroke and prompt process, $< 16\text{ ms}$ per TUI frame, $< 50\text{ }\mu\text{s}$ per PTY relay chunk.
+- **C4 (Coherence):** Every $\mathcal{H}$ surface conforms to the Unified Experience Charter ([RFC-0008](rfcs/0008-unified-experience-charter.md)).
+- **C5 (Reified Effects):** An $\mathcal{H}$ surface mutates workstation state only by emitting a typed effect applied by an $\mathcal{M}$ morphism.
 
-Stateless $\mathcal{M}$-morphisms (`ripgrep`, `fd`, `sd`, `jq`, `duckdb`, `xh`, `watchexec`, `hyperfine`, `hexyl`) already run near hardware limits in mature native binaries. Stagnant unsafe C (`htop`, `less`, `ss`, Readline) and heavy runtime bloat (`hunk`, `atuin`, `starship` + `flyline`) concentrate at the **three `/dev/tty` human-loop attachment points**:
+### Carriers ($\tau$)
 
-1. **REPL & Inline Choice** $\longrightarrow$ `stride` (+ `libstride.so`)
-2. **Read-Only Artifact & Stream Sink** $\longrightarrow$ `seam`
-3. **Live Runtime Lens & Controller** $\longrightarrow$ `gauge`
+$$\tau ::= \text{Bytes} \mid \text{Lines} \mid \text{Rec}\langle s\rangle \mid \text{Patch} \mid \text{Loc} \mid \text{Ref}\langle d\rangle \mid \text{Styled} \mid \text{Block}$$
 
-## 3. Zero-New-Binary Algebraic Closures
+- **Machine / Pipe Plane ($\mathcal{M}$):** $f : \text{Stream}\langle\tau_1\rangle \to \text{Stream}\langle\tau_2\rangle$.
+- **Interactive TTY Plane ($\mathcal{H}$):** pure Mealy state reducers $V : S_d \times \text{Event}_{\text{TTY}} \to S_d' \times \text{Effect}$ bound explicitly to `/dev/tty` (separated cleanly from `stdin`/`stdout` data pipes).
 
-To close every pairwise composition across all 8 domains without adding a 4th binary or any new Tauten effects:
+### Five Bridges ($\mathcal{H} \leftrightarrows \mathcal{M}$)
 
-- **`stride pick [--multi] [--json]`:** closes the Choice Morphism ($\chi$) using `collet-index::fuzzy` + `SurfaceMode::InlineDrawer` (`0` forks).
-- **`gauge` `F6` Ports + `gauge --ports [--json]` + `gauge signal --pid P --start-ticks T`:** closes Port $\to$ Owning Grove/`ProcessRef` $\to$ TOCTOU-free `pidfd` signaling (`0` `"net"`).
-- **`seam` `DocumentKind::Jsonl`:** turns `... | seam` into a universal sink for structured `--json`/`--jsonl` telemetry with 1-row summaries and `z` tree folding (`0` forks).
-- **`seam` FIFO `<(...)` streaming + multi-hunk `Space`/`--pick-hunk` + `--locate`:** makes Bash process-substitution diffing work, enables read-only split-pane `git add -p`, and hands `path:line:col` cleanly to `$EDITOR` (`0` forks).
+| Bridge | Signature | Realised by |
+| :--- | :--- | :--- |
+| **Reify ($\eta$)** | $\mathcal{H} \to \text{Rec}\langle s\rangle$ | `gauge --json`/`--jsonl`, `gauge --ports/--procs --jsonl`, `seam --json`, `stride history/doctor --json` |
+| **View-Select ($\sigma$)** | $\text{Stream}\langle\tau\rangle \xrightarrow{\pi,\ /dev/tty} \text{List}\langle\text{Sub}(\tau)\rangle$ | `stride pick` (`--jsonl --show`, `--delimiter/--show/--emit`, `--read0/--print0`), `seam` (`--pick-hunk`, `--locate=nul`, `Locations`) |
+| **Handoff ($\mu$)** | $\text{Loc} \to \mathcal{H}_{\text{editor}}$ | `seam --locate=nul` + `__collet_edit_loc` (`strop`, `hx`, `nvim`, …) |
+| **Recall ($\rho$)** | $\text{Session} \to \text{Stream}\langle\text{Block}\rangle$ | **`reel`** (`last`, `out`, `list`, `locs` — `M9`, [RFC-0013](rfcs/0013-reel-transcript-relay.md)) |
+| **Lift ($\Omega$)** | $(\mathcal{S} \to \tau) \to \text{Stream}_t \mid \text{Dist}$ | `watchexec` ($\Omega_{\text{watch}}$), `hyperfine` ($\Omega_{\text{bench}}$) |
+
+$\sigma$ obeys **Order-Preserving Membership** ($\sigma(xs) \subseteq \text{Sub}(xs)$ emitted byte-for-byte in input order while rendering a human projection $\pi$) and **Pager Degeneracy** (selecting nothing yields a read-only pager).
+
+---
+
+## 2. Three Structural Positions & Minimality of `|Tier 1| = 4`
+
+Linux file-descriptor physics fixes exactly **three positions** relative to `/bin/bash`. None can see what another owns:
+
+| Position | Relationship to `bash` | Can observe | Tier 1 Instrument(s) |
+| :--- | :--- | :--- | :--- |
+| **Inside** | Loaded into Bash's address space | Readline buffer, shell vars, prompt, completions | **`stride`** (`libstride.so`) |
+| **Below** | Foreground child on `/dev/tty` | Data explicitly piped or read from `/proc`/`.git`/files | **`stride`** (CLI/pick), **`seam`** (read-only sink), **`gauge`** (live kernel lens) |
+| **Above** | Owns PTY master between terminal & `bash` | Every byte in both directions without assuming `tmux` | **`reel`** (`M9`, [RFC-0013](rfcs/0013-reel-transcript-relay.md) — zero-emulation, zero-TUI transcript relay) |
+
+Stateless $\mathcal{M}$-morphisms (`ripgrep`, `fd`, `sd`, `jq`, `duckdb`, `xh`, `watchexec`, `hyperfine`, `eza`, `bat`, `dust`, `hexyl`) remain pinned Borrowed Giants. Framing/multiplexing (`herdr`, `tuios`, `tmux`, native terminal tabs) and editing (`strop`, `hx`, `nvim`) remain cleanly outside Tier 1. Thus **`|Tier 1| = 4`** (`gauge`, `seam`, `stride`, `reel`) is both **complete** across all 26 catalogue tasks (once `M7`–`M9` land) and **structurally minimal** without assuming a multiplexer.
+
+---
+
+## 3. Executable Basis Gate & Flagship $k \le 3$ Closures
+
+Completeness is verified mechanically by `tests/basis.rs` (embedding `docs/basis/{tools,tasks}.toml` via `include_str!` to keep `collet_tests` at `effects = []`, `M7` #39):
+
+```sh
+# Port -> pick -> TOCTOU-free pidfd signal (k = 3, zero jq, M8)
+gauge --ports --jsonl | stride pick --jsonl --show command,local_port | gauge signal --stdin-jsonl
+
+# Commit history -> pick -> diff viewer (k = 3, no seam log, M8)
+git log --format=$'%h\t%cr\t%an\t%s' | stride pick --delimiter=$'\t' --show 1,2,3,4 --emit 1 | xargs -r seam
+
+# Diff last two command outputs without re-running (k = 3, multiplexer-free, M9)
+seam <(reel out -2) <(reel out -1)
+
+# Jump straight to a failing location from the previous command (k = 3, M9)
+reel locs --jsonl | stride pick --jsonl --show path,line,text | __collet_edit_loc
+```
