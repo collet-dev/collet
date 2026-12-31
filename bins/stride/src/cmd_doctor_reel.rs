@@ -56,7 +56,7 @@ pub fn check_reel(env_snap: &StartupEnv, reel_dir_fd: Option<BorrowedFd<'_>>) ->
         group: "shell".to_string(),
         adoption: AdoptionClass::Native,
         status: DoctorStatus::Skip,
-        detail: "reel inactive (opt in with COLLET_REEL=1)".to_string(),
+        detail: "reel inactive (start one with `reel exec`)".to_string(),
         hint: None,
     }
 }
