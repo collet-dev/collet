@@ -8,6 +8,7 @@
 
 mod cli_args;
 mod cli_init;
+mod cmd_doctor;
 mod cmd_run;
 mod cmd_theme;
 mod fs_atomic;
@@ -31,6 +32,7 @@ use rustix::time::{ClockId, clock_gettime};
 
 use crate::cli_args::{StrideCmd, parse_stride_args};
 use crate::cli_init::{InitBashOpts, render_bash_init};
+use crate::cmd_doctor::run_doctor;
 use crate::cmd_run::{
     resolve_theme, run_complete, run_history_or_search, run_hook, run_import, run_jump, run_pick,
     run_prompt,
@@ -57,7 +59,7 @@ impl StrideClock {
     }
 }
 
-/// Terminal environment strings captured at startup.
+/// Terminal & doctor environment strings captured once at startup (`10` fields <= 12).
 #[derive(Debug, Clone)]
 pub struct TermSnapshot {
     pub no_color: bool,
@@ -66,6 +68,10 @@ pub struct TermSnapshot {
     pub theme_hint: Option<String>,
     pub stdout_is_tty: bool,
     pub theme_dir: PathBuf,
+    pub config_dir: PathBuf,
+    pub stride_init: Option<String>,
+    pub stride_lib: Option<String>,
+    pub collet_theme: Option<String>,
 }
 
 /// Host & badge context captured at startup (`8` fields <= 12).
@@ -123,20 +129,22 @@ fn capture_startup_env() -> StartupEnv {
     let pid = std::process::id();
     let stride_skip = env::var("STRIDE_SKIP").ok().as_deref() == Some("1");
 
-    let theme_dir = if let Ok(cfg) = env::var("XDG_CONFIG_HOME")
+    let config_dir = if let Ok(cfg) = env::var("XDG_CONFIG_HOME")
         && !cfg.is_empty()
     {
-        PathBuf::from(cfg).join("collet").join("theme")
+        PathBuf::from(cfg)
     } else {
-        PathBuf::from(&home_dir)
-            .join(".config")
-            .join("collet")
-            .join("theme")
+        PathBuf::from(&home_dir).join(".config")
     };
+    let theme_dir = config_dir.join("collet").join("theme");
     let tool_theme = env::var("STRIDE_THEME").ok();
     let collet_theme = env::var("COLLET_THEME").ok();
     let collet_palette = env::var("COLLET_PALETTE").ok();
     let alder_theme = env::var("ALDER_THEME").ok();
+    let stride_init = env::var("COLLET_STRIDE_INIT")
+        .ok()
+        .filter(|s| !s.is_empty());
+    let stride_lib = env::var("STRIDE_LIB").ok().filter(|s| !s.is_empty());
     let term = TermSnapshot {
         no_color: env::var_os("NO_COLOR").is_some(),
         term: env::var("TERM").ok(),
@@ -150,6 +158,10 @@ fn capture_startup_env() -> StartupEnv {
         .map(str::to_string),
         stdout_is_tty: rustix::termios::isatty(rustix::stdio::stdout()),
         theme_dir,
+        config_dir,
+        stride_init,
+        stride_lib,
+        collet_theme,
     };
     let cols = env::var("COLUMNS")
         .ok()
@@ -333,6 +345,7 @@ fn dispatch(args: &[String], env_snap: &StartupEnv, clock: StrideClock) -> i32 {
         StrideCmd::Pick(c) => run_pick(env_snap, &c, clock),
         StrideCmd::Complete(c) => run_complete(env_snap, &c),
         StrideCmd::Theme(c) => run_theme(env_snap, &c),
+        StrideCmd::Doctor(c) => run_doctor(env_snap, &c, clock),
         StrideCmd::Import(c) => run_import(env_snap, &c, clock).map(|()| EXIT_OK),
         StrideCmd::Init(c) => {
             let script = render_bash_init(&InitBashOpts {

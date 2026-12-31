@@ -134,7 +134,15 @@ pub struct CompleteArgs {
     pub json: bool,
 }
 
-/// Resolved top-level `stride` CLI command (`12` variants <= 16).
+#[derive(Debug, Clone)]
+pub struct DoctorArgs {
+    pub json: bool,
+    pub palette: Option<PaletteId>,
+    pub color: ColorChoice,
+    pub no_color: bool,
+}
+
+/// Resolved top-level `stride` CLI command (`13` variants <= 16).
 #[derive(Debug, Clone)]
 pub enum StrideCmd {
     Help(Vec<&'static str>),
@@ -147,6 +155,7 @@ pub enum StrideCmd {
     Pick(PickArgs),
     Complete(CompleteArgs),
     Theme(ThemeCmd),
+    Doctor(DoctorArgs),
     Import(ImportSource),
     Init(InitArgs),
 }
@@ -185,6 +194,7 @@ pub fn parse_stride_args(args: &[String]) -> Result<StrideCmd, UsageError> {
         Some("pick") => Ok(StrideCmd::Pick(build_pick(&parsed))),
         Some("complete") => Ok(StrideCmd::Complete(build_complete(&parsed))),
         Some("theme") => Ok(StrideCmd::Theme(build_theme(&parsed)?)),
+        Some("doctor") => Ok(StrideCmd::Doctor(build_doctor(&parsed))),
         Some("import") => Ok(StrideCmd::Import(build_import(&parsed)?)),
         Some("init") => Ok(StrideCmd::Init(build_init(&parsed)?)),
         Some(other) => Err(UsageError::with_hint(
@@ -391,6 +401,11 @@ fn build_theme(parsed: &Parsed) -> Result<ThemeCmd, UsageError> {
             dir,
             dry_run: parsed.has(stride_flags::DRY_RUN),
         }),
+        "adopt" => Ok(ThemeCmd::Adopt {
+            palette: resolve_theme_palette(parsed)?,
+            dir,
+            write: parsed.has(stride_flags::WRITE),
+        }),
         "osc" => Ok(ThemeCmd::Osc {
             palette: resolve_theme_palette(parsed)?,
         }),
@@ -404,6 +419,15 @@ fn build_theme(parsed: &Parsed) -> Result<ThemeCmd, UsageError> {
             format!("unknown command '{other}'"),
             "see 'stride theme --help'.",
         )),
+    }
+}
+
+fn build_doctor(parsed: &Parsed) -> DoctorArgs {
+    DoctorArgs {
+        json: parsed.has(stride_flags::JSON),
+        palette: flag_palette(parsed),
+        color: color_choice(parsed),
+        no_color: parsed.has(stride_flags::NO_COLOR),
     }
 }
 

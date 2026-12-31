@@ -4,7 +4,10 @@
 use std::os::fd::AsFd;
 use std::path::{Path, PathBuf};
 
-use rustix::fs::{AtFlags, CWD, FileType, Mode, OFlags, chmod, fstat, mkdir, open, rename, statat};
+use rustix::fs::{
+    Access, AtFlags, CWD, FileType, Mode, OFlags, accessat, chmod, fstat, mkdir, open, rename,
+    statat,
+};
 use rustix::io::{Errno, write};
 
 /// Check whether `path` is an existing directory without following broken symlinks.
@@ -14,6 +17,31 @@ pub fn dir_exists(path: &Path) -> bool {
         return false;
     };
     FileType::from_raw_mode(st.st_mode) == FileType::Directory
+}
+
+/// Returns `true` when `path` is a symbolic link (`lstat` / `SYMLINK_NOFOLLOW`).
+#[must_use]
+pub fn is_symlink(path: &Path) -> bool {
+    let Ok(st) = statat(CWD, path, AtFlags::SYMLINK_NOFOLLOW) else {
+        return false;
+    };
+    FileType::from_raw_mode(st.st_mode) == FileType::Symlink
+}
+
+/// Returns `true` when `path` exists (following symlinks) as a regular readable file.
+#[must_use]
+pub fn is_readable_file(path: &Path) -> bool {
+    let Ok(st) = statat(CWD, path, AtFlags::empty()) else {
+        return false;
+    };
+    FileType::from_raw_mode(st.st_mode) == FileType::RegularFile
+        && accessat(CWD, path, Access::READ_OK, AtFlags::empty()).is_ok()
+}
+
+/// Returns `true` when `path` exists on disk (including dangling symlinks).
+#[must_use]
+pub fn path_exists_lstat(path: &Path) -> bool {
+    statat(CWD, path, AtFlags::SYMLINK_NOFOLLOW).is_ok()
 }
 
 /// Create parent directories of `file_path` with `0700` mode.

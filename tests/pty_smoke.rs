@@ -2596,3 +2596,110 @@ fn stride_osc133_prompt_marks_zero_fork_init_and_env_marker() {
         "OSC 133;D must NOT carry Readline \\x01/\\x02 framing"
     );
 }
+
+#[test]
+fn stride_doctor_json_skip_neutrality_and_theme_adopt_symlink_refusal() {
+    let bin = stride_bin_path();
+    let td = TempDir::new().expect("tempdir");
+    let cfg_dir = td.path().join(".config");
+
+    // 1. stride doctor --help exits 0 with usage & exit status documentation.
+    let help = std::process::Command::new(&bin)
+        .args(["doctor", "--help"])
+        .output()
+        .expect("doctor --help");
+    assert_eq!(help.status.code(), Some(0));
+    let help_s = String::from_utf8(help.stdout).expect("utf8");
+    assert!(help_s.contains("stride doctor"));
+    assert!(help_s.contains("--json"));
+
+    // 2. Seed a symlinked yazi/theme.toml and tmux.conf (simulating Gripsack) + adopt --write.
+    let store = td.path().join("gripsack-store");
+    std::fs::create_dir_all(&store).expect("mkdir store");
+    let store_tmux = store.join("tmux.conf");
+    std::fs::write(&store_tmux, "# managed tmux #e8985f\n").expect("seed tmux");
+    let tmux_dir = cfg_dir.join("tmux");
+    std::fs::create_dir_all(&tmux_dir).expect("mkdir tmux");
+    let tmux_link = tmux_dir.join("tmux.conf");
+    std::os::unix::fs::symlink(&store_tmux, &tmux_link).expect("symlink tmux");
+
+    let adopt_dry = std::process::Command::new(&bin)
+        .args(["theme", "adopt"])
+        .env("HOME", td.path())
+        .env("XDG_CONFIG_HOME", &cfg_dir)
+        .output()
+        .expect("adopt dry");
+    assert_eq!(adopt_dry.status.code(), Some(0));
+    let dry_s = String::from_utf8(adopt_dry.stdout).expect("utf8");
+    assert!(dry_s.contains("dry-run"));
+    assert!(dry_s.contains("symlink(managed)"));
+
+    let adopt_write = std::process::Command::new(&bin)
+        .args(["theme", "adopt", "--write", "--theme", "strop-copper"])
+        .env("HOME", td.path())
+        .env("XDG_CONFIG_HOME", &cfg_dir)
+        .output()
+        .expect("adopt write");
+    assert_eq!(adopt_write.status.code(), Some(0));
+    let write_s = String::from_utf8(adopt_write.stdout).expect("utf8");
+    assert!(write_s.contains("refused (symlink)"));
+    assert!(
+        std::fs::symlink_metadata(&tmux_link)
+            .expect("lstat tmux")
+            .file_type()
+            .is_symlink()
+    );
+    assert_eq!(
+        std::fs::read_to_string(&store_tmux).expect("read tmux"),
+        "# managed tmux #e8985f\n"
+    );
+    assert!(cfg_dir.join("collet/theme/env.sh").exists());
+    assert!(cfg_dir.join("collet/theme/gitconfig-colors").exists());
+
+    // 3. stride doctor --json in clean temp HOME (fail == 0, exit 0, absent tools Skip).
+    std::fs::write(
+        td.path().join(".gitconfig"),
+        "[include]\n\tpath = ~/.config/collet/theme/gitconfig-colors\n[core]\n\tpager = seam -F\n",
+    )
+    .expect("seed gitconfig");
+    let doc_ok = std::process::Command::new(&bin)
+        .args(["doctor", "--json"])
+        .env("HOME", td.path())
+        .env("XDG_CONFIG_HOME", &cfg_dir)
+        .env("COLLET_STRIDE_INIT", "v3:osc133")
+        .env("COLLET_THEME", "strop-copper")
+        .env("COLORTERM", "truecolor")
+        .output()
+        .expect("doctor --json ok");
+    assert_eq!(
+        doc_ok.status.code(),
+        Some(0),
+        "doctor --json should exit 0: {}",
+        String::from_utf8_lossy(&doc_ok.stdout)
+    );
+    let env_ok: serde_json::Value =
+        serde_json::from_slice(&doc_ok.stdout).expect("valid doctor JSON");
+    assert_eq!(env_ok["schema_version"], 1);
+    assert_eq!(env_ok["tool"], "stride");
+    assert_eq!(env_ok["kind"], "stride.doctor.v1");
+    assert_eq!(env_ok["data"]["summary"]["fail"], 0);
+    assert_eq!(env_ok["data"]["summary"]["skip"], 5);
+
+    // 4. Stale #e08a52 drift in yazi/theme.toml triggers Fail & exit 1 (EXIT_NEGATIVE).
+    let yazi_dir = cfg_dir.join("yazi");
+    std::fs::create_dir_all(&yazi_dir).expect("mkdir yazi");
+    std::fs::write(yazi_dir.join("theme.toml"), "fg = \"#e08a52\"\n").expect("seed stale yazi");
+    let doc_fail = std::process::Command::new(&bin)
+        .args(["doctor", "--json"])
+        .env("HOME", td.path())
+        .env("XDG_CONFIG_HOME", &cfg_dir)
+        .env("COLLET_STRIDE_INIT", "v3:osc133")
+        .env("COLLET_THEME", "strop-copper")
+        .env("COLORTERM", "truecolor")
+        .output()
+        .expect("doctor --json fail");
+    assert_eq!(doc_fail.status.code(), Some(1));
+    let env_fail: serde_json::Value =
+        serde_json::from_slice(&doc_fail.stdout).expect("valid doctor JSON fail");
+    assert_eq!(env_fail["data"]["summary"]["fail"], 1);
+}

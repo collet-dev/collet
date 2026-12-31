@@ -54,6 +54,7 @@ pub mod stride_flags {
     pub const ATUIN: FlagId = FlagId(52);
     pub const DIR: FlagId = FlagId(53);
     pub const DRY_RUN: FlagId = FlagId(54);
+    pub const WRITE: FlagId = FlagId(55);
 }
 
 const COLOR_VALUES: &[&str] = &["auto", "always", "never"];
@@ -873,6 +874,41 @@ const THEME_SUBCOMMANDS: &[CommandSpec] = &[
         completes_git_refs: false,
     },
     CommandSpec {
+        name: "adopt",
+        about: "Plan or write bridge theme adoption (dry-run by default; refuses symlinks)",
+        usage: &["stride theme adopt [--write] [--theme <PALETTE>] [--dir <PATH>] [PALETTE]"],
+        flags: &[
+            fl(
+                stride_flags::WRITE,
+                "write",
+                None,
+                &[],
+                ValueSpec::None,
+                "",
+                "Write theme slots under ~/.config/collet/theme/ (never overwrites symlinks)",
+                HelpGroup::Option,
+            ),
+            F_THEME_SHORT,
+            fl(
+                stride_flags::DIR,
+                "dir",
+                None,
+                &["config-dir"],
+                ValueSpec::Required(ValueKind::Path),
+                "<PATH>",
+                "Bridge theme output directory",
+                HelpGroup::Option,
+            ),
+            F_HELP,
+        ],
+        args: THEME_PALETTE_ARG,
+        subcommands: &[],
+        examples: &[],
+        env_vars: &[],
+        exit_codes: &[],
+        completes_git_refs: false,
+    },
+    CommandSpec {
         name: "osc",
         about: "Emit OSC 4/10/11/12 live terminal palette escape sequences",
         usage: &["stride theme osc [--theme <PALETTE>] [PALETTE]"],
@@ -1042,13 +1078,47 @@ const STRIDE_SUBCOMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "theme",
         about: "Manage Sanzo Wada & Carbon Canon theme bridges",
-        usage: &["stride theme <env|apply|osc|check|list> [OPTIONS]"],
+        usage: &["stride theme <env|apply|adopt|osc|check|list> [OPTIONS]"],
         flags: &[F_HELP],
         args: &[],
         subcommands: THEME_SUBCOMMANDS,
         examples: &[],
         env_vars: &[],
         exit_codes: &[],
+        completes_git_refs: false,
+    },
+    CommandSpec {
+        name: "doctor",
+        about: "Audit shell integration, palette bridges, and terminal capabilities (0 forks)",
+        usage: &["stride doctor [--json] [--theme <PALETTE>] [--color <WHEN>] [--no-color]"],
+        flags: DOCTOR_FLAGS,
+        args: &[],
+        subcommands: &[],
+        examples: &[
+            ExampleSpec {
+                cmd: "stride doctor",
+                desc: "Render Carbon Canon workstation conformance table",
+            },
+            ExampleSpec {
+                cmd: "stride doctor --json",
+                desc: "Emit canonical stride.doctor.v1 JSON envelope",
+            },
+        ],
+        env_vars: &[],
+        exit_codes: &[
+            ExitSpec {
+                code: EXIT_OK,
+                help: "All applicable checks passed (fail == 0)",
+            },
+            ExitSpec {
+                code: EXIT_NEGATIVE,
+                help: "One or more applicable checks failed (fail > 0)",
+            },
+            ExitSpec {
+                code: EXIT_USAGE,
+                help: "Invalid flags",
+            },
+        ],
         completes_git_refs: false,
     },
     CommandSpec {
@@ -1085,6 +1155,8 @@ const STRIDE_SUBCOMMANDS: &[CommandSpec] = &[
     },
 ];
 
+const DOCTOR_FLAGS: &[FlagSpec] = &[F_JSON, F_THEME, F_COLOR, F_NO_COLOR, F_HELP];
+
 const THEME_EXTRA_FLAGS: &[FlagSpec] = &[
     fl(
         stride_flags::DIR,
@@ -1104,6 +1176,16 @@ const THEME_EXTRA_FLAGS: &[FlagSpec] = &[
         ValueSpec::None,
         "",
         "Preview target paths without writing files",
+        HelpGroup::Option,
+    ),
+    fl(
+        stride_flags::WRITE,
+        "write",
+        None,
+        &[],
+        ValueSpec::None,
+        "",
+        "Write theme slots under ~/.config/collet/theme/ (never overwrites symlinks)",
         HelpGroup::Option,
     ),
 ];
@@ -1153,6 +1235,11 @@ pub(crate) const STRIDE_COMPLETION_SUBS: &[crate::specs::LiteSub] = &[
         name: "theme",
         about: "Manage Sanzo Wada & Carbon Canon theme bridges",
         flag_groups: &[THEME_EXTRA_FLAGS],
+    },
+    crate::specs::LiteSub {
+        name: "doctor",
+        about: "Audit shell integration, palette bridges, and terminal capabilities (0 forks)",
+        flag_groups: &[DOCTOR_FLAGS],
     },
     crate::specs::LiteSub {
         name: "import",

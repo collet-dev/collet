@@ -9,6 +9,7 @@ pub mod bash_lex;
 pub mod complete;
 pub mod complete_card;
 pub mod complete_specs;
+pub mod doctor;
 pub mod drawer;
 pub mod drawer_keymap;
 mod drawer_render;
@@ -39,6 +40,10 @@ pub use complete_card::{CompletionCardOpts, render_completion_card, render_tab_p
 pub use complete_specs::{
     BUILTIN_SPECS, StaticCommandSpec, StaticSpecEntry, UserCommandSpec, collet_completion_specs,
     has_builtin_spec, lookup_collet_completion_spec, lookup_static_spec, parse_user_spec_toml,
+};
+pub use doctor::{
+    AdoptionClass, DoctorCheckV1, DoctorReportV1, DoctorStatus, DoctorSummaryV1, KIND_DOCTOR_V1,
+    build_doctor_envelope, render_doctor_report, score_doctor_checks,
 };
 pub use drawer::{DrawerAction, DrawerCandidate, DrawerKind, DrawerState, render_drawer_grid};
 pub use drawer_keymap::{STRIDE_DRAWER_KEYMAP, drawer_mode_for};
