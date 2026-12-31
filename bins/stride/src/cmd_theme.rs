@@ -414,7 +414,7 @@ mod tests {
 
     use super::*;
     use crate::cli_args::{StrideCmd, parse_stride_args};
-    use crate::{CompleteEnv, HostCtx, TermSnapshot};
+    use crate::{CompleteEnv, HostCtx, ReelDoctorEnv, TermSnapshot};
 
     fn test_env(dir: &std::path::Path) -> StartupEnv {
         StartupEnv {
@@ -436,6 +436,7 @@ mod tests {
                 stride_init: Some("v3:osc133".to_string()),
                 stride_lib: None,
                 collet_theme: Some("strop-copper".to_string()),
+                reel: ReelDoctorEnv::default(),
             },
             host: HostCtx {
                 cols: 120,

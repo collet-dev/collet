@@ -9,6 +9,7 @@
 mod cli_args;
 mod cli_init;
 mod cmd_doctor;
+mod cmd_doctor_reel;
 mod cmd_run;
 mod cmd_theme;
 mod fs_atomic;
@@ -21,6 +22,7 @@ mod wal_query;
 
 use std::env;
 use std::io::{self, Write};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -28,6 +30,8 @@ use collet_cli::{ColorChoice, STRIDE_SPEC, render_help_path, render_version, res
 use collet_index::PromptStyle;
 use collet_schema::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 use collet_term::ColorTier;
+use rustix::fs::{Mode, OFlags, open};
+use rustix::process::getuid;
 use rustix::time::{ClockId, clock_gettime};
 
 use crate::cli_args::{StrideCmd, parse_stride_args};
@@ -59,7 +63,15 @@ impl StrideClock {
     }
 }
 
-/// Terminal & doctor environment strings captured once at startup (`10` fields <= 12).
+/// `reel` environment flags captured once at `#[tauten::startup]` (`3` fields <= 12).
+#[derive(Debug, Clone, Default)]
+pub struct ReelDoctorEnv {
+    pub opt_in: bool,
+    pub disabled: bool,
+    pub runtime_collet_dir: PathBuf,
+}
+
+/// Terminal & doctor environment strings captured once at startup (`11` fields <= 12).
 #[derive(Debug, Clone)]
 pub struct TermSnapshot {
     pub no_color: bool,
@@ -72,6 +84,7 @@ pub struct TermSnapshot {
     pub stride_init: Option<String>,
     pub stride_lib: Option<String>,
     pub collet_theme: Option<String>,
+    pub reel: ReelDoctorEnv,
 }
 
 /// Host & badge context captured at startup (`8` fields <= 12).
@@ -145,6 +158,15 @@ fn capture_startup_env() -> StartupEnv {
         .ok()
         .filter(|s| !s.is_empty());
     let stride_lib = env::var("STRIDE_LIB").ok().filter(|s| !s.is_empty());
+    let runtime_collet_dir = match env::var("XDG_RUNTIME_DIR").ok().filter(|s| !s.is_empty()) {
+        Some(rt) => PathBuf::from(rt).join("collet"),
+        None => PathBuf::from(format!("/dev/shm/collet-{}", getuid().as_raw())),
+    };
+    let reel = ReelDoctorEnv {
+        opt_in: env::var("COLLET_REEL").ok().as_deref() == Some("1"),
+        disabled: env::var("COLLET_NO_REEL").ok().as_deref() == Some("1"),
+        runtime_collet_dir,
+    };
     let term = TermSnapshot {
         no_color: env::var_os("NO_COLOR").is_some(),
         term: env::var("TERM").ok(),
@@ -162,6 +184,7 @@ fn capture_startup_env() -> StartupEnv {
         stride_init,
         stride_lib,
         collet_theme,
+        reel,
     };
     let cols = env::var("COLUMNS")
         .ok()
@@ -305,7 +328,12 @@ fn exit_from(code: i32) -> ExitCode {
     ExitCode::from(u8::try_from(code).unwrap_or(1))
 }
 
-fn dispatch(args: &[String], env_snap: &StartupEnv, clock: StrideClock) -> i32 {
+fn dispatch(
+    args: &[String],
+    env_snap: &StartupEnv,
+    clock: StrideClock,
+    reel_dir_fd: Option<BorrowedFd<'_>>,
+) -> i32 {
     let cmd = match parse_stride_args(args) {
         Ok(c) => c,
         Err(err) => {
@@ -345,7 +373,7 @@ fn dispatch(args: &[String], env_snap: &StartupEnv, clock: StrideClock) -> i32 {
         StrideCmd::Pick(c) => run_pick(env_snap, &c, clock),
         StrideCmd::Complete(c) => run_complete(env_snap, &c),
         StrideCmd::Theme(c) => run_theme(env_snap, &c),
-        StrideCmd::Doctor(c) => run_doctor(env_snap, &c, clock),
+        StrideCmd::Doctor(c) => run_doctor(env_snap, &c, clock, reel_dir_fd),
         StrideCmd::Import(c) => run_import(env_snap, &c, clock).map(|()| EXIT_OK),
         StrideCmd::Init(c) => {
             let script = render_bash_init(&InitBashOpts {
@@ -371,9 +399,29 @@ fn dispatch(args: &[String], env_snap: &StartupEnv, clock: StrideClock) -> i32 {
 }
 
 #[tauten::startup]
+fn open_optional_dir_ro(path: &Path) -> Option<OwnedFd> {
+    open(
+        path,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC | OFlags::NOFOLLOW,
+        Mode::empty(),
+    )
+    .ok()
+}
+
+#[tauten::startup]
 fn main() -> ExitCode {
     let clock = StrideClock::mint();
     let env_snap = capture_startup_env();
     let args: Vec<String> = env::args().skip(1).collect();
-    exit_from(dispatch(&args, &env_snap, clock))
+    let reel_dir_fd = if args.first().map(String::as_str) == Some("doctor") {
+        open_optional_dir_ro(&env_snap.term.reel.runtime_collet_dir)
+    } else {
+        None
+    };
+    exit_from(dispatch(
+        &args,
+        &env_snap,
+        clock,
+        reel_dir_fd.as_ref().map(AsFd::as_fd),
+    ))
 }

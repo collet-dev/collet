@@ -5,6 +5,7 @@
 //! and all files are read via `rustix::fs` bounded helpers.
 
 use std::io::{self, Write};
+use std::os::fd::BorrowedFd;
 use std::path::{Path, PathBuf};
 
 use collet_cli::ColorChoice;
@@ -16,6 +17,7 @@ use collet_schema::{EXIT_NEGATIVE, EXIT_OK, to_canonical_json};
 use collet_term::ColorTier;
 
 use crate::cli_args::DoctorArgs;
+use crate::cmd_doctor_reel::check_reel;
 use crate::cmd_run::resolve_theme;
 use crate::fs_atomic::{is_readable_file, path_exists_lstat};
 use crate::git_probe::read_string_bounded;
@@ -31,9 +33,10 @@ pub fn run_doctor(
     env_snap: &StartupEnv,
     args: &DoctorArgs,
     clock: StrideClock,
+    reel_dir_fd: Option<BorrowedFd<'_>>,
 ) -> Result<i32, String> {
     let (tokens, tier) = resolve_theme(env_snap, args.palette, args.color, args.no_color);
-    let report = collect_doctor_report(env_snap, tokens.id.canonical_name());
+    let report = collect_doctor_report(env_snap, tokens.id.canonical_name(), reel_dir_fd);
     let exit_code = if report.summary.fail == 0 {
         EXIT_OK
     } else {
@@ -60,7 +63,11 @@ pub fn run_doctor(
 
 /// Collect all workstation checks without forking any subprocess.
 #[must_use]
-pub fn collect_doctor_report(env_snap: &StartupEnv, palette_name: &str) -> DoctorReportV1 {
+pub fn collect_doctor_report(
+    env_snap: &StartupEnv,
+    palette_name: &str,
+    reel_dir_fd: Option<BorrowedFd<'_>>,
+) -> DoctorReportV1 {
     let cfg = &env_snap.term.config_dir;
     let tmux_xdg = cfg.join("tmux").join("tmux.conf");
     let tmux_path = if path_exists_lstat(&tmux_xdg) {
@@ -71,6 +78,7 @@ pub fn collect_doctor_report(env_snap: &StartupEnv, palette_name: &str) -> Docto
     let checks = vec![
         check_stride_init(env_snap),
         check_libstride(env_snap),
+        check_reel(env_snap, reel_dir_fd),
         check_theme_env(env_snap),
         check_theme_dir(env_snap),
         check_git_config(env_snap),
@@ -469,11 +477,13 @@ fn check_optional_palette_cfg(
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::os::fd::AsFd;
 
+    use rustix::fs::{Mode, OFlags, open};
     use tempfile::TempDir;
 
     use super::*;
-    use crate::{CompleteEnv, HostCtx, TermSnapshot};
+    use crate::{CompleteEnv, HostCtx, ReelDoctorEnv, TermSnapshot};
 
     fn synth_env(dir: &Path, init: Option<&str>) -> StartupEnv {
         let cfg = dir.join(".config");
@@ -496,6 +506,11 @@ mod tests {
                 stride_init: init.map(str::to_string),
                 stride_lib: None,
                 collet_theme: Some("strop-copper".to_string()),
+                reel: ReelDoctorEnv {
+                    opt_in: false,
+                    disabled: false,
+                    runtime_collet_dir: dir.join("runtime").join("collet"),
+                },
             },
             host: HostCtx {
                 cols: 100,
@@ -532,17 +547,59 @@ mod tests {
         )
         .expect("seed gitconfig");
 
-        let report = collect_doctor_report(&env_snap, "strop-copper");
+        let report = collect_doctor_report(&env_snap, "strop-copper", None);
         assert_eq!(report.summary.fail, 0, "expected 0 failures: {report:?}");
-        assert_eq!(report.summary.skip, 6, "6 optional tools must Skip");
+        assert_eq!(report.summary.skip, 7, "7 optional checks must Skip");
 
         let yazi_dir = env_snap.term.config_dir.join("yazi");
         fs::create_dir_all(&yazi_dir).expect("mkdir yazi");
         fs::write(yazi_dir.join("theme.toml"), "fg = \"#e08a52\"\n").expect("seed yazi");
-        let drifted = collect_doctor_report(&env_snap, "strop-copper");
+        let drifted = collect_doctor_report(&env_snap, "strop-copper", None);
         assert_eq!(drifted.summary.fail, 1);
         assert!(drifted.checks.iter().any(|c| {
             c.id == "yazi_theme" && c.status == DoctorStatus::Fail && c.detail.contains("#e08a52")
+        }));
+    }
+
+    #[test]
+    fn doctor_checks_reel_skip_active_ok_and_missing_init_fail() {
+        let tmp = TempDir::new().expect("tempdir");
+
+        // 1. Fail when COLLET_REEL=1 without COLLET_STRIDE_INIT=v3:osc133*
+        let mut no_init = synth_env(tmp.path(), None);
+        no_init.term.reel.opt_in = true;
+        let fail_rep = collect_doctor_report(&no_init, "strop-copper", None);
+        assert!(fail_rep.checks.iter().any(|c| {
+            c.id == "reel" && c.status == DoctorStatus::Fail && c.detail.contains("v3:osc133")
+        }));
+
+        // 2. Ok with active ring(s) and summed queries_served
+        let rt = tmp.path().join("rt");
+        fs::create_dir_all(rt.join("reel-34819")).expect("mkdir ring 1");
+        fs::create_dir_all(rt.join("reel-34820")).expect("mkdir ring 2");
+        fs::write(
+            rt.join("reel-34819/stats.json"),
+            r#"{"schema":"reel.stats.v1","tty_nr":34819,"blocks_recorded":3,"queries_served":5,"total_bytes":100}"#,
+        )
+        .expect("stats 1");
+        fs::write(
+            rt.join("reel-34820/stats.json"),
+            r#"{"schema":"reel.stats.v1","tty_nr":34820,"blocks_recorded":1,"queries_served":2,"total_bytes":40}"#,
+        )
+        .expect("stats 2");
+        let dir_fd = open(
+            &rt,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .expect("open rt");
+        let ok_env = synth_env(tmp.path(), Some("v3:osc133"));
+        let ok_rep = collect_doctor_report(&ok_env, "strop-copper", Some(dir_fd.as_fd()));
+        assert!(ok_rep.checks.iter().any(|c| {
+            c.id == "reel"
+                && c.status == DoctorStatus::Ok
+                && c.detail.contains("2 active ring(s)")
+                && c.detail.contains("7 queries_served")
         }));
     }
 }

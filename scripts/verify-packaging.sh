@@ -2,11 +2,11 @@
 # Dual-Home packaging & ELF ABI verification gate (RFC-0001 §5.1, Issue #5).
 #
 # Verifies:
-# 1. Static `x86_64-unknown-linux-musl` binaries (`gauge`, `seam`, `stride`) have
+# 1. Static `x86_64-unknown-linux-musl` binaries (`gauge`, `seam`, `stride`, `reel`) have
 #    ZERO `PT_INTERP` dynamic interpreter segments.
 # 2. `libstride.so` (`stride-builtin`) exports strictly `{stride_builtin, stride_struct}`,
-#    sets SONAME `libstride.so`, links only allowed baseline system libraries, and stays
-#    within the configured glibc symbol version ceiling (default `2.28`).
+#    sets SONAME `libstride.so`, links only allowed baseline system libraries, stays
+#    <= 512 KiB, and stays within the configured glibc symbol version ceiling (default `2.28`).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -151,12 +151,12 @@ if [[ -n "$VERIFY_LIBSTRIDE_SO" ]]; then
 fi
 
 if (( RUN_MUSL == 1 )); then
-  echo "==> Building static x86_64-unknown-linux-musl binaries (gauge, seam, stride)"
+  echo "==> Building static x86_64-unknown-linux-musl binaries (gauge, seam, stride, reel)"
   RUSTFLAGS="${RUSTFLAGS:-} -C target-feature=+crt-static" \
     cargo build --release --locked \
       --target x86_64-unknown-linux-musl \
-      -p gauge -p seam -p stride
-  for bin in gauge seam stride; do
+      -p gauge -p seam -p stride -p reel
+  for bin in gauge seam stride reel; do
     check_static_binary "$ROOT/target/x86_64-unknown-linux-musl/release/$bin"
   done
 fi
@@ -168,6 +168,12 @@ if (( RUN_LIBSTRIDE == 1 )); then
   dst_so="$ROOT/target/x86_64-unknown-linux-gnu/release/libstride.so"
   cp -f "$src_so" "$dst_so"
   check_libstride_abi "$dst_so"
+  so_bytes="$(stat -c%s "$dst_so")"
+  if (( so_bytes > 524288 )); then
+    echo "FAIL: libstride.so size ${so_bytes} bytes exceeds 512 KiB (524288 bytes) budget" >&2
+    exit 1
+  fi
+  echo "OK: libstride.so size ${so_bytes} bytes <= 524288 bytes (512 KiB)"
 fi
 
 echo "scripts/verify-packaging.sh: PASSED"

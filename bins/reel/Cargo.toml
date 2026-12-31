@@ -1,0 +1,25 @@
+[package]
+name = "reel"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Above-shell zero-emulation PTY transcript relay and command output recall."
+
+[lints]
+workspace = true
+
+[dependencies]
+collet-cli.workspace = true
+collet-reel.workspace = true
+collet-schema.workspace = true
+collet-term.workspace = true
+rustix.workspace = true
+serde_json.workspace = true
+signal-hook.workspace = true
+tauten.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

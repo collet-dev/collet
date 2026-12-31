@@ -1238,6 +1238,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "reel"
+version = "0.4.0"
+dependencies = [
+ "collet-cli",
+ "collet-reel",
+ "collet-schema",
+ "collet-term",
+ "rustix",
+ "serde_json",
+ "signal-hook",
+ "tauten",
+ "tempfile",
+]
+
+[[package]]
 name = "regex-automata"
 version = "0.4.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"

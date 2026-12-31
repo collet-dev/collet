@@ -394,6 +394,19 @@ fn parse_bare_token<'a>(
     Ok(StepOutcome::Continue(idx.saturating_add(1)))
 }
 
+fn is_negative_int_positional(active: &CommandSpec, tok: &str) -> bool {
+    if active.args.is_empty() {
+        return false;
+    }
+    let Some(rest) = tok.strip_prefix('-') else {
+        return false;
+    };
+    let Some(first_ch) = rest.chars().next() else {
+        return false;
+    };
+    rest.bytes().all(|b| b.is_ascii_digit()) && match_short(first_ch, active.flags).is_none()
+}
+
 /// Parse `argv` (excluding `argv[0]`) against declarative `spec`.
 ///
 /// Never panics for any `argv` input (RFC-0011 §3 Totality).
@@ -414,7 +427,8 @@ pub fn parse(spec: &CommandSpec, argv: &[String]) -> Result<ParseAction, UsageEr
         }
         let step = if tok.starts_with("--") {
             parse_long_token(spec.name, active, argv, idx, tok, &mut parsed)?
-        } else if tok.starts_with('-') && tok.len() > 1 {
+        } else if tok.starts_with('-') && tok.len() > 1 && !is_negative_int_positional(active, tok)
+        {
             parse_short_cluster(spec.name, active, argv, idx, tok, &mut parsed)?
         } else {
             parse_bare_token(spec, &mut active, argv, idx, tok, &mut parsed)?
@@ -434,7 +448,7 @@ mod tests {
 
     use super::*;
     use crate::error::levenshtein;
-    use crate::specs::{ALL_SPECS, GAUGE_SPEC, SEAM_SPEC, STRIDE_SPEC};
+    use crate::specs::{ALL_SPECS, GAUGE_SPEC, REEL_SPEC, SEAM_SPEC, STRIDE_SPEC};
 
     fn args(xs: &[&str]) -> Vec<String> {
         xs.iter().map(|s| (*s).to_string()).collect()
@@ -515,6 +529,8 @@ mod tests {
                 ],
             ),
             (&STRIDE_SPEC, &["jump", "query", "collet", "--json"]),
+            (&REEL_SPEC, &["out", "-2", "--raw"]),
+            (&REEL_SPEC, &["last", "-n", "3", "--strip"]),
         ];
 
         for &(spec, raw) in cases {

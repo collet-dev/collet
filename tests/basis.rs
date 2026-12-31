@@ -391,7 +391,7 @@ fn basis_b2_tier1_cardinality_borrowed_giants_and_closure_audit() {
         tier1, expected_tier1,
         "Tier 1 must be exactly {{gauge, seam, stride, reel}}"
     );
-    assert_eq!(tools["reel"].status, MilestoneStatus::PlannedM9);
+    assert_eq!(tools["reel"].status, MilestoneStatus::Shipped);
 
     for giant in [
         "rg",
@@ -562,8 +562,8 @@ fn basis_b2_bfs_reachability_proves_18_at_m7_and_26_at_m9() {
     }
 
     assert_eq!(
-        m7_pass_count, 24,
-        "expected exactly 24 BFS-reachable shipped tasks (M8 v0.4.0)"
+        m7_pass_count, 26,
+        "expected all 26 BFS-reachable shipped tasks (M9 v0.5.0)"
     );
     assert_eq!(
         m9_pass_count, 26,
@@ -586,7 +586,7 @@ fn basis_b2_tier1_irredundancy_every_tier1_tool_is_strictly_necessary() {
                     task.max_k,
                     &tools,
                     &ops,
-                    MilestoneStatus::PlannedM9,
+                    MilestoneStatus::Shipped,
                     Some(tier1_tool),
                 )
                 .is_none()
@@ -596,7 +596,7 @@ fn basis_b2_tier1_irredundancy_every_tier1_tool_is_strictly_necessary() {
 
         assert!(
             !broken.is_empty(),
-            "Tier 1 irredundancy violated: removing '{tier1_tool}' left all 26 tasks reachable!"
+            "Tier 1 irredundancy violated: removing '{tier1_tool}' left all 26 shipped tasks reachable!"
         );
     }
 }

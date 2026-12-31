@@ -34,12 +34,12 @@ jobs:
         run: |
           bash scripts/verify-packaging.sh --musl-only
           mkdir -p dist/collet-musl
-          for b in gauge seam stride; do
+          for b in gauge seam stride reel; do
             cp "target/x86_64-unknown-linux-musl/release/$b" "dist/collet-musl/$b"
             strip "dist/collet-musl/$b"
             chmod 0755 "dist/collet-musl/$b"
           done
-          tar -C dist/collet-musl -czf "dist/collet-${RELEASE_TAG}-x86_64-unknown-linux-musl.tar.gz" gauge seam stride
+          tar -C dist/collet-musl -czf "dist/collet-${RELEASE_TAG}-x86_64-unknown-linux-musl.tar.gz" gauge seam stride reel
       - uses: actions/upload-artifact@v4
         with:
           name: musl-tarball
@@ -94,5 +94,5 @@ jobs:
           else
             gh release create "$RELEASE_TAG" *.tar.gz SHA256SUMS \
               --title "Collet ${RELEASE_TAG}" \
-              --notes "Static x86_64-unknown-linux-musl binaries (gauge, seam, stride) and glibc <= 2.28 Bash 5.x loadable builtin (libstride.so), verified under Tauten v2.11.1 and Lean 4."
+              --notes "Static x86_64-unknown-linux-musl binaries (gauge, seam, stride, reel) and glibc <= 2.28 Bash 5.x loadable builtin (libstride.so), verified under Tauten v2.11.1 and Lean 4."
           fi

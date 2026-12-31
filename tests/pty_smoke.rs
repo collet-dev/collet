@@ -2666,6 +2666,8 @@ fn stride_doctor_json_skip_neutrality_and_theme_adopt_symlink_refusal() {
         .args(["doctor", "--json"])
         .env("HOME", td.path())
         .env("XDG_CONFIG_HOME", &cfg_dir)
+        .env("XDG_RUNTIME_DIR", td.path().join("rt"))
+        .env_remove("COLLET_REEL")
         .env("COLLET_STRIDE_INIT", "v3:osc133")
         .env("COLLET_THEME", "strop-copper")
         .env("COLORTERM", "truecolor")
@@ -2683,7 +2685,7 @@ fn stride_doctor_json_skip_neutrality_and_theme_adopt_symlink_refusal() {
     assert_eq!(env_ok["tool"], "stride");
     assert_eq!(env_ok["kind"], "stride.doctor.v1");
     assert_eq!(env_ok["data"]["summary"]["fail"], 0);
-    assert_eq!(env_ok["data"]["summary"]["skip"], 5);
+    assert_eq!(env_ok["data"]["summary"]["skip"], 6);
 
     // 4. Stale #e08a52 drift in yazi/theme.toml triggers Fail & exit 1 (EXIT_NEGATIVE).
     let yazi_dir = cfg_dir.join("yazi");
@@ -2693,6 +2695,8 @@ fn stride_doctor_json_skip_neutrality_and_theme_adopt_symlink_refusal() {
         .args(["doctor", "--json"])
         .env("HOME", td.path())
         .env("XDG_CONFIG_HOME", &cfg_dir)
+        .env("XDG_RUNTIME_DIR", td.path().join("rt"))
+        .env_remove("COLLET_REEL")
         .env("COLLET_STRIDE_INIT", "v3:osc133")
         .env("COLLET_THEME", "strop-copper")
         .env("COLORTERM", "truecolor")
@@ -3285,5 +3289,481 @@ fn m8_seam_locations_rg_cargo_lake_nul_handoff_and_stride_verbs() {
         bash_out.status.success(),
         "bash -n rejected stride init bash --verbs: {}",
         String::from_utf8_lossy(&bash_out.stderr)
+    );
+}
+
+fn reel_bin_path() -> std::path::PathBuf {
+    static PATH: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| {
+        let mut exe = std::env::current_exe().expect("current_exe");
+        exe.pop();
+        if exe.file_name().is_some_and(|n| n == "deps") {
+            exe.pop();
+        }
+        let bin = exe.join("reel");
+        if !bin.exists() {
+            let status = std::process::Command::new(env!("CARGO"))
+                .args(["build", "--locked", "-p", "reel", "--bin", "reel"])
+                .status()
+                .expect("invoke cargo build -p reel");
+            assert!(status.success(), "cargo build -p reel failed");
+        }
+        bin
+    })
+    .clone()
+}
+
+fn wait_for_pty_marker_from(
+    rx: &Receiver<Vec<u8>>,
+    captured: &mut Vec<u8>,
+    start_offset: usize,
+    marker: &[u8],
+    timeout: Duration,
+) -> usize {
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if let Some(pos) = captured[start_offset..]
+            .windows(marker.len())
+            .position(|w| w == marker)
+        {
+            return start_offset + pos + marker.len();
+        }
+        let rem = deadline.saturating_duration_since(Instant::now());
+        if let Ok(chunk) = rx.recv_timeout(rem.min(Duration::from_millis(100))) {
+            captured.extend_from_slice(&chunk);
+        }
+    }
+    panic!(
+        "timed out waiting for PTY marker {:?}; captured tail: {:?}",
+        String::from_utf8_lossy(marker),
+        String::from_utf8_lossy(&captured[captured.len().saturating_sub(1024)..])
+    );
+}
+
+#[test]
+fn reel_pty_relay_captures_blocks_diffs_runs_extracts_locs_redacts_and_cleans_up() {
+    let reel = reel_bin_path();
+    let stride = stride_bin_path();
+    let seam = seam_bin_path();
+
+    let td = TempDir::new().expect("tempdir");
+    let xdg_runtime = td.path().join("rt");
+    let out_dir = td.path().join("out");
+    std::fs::create_dir_all(&xdg_runtime).expect("mkdir rt");
+    std::fs::create_dir_all(&out_dir).expect("mkdir out");
+
+    let bin_dir = reel.parent().expect("bin dir");
+    let orig_path = std::env::var("PATH").unwrap_or_default();
+    let path_env = format!("{}:{orig_path}", bin_dir.display());
+
+    let pty_system = native_pty_system();
+    let pair = pty_system
+        .openpty(PtySize {
+            rows: 30,
+            cols: 120,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .expect("openpty reel");
+
+    let mut cmd = CommandBuilder::new(&reel);
+    cmd.args(["exec", "--", "/bin/bash", "--noprofile", "--norc"]);
+    cmd.env("HOME", td.path());
+    cmd.env("XDG_RUNTIME_DIR", &xdg_runtime);
+    cmd.env("XDG_CONFIG_HOME", td.path().join("cfg"));
+    cmd.env("STRIDE_DB", td.path().join("stride.sqlite"));
+    cmd.env("STRIDE_INDEX", td.path().join("stride.bin"));
+    cmd.env("STRIDE_DISABLE_BUILTIN", "1");
+    cmd.env("TERM", "xterm-256color");
+    cmd.env("COLORTERM", "truecolor");
+    cmd.env("PATH", &path_env);
+    cmd.env("OUT", &out_dir);
+    cmd.env("REEL_BIN", &reel);
+    cmd.env("STRIDE_BIN", &stride);
+    cmd.env("SEAM_BIN", &seam);
+    cmd.env_remove("COLLET_NO_REEL");
+    cmd.env_remove("COLLET_REEL_KEY");
+    cmd.env_remove("COLLET_REEL_NONCE");
+
+    let mut child = pair.slave.spawn_command(cmd).expect("spawn reel exec");
+    drop(pair.slave);
+
+    let mut reader = pair.master.try_clone_reader().expect("clone reader");
+    let mut writer = pair.master.take_writer().expect("take writer");
+    let (tx, rx) = mpsc::channel::<Vec<u8>>();
+    let reader_handle = std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        loop {
+            match reader.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    if tx.send(buf[..n].to_vec()).is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+
+    let mut pty_bytes = Vec::new();
+    let mut cursor: usize = 0;
+    // Wait for initial bash prompt before sending commands.
+    cursor = wait_for_pty_marker_from(&rx, &mut pty_bytes, cursor, b"$ ", Duration::from_secs(5));
+
+    let send_and_wait_prompt = |w: &mut Box<dyn Write + Send>,
+                                line: &str,
+                                tag: &str,
+                                buf: &mut Vec<u8>,
+                                cur: &mut usize| {
+        let full = format!("{line}; printf '%s%s\\n' '{tag}' '_OK'\r");
+        w.write_all(full.as_bytes()).expect("write cmd");
+        w.flush().expect("flush");
+        let expected = format!("{tag}_OK");
+        *cur =
+            wait_for_pty_marker_from(&rx, buf, *cur, expected.as_bytes(), Duration::from_secs(10));
+        // Wait for OSC 133;B prompt end, proving 133;D already fired and sealed the block!
+        *cur =
+            wait_for_pty_marker_from(&rx, buf, *cur, b"\x1b]133;B\x1b\\", Duration::from_secs(10));
+    };
+
+    // 0. Initialize stride bash integration (captures & unsets COLLET_REEL_NONCE) + ignorespace
+    send_and_wait_prompt(
+        &mut writer,
+        r#"eval "$("$STRIDE_BIN" init bash)"; HISTCONTROL=ignorespace; test -z "${COLLET_REEL_NONCE:-}""#,
+        "M9_INIT",
+        &mut pty_bytes,
+        &mut cursor,
+    );
+
+    // 1. Two distinct commands -> reel last, reel out -2/-1, seam --inline diff, reel list --jsonl
+    send_and_wait_prompt(
+        &mut writer,
+        r#"printf 'alpha\ncommon\n'"#,
+        "M9_S1A",
+        &mut pty_bytes,
+        &mut cursor,
+    );
+    send_and_wait_prompt(
+        &mut writer,
+        r#"printf 'beta\ncommon\n'"#,
+        "M9_S1B",
+        &mut pty_bytes,
+        &mut cursor,
+    );
+    send_and_wait_prompt(
+        &mut writer,
+        r#""$REEL_BIN" last > "$OUT/last.txt"; "$REEL_BIN" out -2 > "$OUT/m2.txt"; "$REEL_BIN" out -1 > "$OUT/m1.txt"; "$SEAM_BIN" --inline --no-color <("$REEL_BIN" out -2) <("$REEL_BIN" out -1) > "$OUT/diff.txt"; "$REEL_BIN" list --jsonl > "$OUT/list.jsonl""#,
+        "M9_S1V",
+        &mut pty_bytes,
+        &mut cursor,
+    );
+
+    // 2. Rust/Lean diagnostic -> reel locs --jsonl | stride pick --jsonl --filter demo --show path,line,text
+    send_and_wait_prompt(
+        &mut writer,
+        r#"printf 'src/demo.rs:42:7: error: boom\n'"#,
+        "M9_S2D",
+        &mut pty_bytes,
+        &mut cursor,
+    );
+    send_and_wait_prompt(
+        &mut writer,
+        r#""$REEL_BIN" locs --jsonl | "$STRIDE_BIN" pick --jsonl --filter demo --show path,line,text > "$OUT/loc.jsonl""#,
+        "M9_S2V",
+        &mut pty_bytes,
+        &mut cursor,
+    );
+
+    // 3. Colored secret redaction (raw secret never in output or tmpfs!)
+    send_and_wait_prompt(
+        &mut writer,
+        r#"printf '\033[32m%s\033[0m\n' ghp_1234567890abcdef1234567890abcdef1234"#,
+        "M9_S3S",
+        &mut pty_bytes,
+        &mut cursor,
+    );
+    send_and_wait_prompt(
+        &mut writer,
+        r#""$REEL_BIN" last > "$OUT/redacted.txt""#,
+        "M9_S3V",
+        &mut pty_bytes,
+        &mut cursor,
+    );
+
+    // Verify raw secret never appears anywhere inside tmpfs runtime dir!
+    let collet_rt = xdg_runtime.join("collet");
+    for entry in std::fs::read_dir(&collet_rt).expect("read collet rt") {
+        let p = entry.expect("entry").path();
+        for sub in [
+            p.join("index.jsonl"),
+            p.join("stats.json"),
+            p.join("session.json"),
+        ] {
+            if let Ok(raw) = std::fs::read(&sub) {
+                assert!(
+                    !raw.windows(b"ghp_1234567890".len())
+                        .any(|w| w == b"ghp_1234567890"),
+                    "raw secret leaked into {}",
+                    sub.display()
+                );
+            }
+        }
+        if let Ok(blocks) = std::fs::read_dir(p.join("blocks")) {
+            for bf in blocks {
+                let bp = bf.expect("block entry").path();
+                let raw = std::fs::read(&bp).expect("read block raw");
+                assert!(
+                    !raw.windows(b"ghp_1234567890".len())
+                        .any(|w| w == b"ghp_1234567890"),
+                    "raw secret leaked into block {}",
+                    bp.display()
+                );
+            }
+        }
+    }
+
+    // 4. ignorespace command must NOT be recorded
+    send_and_wait_prompt(
+        &mut writer,
+        r#" echo SECRET_SPACE_CMD"#,
+        "M9_S4I",
+        &mut pty_bytes,
+        &mut cursor,
+    );
+    send_and_wait_prompt(
+        &mut writer,
+        r#""$REEL_BIN" list --jsonl > "$OUT/after_space.jsonl"; "$REEL_BIN" last > "$OUT/after_space_last.txt""#,
+        "M9_S4V",
+        &mut pty_bytes,
+        &mut cursor,
+    );
+
+    // 5. AltScreen exclusion alongside normal output
+    send_and_wait_prompt(
+        &mut writer,
+        r#"printf 'KEEP_BEFORE\033[?1049hALT_JUNK\033[?1049lKEEP_AFTER\n'"#,
+        "M9_S5A",
+        &mut pty_bytes,
+        &mut cursor,
+    );
+    send_and_wait_prompt(
+        &mut writer,
+        r#""$REEL_BIN" last > "$OUT/alt.txt""#,
+        "M9_S5V",
+        &mut pty_bytes,
+        &mut cursor,
+    );
+
+    // 6. Forged unmarked OSC 133;C / 133;D (remote ssh simulation) must NOT split outer block
+    send_and_wait_prompt(
+        &mut writer,
+        r#"printf 'OUTER_PRE\033]133;C\033\\FORGED_INNER\033]133;D;0\033\\OUTER_POST\n'"#,
+        "M9_S6F",
+        &mut pty_bytes,
+        &mut cursor,
+    );
+    send_and_wait_prompt(
+        &mut writer,
+        r#""$REEL_BIN" last > "$OUT/forged.txt""#,
+        "M9_S6V",
+        &mut pty_bytes,
+        &mut cursor,
+    );
+
+    // 7. reel status --json + stride doctor --json + clean exit
+    send_and_wait_prompt(
+        &mut writer,
+        r#""$REEL_BIN" status --json > "$OUT/status.json"; "$STRIDE_BIN" doctor --json > "$OUT/doctor.json""#,
+        "M9_S7S",
+        &mut pty_bytes,
+        &mut cursor,
+    );
+    writer.write_all(b"exit 0\r").expect("send exit");
+    writer.flush().expect("flush exit");
+
+    let status = wait_for_exit(
+        &mut *child,
+        &rx,
+        &mut pty_bytes,
+        Instant::now() + Duration::from_secs(10),
+    )
+    .expect("reel exit");
+    assert!(status.success(), "reel exited non-zero: {status:?}");
+    drop(writer);
+    let _ = reader_handle.join();
+
+    // Assert Step 1 outputs
+    let last_txt = std::fs::read_to_string(out_dir.join("last.txt")).expect("last.txt");
+    let m2_txt = std::fs::read_to_string(out_dir.join("m2.txt")).expect("m2.txt");
+    let m1_txt = std::fs::read_to_string(out_dir.join("m1.txt")).expect("m1.txt");
+    let diff_txt = std::fs::read_to_string(out_dir.join("diff.txt")).expect("diff.txt");
+    let list_jsonl = std::fs::read_to_string(out_dir.join("list.jsonl")).expect("list.jsonl");
+    assert!(
+        last_txt.contains("beta") && last_txt.contains("common"),
+        "last={last_txt:?}"
+    );
+    assert!(
+        m2_txt.contains("alpha") && m2_txt.contains("common"),
+        "m2={m2_txt:?}"
+    );
+    assert_eq!(m1_txt, last_txt);
+    assert!(
+        diff_txt.contains("-alpha") && diff_txt.contains("+beta"),
+        "zero-re-run seam diff missing changes: {diff_txt:?}"
+    );
+    let list_recs: Vec<serde_json::Value> = list_jsonl
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| serde_json::from_str(l).expect("valid reel.block.v1 jsonl"))
+        .collect();
+    assert!(list_recs.len() >= 2, "expected >= 2 blocks in list");
+    assert!(
+        list_recs.iter().all(|v| v["schema"] == "reel.block.v1"),
+        "expected reel.block.v1 schema on every record: {list_recs:?}"
+    );
+
+    // Assert Step 2 loc pipeline
+    let loc_line = std::fs::read_to_string(out_dir.join("loc.jsonl")).expect("loc.jsonl");
+    let loc_val: serde_json::Value =
+        serde_json::from_str(loc_line.trim()).expect("valid collet.loc.v1");
+    assert_eq!(loc_val["schema"], "collet.loc.v1");
+    assert_eq!(loc_val["path"], "src/demo.rs");
+    assert_eq!(loc_val["line"], 42);
+    assert_eq!(loc_val["col"], 7);
+    assert_eq!(loc_val["text"], "boom");
+
+    // Assert Step 3 redaction
+    let redacted = std::fs::read_to_string(out_dir.join("redacted.txt")).expect("redacted.txt");
+    assert!(
+        redacted.contains("<REDACTED>"),
+        "expected <REDACTED>: {redacted:?}"
+    );
+    assert!(
+        !redacted.contains("ghp_1234567890"),
+        "raw secret leaked: {redacted:?}"
+    );
+
+    // Assert Step 4 ignorespace drop
+    let after_space =
+        std::fs::read_to_string(out_dir.join("after_space.jsonl")).expect("after_space.jsonl");
+    let after_space_last =
+        std::fs::read_to_string(out_dir.join("after_space_last.txt")).expect("after_space_last");
+    assert!(
+        !after_space.contains("SECRET_SPACE_CMD") && !after_space_last.contains("SECRET_SPACE_CMD"),
+        "ignorespace command leaked into ring!"
+    );
+
+    // Assert Step 5 AltScreen exclusion
+    let alt_txt = std::fs::read_to_string(out_dir.join("alt.txt")).expect("alt.txt");
+    assert!(
+        alt_txt.contains("KEEP_BEFORE") && alt_txt.contains("KEEP_AFTER"),
+        "normal bytes missing around alt-screen: {alt_txt:?}"
+    );
+    assert!(
+        !alt_txt.contains("ALT_JUNK"),
+        "alt-screen traffic leaked into block: {alt_txt:?}"
+    );
+
+    // Assert Step 6 forged OSC 133 immunity
+    let forged_txt = std::fs::read_to_string(out_dir.join("forged.txt")).expect("forged.txt");
+    assert!(
+        forged_txt.contains("OUTER_PRE")
+            && forged_txt.contains("FORGED_INNER")
+            && forged_txt.contains("OUTER_POST"),
+        "forged unmarked OSC 133 broke outer block: {forged_txt:?}"
+    );
+
+    // Assert Step 7 status telemetry & stride doctor
+    let status_val: serde_json::Value = serde_json::from_str(
+        std::fs::read_to_string(out_dir.join("status.json"))
+            .expect("status.json")
+            .trim(),
+    )
+    .expect("valid status json");
+    assert_eq!(status_val["tool"], "reel");
+    assert_eq!(status_val["kind"], "reel.status.v1");
+    let queries_served = status_val["data"]["queries_served"]
+        .as_u64()
+        .expect("queries_served u64");
+    assert!(
+        queries_served >= 4,
+        "expected queries_served >= 4, got {queries_served}"
+    );
+
+    let doctor_val: serde_json::Value = serde_json::from_str(
+        std::fs::read_to_string(out_dir.join("doctor.json"))
+            .expect("doctor.json")
+            .trim(),
+    )
+    .expect("valid doctor json");
+    let reel_check = doctor_val["data"]["checks"]
+        .as_array()
+        .expect("checks array")
+        .iter()
+        .find(|c| c["id"] == "reel")
+        .expect("reel doctor check");
+    assert_eq!(
+        reel_check["status"], "ok",
+        "doctor reel check: {reel_check}"
+    );
+
+    // Assert complete tmpfs cleanup on exit
+    let remaining_rings: Vec<_> = std::fs::read_dir(&collet_rt)
+        .expect("read collet rt post-exit")
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().starts_with("reel-"))
+        .collect();
+    assert!(
+        remaining_rings.is_empty(),
+        "stale reel-* ring directory survived exit: {remaining_rings:?}"
+    );
+}
+
+#[test]
+fn reel_no_reel_kill_switch_and_plain_shell_fallback() {
+    use std::process::Command;
+
+    let reel = reel_bin_path();
+    let td = TempDir::new().expect("tempdir");
+    let xdg_runtime = td.path().join("rt");
+    std::fs::create_dir_all(&xdg_runtime).expect("mkdir rt");
+
+    // 1. Unconditional COLLET_NO_REEL=1 kill switch
+    let bypass = Command::new(&reel)
+        .args(["exec", "--", "sh", "-c", "echo BYPASS_OK"])
+        .env("COLLET_NO_REEL", "1")
+        .env("XDG_RUNTIME_DIR", &xdg_runtime)
+        .output()
+        .expect("run COLLET_NO_REEL=1 reel exec");
+    assert!(bypass.status.success(), "kill switch exited non-zero");
+    assert_eq!(
+        String::from_utf8(bypass.stdout).expect("utf8").trim(),
+        "BYPASS_OK"
+    );
+    assert!(
+        !xdg_runtime.join("collet").exists(),
+        "COLLET_NO_REEL=1 must not allocate a ring directory"
+    );
+
+    // 2. Non-TTY pre-exec error falls back cleanly to plain command without breaking shell
+    let fallback = Command::new(&reel)
+        .args(["exec", "--", "sh", "-c", "echo FALLBACK_OK"])
+        .env_remove("COLLET_NO_REEL")
+        .env("XDG_RUNTIME_DIR", &xdg_runtime)
+        .output()
+        .expect("run non-tty reel exec");
+    assert!(fallback.status.success(), "plain-shell fallback failed");
+    assert_eq!(
+        String::from_utf8(fallback.stdout).expect("utf8").trim(),
+        "FALLBACK_OK"
+    );
+    assert!(
+        String::from_utf8_lossy(&fallback.stderr).contains("falling back"),
+        "expected diagnostic on stderr: {:?}",
+        String::from_utf8_lossy(&fallback.stderr)
+    );
+    assert!(
+        !xdg_runtime.join("collet").exists(),
+        "fallback must not allocate a ring directory"
     );
 }

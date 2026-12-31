@@ -73,6 +73,11 @@ match = ["stride", "stride::**"]
 effects = ["fs.read", "fs.write", "clock", "env", "process"]
 allowed_deps = ["collet_term", "collet_schema", "collet_cli", "collet_tui", "collet_index", "collet_tty"]
 
+[components.reel]
+match = ["reel", "reel::**"]
+effects = ["fs.read", "fs.write", "clock", "env", "process"]
+allowed_deps = ["collet_term", "collet_schema", "collet_cli", "collet_reel"]
+
 [components.stride_builtin]
 match = ["stride_builtin", "stride_builtin::**"]
 # `fs.write` / `process` are strictly `rustix::io::write` + `rustix::stdio::stdout` TTY output under Tauten v2.11 (zero subprocess forks).

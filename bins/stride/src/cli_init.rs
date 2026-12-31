@@ -33,7 +33,9 @@ pub fn render_bash_init(opts: &InitBashOpts) -> String {
     out.push_str("__stride_start_us=0\n");
     out.push_str("__stride_has_cmd=0\n");
     out.push_str("__stride_last_hist_num=\"\"\n");
-    out.push_str("__stride_stage=\"A\"\n\n");
+    out.push_str("__stride_stage=\"A\"\n");
+    out.push_str("__collet_reel_nonce=\"${COLLET_REEL_NONCE:-}\"\n");
+    out.push_str("unset COLLET_REEL_NONCE\n\n");
 
     out.push_str(
         r#"if (( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 3) )); then
@@ -67,10 +69,46 @@ __stride_try_stage_b() {
   fi
 }
 
+__stride_b64() {
+  local LC_ALL=C s="$1" t="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+  local i=0 n=${#s} out="" a b c v
+  while (( i < n )); do
+    printf -v a '%d' "'${s:i:1}"
+    if (( i + 1 < n )); then printf -v b '%d' "'${s:i+1:1}"; else b=0; fi
+    if (( i + 2 < n )); then printf -v c '%d' "'${s:i+2:1}"; else c=0; fi
+    v=$(( (a << 16) | (b << 8) | c ))
+    out+="${t:(v>>18)&63:1}${t:(v>>12)&63:1}"
+    if (( i + 1 < n )); then out+="${t:(v>>6)&63:1}"; else out+="="; fi
+    if (( i + 2 < n )); then out+="${t:v&63:1}"; else out+="="; fi
+    i=$(( i + 3 ))
+  done
+  __stride_b64_out="$out"
+}
+
+__stride_emit_osc133_c() {
+  local __stride_hist_line="" __stride_b64_out="" cmd_b64="IA==" cwd_b64=""
+  __stride_read_hist1
+  if [[ "$__stride_hist_line" =~ ^[[:space:]]*([0-9]+)[*[:space:]][[:space:]](.*)$ ]]; then
+    local hnum="${BASH_REMATCH[1]}"
+    local raw_cmd="${BASH_REMATCH[2]}"
+    if [[ "$hnum" != "$__stride_last_hist_num" ]]; then
+      __stride_b64 "$raw_cmd"
+      cmd_b64="$__stride_b64_out"
+    fi
+  fi
+  __stride_b64 "$PWD"
+  cwd_b64="$__stride_b64_out"
+  printf '\033]133;C;nonce=%s;cmd=%s;cwd=%s\033\\' "$__collet_reel_nonce" "$cmd_b64" "$cwd_b64"
+}
+
 __stride_prompt_hook() {
   local last_status=$?
   if (( __stride_has_cmd )); then
-    printf '\e]133;D;%d\e\\' "$last_status"
+    if [[ -n "$__collet_reel_nonce" ]]; then
+      printf '\e]133;D;%d;nonce=%s\e\\' "$last_status" "$__collet_reel_nonce"
+    else
+      printf '\e]133;D;%d\e\\' "$last_status"
+    fi
     __stride_has_cmd=0
   fi
 
@@ -89,7 +127,7 @@ __stride_prompt_hook() {
   local cmd_to_record=""
   local __stride_hist_line=""
   __stride_read_hist1
-  if [[ "$__stride_hist_line" =~ ^[[:space:]]*([0-9]+)[[:space:]]+(.*)$ ]]; then
+  if [[ "$__stride_hist_line" =~ ^[[:space:]]*([0-9]+)[*[:space:]][[:space:]](.*)$ ]]; then
     local hnum="${BASH_REMATCH[1]}"
     if [[ "$hnum" != "$__stride_last_hist_num" ]]; then
       __stride_last_hist_num="$hnum"
@@ -134,7 +172,15 @@ __stride_ctrl_r() {
   return $rc
 }
 
-PS0='${__stride_pad:0:$((__stride_start_us=10#${EPOCHREALTIME/./}, __stride_has_cmd=1, 0))}\e]133;C\e\\'
+if [[ -n "$__collet_reel_nonce" ]]; then
+  if (( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 3) )); then
+    eval 'PS0='\''${__stride_pad:0:$((__stride_start_us=10#${EPOCHREALTIME/./}, __stride_has_cmd=1, 0))}${ __stride_emit_osc133_c; }'\'''
+  else
+    PS0='${__stride_pad:0:$((__stride_start_us=10#${EPOCHREALTIME/./}, __stride_has_cmd=1, 0))}$(__stride_emit_osc133_c)'
+  fi
+else
+  PS0='${__stride_pad:0:$((__stride_start_us=10#${EPOCHREALTIME/./}, __stride_has_cmd=1, 0))}\e]133;C\e\\'
+fi
 if [[ -z "${PROMPT_COMMAND:-}" ]]; then
   PROMPT_COMMAND="__stride_prompt_hook"
 elif [[ "$PROMPT_COMMAND" != *"__stride_prompt_hook"* ]]; then
@@ -362,5 +408,11 @@ mod tests {
         assert!(!script.contains("\x02"));
         assert!(script.contains("BASH_VERSINFO[1] >= 3"));
         assert!(script.contains(r#"eval '__stride_read_hist1()"#));
+        assert!(script.contains(r#"__collet_reel_nonce="${COLLET_REEL_NONCE:-}""#));
+        assert!(script.contains("unset COLLET_REEL_NONCE"));
+        assert!(script.contains(
+            r#"printf '\e]133;D;%d;nonce=%s\e\\' "$last_status" "$__collet_reel_nonce""#
+        ));
+        assert!(script.contains("133;C;nonce=%s;cmd=%s;cwd=%s"));
     }
 }
