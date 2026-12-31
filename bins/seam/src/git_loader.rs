@@ -204,6 +204,7 @@ fn load_worktree_vs_index(
         });
     };
 
+    let written = index.timestamp().unix_seconds();
     let mut raw = Vec::new();
     for entry in index.entries() {
         if entry.mode == IndexMode::COMMIT || entry.mode == IndexMode::DIR {
@@ -214,7 +215,9 @@ fn load_worktree_vs_index(
         if !matches_pathspecs(&rel_path, pathspecs) {
             continue;
         }
-        if let Some(change) = check_worktree_entry(wt_fd.as_fd(), &repo.odb, entry, rel_path)? {
+        if let Some(change) =
+            check_worktree_entry(wt_fd.as_fd(), &repo.odb, entry, written, rel_path)?
+        {
             raw.push(change);
         }
     }
@@ -230,6 +233,7 @@ fn check_worktree_entry(
     wt_fd: BorrowedFd<'_>,
     odb: &OdbHandle,
     entry: &gix_index::Entry,
+    index_written_secs: i64,
     rel_path: String,
 ) -> io::Result<Option<RawFileChange>> {
     let idx_mode = index_mode_octal(entry.mode);
@@ -253,10 +257,12 @@ fn check_worktree_entry(
     } else {
         100_644
     };
-    // Stat-cache fast path: skip reading clean files when mtime + size + mode match index!
+    // Skip reading files whose size, mtime, and mode match the index. An mtime in or after the
+    // second the index was written proves nothing: the file may have changed since ("racy git").
     let stat_clean = st.st_size >= 0
         && u32::try_from(st.st_size).ok() == Some(entry.stat.size)
         && u32::try_from(st.st_mtime).ok() == Some(entry.stat.mtime.secs)
+        && i64::from(entry.stat.mtime.secs) < index_written_secs
         && disk_mode == idx_mode;
     if stat_clean {
         return Ok(None);

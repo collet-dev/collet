@@ -60,7 +60,6 @@ Foundational decisions `D1`–`D5` are established in [RFC-0001 §6](../rfcs/000
 | **ADR-0001** | `v0.2.1` wide-viewport (`180c`), 32-core Broadsheet, and editorial rhythm refinements across `gauge`, `seam`, `stride` | Accepted | [ADR-0001](0001-v021-wide-viewport-refinements.md) |
 | **ADR-0002** | Strike unused `stride.toml` (RFC-0004 §6.5) in favor of explicit CLI flags & `COLLET_*` / `<TOOL>_*` environment variables | Accepted | [ADR-0002](0002-strike-stride-toml.md) |
 | **ADR-0003** | Relocate colliding `seam` / `gauge` single keys onto chords so list and text Vim motions stay prefix-free (`v0.6.0`) | Accepted | [ADR-0003](0003-vim-motion-key-relocations.md) |
-| **ADR-0004** | `seam` opens interactive reviews with generated lock files folded and counted apart | Accepted | [ADR-0004](0004-fold-generated-lock-files.md) |
 | **ADR-0005** | `gauge` view keys on tabs, `Esc` back to Procs, per-core band; next-key panel in `seam` and `gauge` | Accepted | [ADR-0005](0005-gauge-views-core-band-next-keys.md) |
 | **ADR-0006** | `seam` opens interactive reviews with generated lock files folded and counted apart | Accepted | [ADR-0006](0006-fold-generated-lock-files.md) |
 | **ADR-0007** | `reel` does not record its own query commands | Accepted | [ADR-0007](0007-reel-queries-are-not-recorded.md) |

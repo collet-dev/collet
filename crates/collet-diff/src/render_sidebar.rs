@@ -446,12 +446,19 @@ fn paint_sidebar_position(
         .iter()
         .position(|&f| f == state.nav.sidebar_cursor)
         .map_or(1, |p| p.saturating_add(1));
+    // Counted like the TO REVIEW heading; a generated file has no number.
+    let review = file_count.saturating_sub(d.folds.generated.len());
+    let text = if file <= review {
+        format!("file {file} of {review}")
+    } else {
+        "generated file".to_string()
+    };
     let muted_fg = clamp_fg_for_bg(tokens.inks.muted, surf, tokens, MIN_MUTED_CONTRAST_X100);
     grid.put_str(
         lx,
         top_y.saturating_add(2),
         width,
-        &format!("file {file} of {file_count}"),
+        &text,
         SgrStyle::fg(muted_fg).with_bg(surf),
     );
 }
