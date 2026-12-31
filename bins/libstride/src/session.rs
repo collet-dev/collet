@@ -186,7 +186,15 @@ impl StrideSession {
     }
 
     /// Refresh locality, theme, `$PATH` cache, and read-only `stride-index.bin` at prompt start.
-    pub fn on_prompt_start(&mut self, env: &BashPromptEnv) {
+    ///
+    /// Returns `true` when the aborted line left transient rows painted below the cursor (a
+    /// completion popup, the Vi status strip, or lower rows of a multiline buffer): `SIGINT`
+    /// (`Ctrl-C`) aborts the line inside Readline and never reaches a key handler, so the
+    /// caller must erase below the cursor before the new prompt is drawn.
+    #[must_use]
+    pub fn on_prompt_start(&mut self, env: &BashPromptEnv) -> bool {
+        let stale_rows = !self.display.submitting
+            && (self.popup.active || self.display.frame2d.prev_total_rows > 1);
         self.locality.cwd.clone_from(&env.pwd);
         self.locality.grove_id.clone_from(&env.grove_id);
         self.display.paths.home_dir.clone_from(&env.home);
@@ -206,6 +214,7 @@ impl StrideSession {
         if !env.index_path.is_empty() {
             self.index.reload_if_changed(Path::new(&env.index_path));
         }
+        stale_rows
     }
 
     /// Update active terminal columns and optional non-stride custom prompt prefix.
@@ -724,6 +733,43 @@ mod tests {
                 .expect("utf8")
                 .contains("\x1b[J")
         );
+
+        // `Ctrl-C` is a `SIGINT`: Readline aborts the line and the popup never sees a key.
+        // The next prompt start must report the stale card exactly once so it gets erased.
+        session.editor.set_buffer("cargo ");
+        let _ = session.handle_input_event(InputEvent::Key {
+            code: KeyCode::Tab,
+            mods: Modifiers::NONE,
+        });
+        assert!(session.popup.active);
+        let env = BashPromptEnv {
+            cols: 100,
+            ..BashPromptEnv::default()
+        };
+        assert!(
+            session.on_prompt_start(&env),
+            "stale popup must be reported"
+        );
+        assert!(!session.popup.active);
+        assert!(
+            !session.on_prompt_start(&env),
+            "a clean prompt erases nothing"
+        );
+
+        // The Vi status strip is left behind the same way; a submitted line is not stale.
+        session.editor.set_buffer("abc");
+        let _ = session.handle_input_event(InputEvent::Key {
+            code: KeyCode::Escape,
+            mods: Modifiers::NONE,
+        });
+        assert!(session.on_prompt_start(&env), "stale strip is reported");
+        session.editor.set_buffer("echo a\necho b");
+        let step = session.handle_input_event(InputEvent::Key {
+            code: KeyCode::Enter,
+            mods: Modifiers::NONE,
+        });
+        assert!(matches!(step, SessionStep::Submit { .. }));
+        assert!(!session.on_prompt_start(&env), "submitted rows are output");
 
         session.editor.set_buffer("cargo ");
         let _ = session.handle_input_event(InputEvent::Key {

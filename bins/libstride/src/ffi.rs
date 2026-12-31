@@ -99,7 +99,7 @@ fn do_attach() -> c_int {
     };
     let env = collect_bash_env(syms.get_string_value);
     guard.session.bash_version = ver;
-    guard.session.on_prompt_start(&env);
+    let _ = guard.session.on_prompt_start(&env);
     guard.session.attached = true;
 
     // SAFETY: Replacing Readline hook pointers on Bash's main thread after saving originals.
@@ -157,7 +157,15 @@ fn stride_startup_inner() -> c_int {
             .as_ref()
             .map(|s| (collect_bash_env(s.get_string_value), s.orig.startup));
         if let Some((env, orig_fn)) = env_and_orig {
-            guard.session.on_prompt_start(&env);
+            if guard.session.on_prompt_start(&env) {
+                let out = guard
+                    .syms
+                    .as_ref()
+                    // SAFETY: Reading `rl_outstream` pointer from Bash Readline.
+                    .map_or(ptr::null_mut(), |s| unsafe { *s.rl_outstream });
+                // The cursor sits where the new prompt will be drawn; erase the stale rows.
+                write_to_outstream(out, b"\x1b[J");
+            }
             orig_fn
         } else {
             None

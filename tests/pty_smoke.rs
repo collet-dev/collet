@@ -2396,6 +2396,176 @@ fn stride_libstride_ghost_and_tab_propose_never_run_path_executable_pty() {
     assert!(status.success(), "bash PTY exited non-zero: {out_str:?}");
 }
 
+/// `Ctrl-C` is a `SIGINT`, so Readline aborts the line without any key reaching libstride.
+/// The completion popup and the Vi status strip must not stay on screen under the new prompt.
+#[test]
+fn stride_libstride_sigint_erases_popup_and_vi_status_strip_pty() {
+    let bin = stride_bin_path();
+    let so = libstride_so_path();
+    let td = TempDir::new().expect("tempdir");
+    let db = td.path().join("stride-v1.sqlite");
+    let idx = td.path().join("stride-index.bin");
+
+    // `VtLineSim` models a fixed grid that wraps eagerly, so the PTY is tall enough that
+    // nothing scrolls and wide enough that no painted row reaches the last column.
+    let (cols, rows) = (120_u16, 48_u16);
+    let pty_system = native_pty_system();
+    let pair = pty_system
+        .openpty(PtySize {
+            rows,
+            cols,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .expect("openpty");
+
+    let mut cmd = CommandBuilder::new("/bin/bash");
+    cmd.args(["--noprofile", "--norc", "-i"]);
+    cmd.env("HOME", td.path());
+    cmd.env("STRIDE_DB", &db);
+    cmd.env("STRIDE_INDEX", &idx);
+    cmd.env("STRIDE_LIB", &so);
+    cmd.env("STRIDE_BIN_TEST", &bin);
+    cmd.env("STRIDE_KEYMAP", "vi");
+    for var in ["STRIDE_CLOCK", "STRIDE_STAMP", "STRIDE_STYLE"] {
+        cmd.env_remove(var);
+    }
+    cmd.env("TERM", "xterm-256color");
+    cmd.env("COLORTERM", "truecolor");
+
+    let mut reader = pair.master.try_clone_reader().expect("clone reader");
+    let mut writer = pair.master.take_writer().expect("take writer");
+    let mut child = pair.slave.spawn_command(cmd).expect("spawn bash");
+    drop(pair.slave);
+
+    let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(64);
+    let reader_thread = std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        while let Ok(n @ 1..) = reader.read(&mut buf) {
+            if tx.send(buf[..n].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(12);
+    // Every PTY byte of the session, replayed into a fresh screen model for each check.
+    let mut session_bytes = Vec::new();
+    let wait_marker = |marker: &[u8], from: usize, buf: &mut Vec<u8>| {
+        while !buf
+            .get(from..)
+            .unwrap_or_default()
+            .windows(marker.len())
+            .any(|w| w == marker)
+        {
+            let left = deadline
+                .checked_duration_since(Instant::now())
+                .expect("deadline before marker");
+            let chunk = rx.recv_timeout(left).unwrap_or_else(|e| {
+                panic!(
+                    "{e} waiting for {:?}; pty={:?}",
+                    String::from_utf8_lossy(marker),
+                    String::from_utf8_lossy(buf)
+                )
+            });
+            buf.extend_from_slice(&chunk);
+        }
+    };
+    // `VtLineSim` has no OSC parser, so drop `OSC ... ST` prompt marks before replaying.
+    let screen = |bytes: &[u8]| -> String {
+        let mut plain = Vec::with_capacity(bytes.len());
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i..].starts_with(b"\x1b]") {
+                let end = bytes[i..]
+                    .windows(2)
+                    .position(|w| w == b"\x1b\\")
+                    .map_or(bytes.len(), |p| i + p + 2);
+                i = end;
+            } else {
+                plain.push(bytes[i]);
+                i += 1;
+            }
+        }
+        let mut sim = collet_tests::vt_sim::VtLineSim::new(usize::from(cols), usize::from(rows));
+        sim.feed(&plain);
+        (0..usize::from(rows))
+            .map(|r| sim.row_text_trimmed(r))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+
+    writer
+        .write_all(b"eval \"$(\"$STRIDE_BIN_TEST\" init bash)\"\rstride status\r")
+        .expect("init bash");
+    writer.flush().expect("flush");
+    wait_marker(b"stride: attached (bash 5.", 0, &mut session_bytes);
+    let mark = session_bytes.len();
+    wait_marker(b"\x1b]133;B", mark, &mut session_bytes);
+
+    // Submitting a line erases below the cursor anyway, so the screen is checked on the
+    // fresh prompt right after the interrupt, before anything else is typed.
+    let settle = |from: usize, buf: &mut Vec<u8>| {
+        wait_marker(b"\x1b]133;B", from, buf);
+        while let Ok(chunk) = rx.recv_timeout(Duration::from_millis(150)) {
+            buf.extend_from_slice(&chunk);
+        }
+    };
+
+    // 1. Open the Tab popup, then Ctrl-C: no part of the card may stay under the new prompt.
+    writer.write_all(b"cargo --\t").expect("cargo -- Tab");
+    writer.flush().expect("flush Tab");
+    wait_marker(b"dismiss", mark, &mut session_bytes);
+    assert!(
+        screen(&session_bytes).contains("completions"),
+        "popup must be open"
+    );
+    let mark = session_bytes.len();
+    writer.write_all(b"\x03").expect("Ctrl-C");
+    writer.flush().expect("flush Ctrl-C");
+    settle(mark, &mut session_bytes);
+    let shown = screen(&session_bytes);
+    assert!(
+        shown.contains("cargo --^C"),
+        "line was interrupted:\n{shown}"
+    );
+    for stale in ["completions", "dismiss", "\u{256f}", "\u{2502}"] {
+        assert!(
+            !shown.contains(stale),
+            "popup remnant {stale:?} left on screen after Ctrl-C:\n{shown}"
+        );
+    }
+
+    // 2. Vi Normal mode paints a status strip below the line; Ctrl-C must erase it too.
+    let mark = session_bytes.len();
+    writer.write_all(b"abc\x1b").expect("abc Esc");
+    writer.flush().expect("flush Esc");
+    wait_marker(b"NORMAL", mark, &mut session_bytes);
+    assert!(
+        screen(&session_bytes).contains("NORMAL"),
+        "strip must be shown"
+    );
+    let mark = session_bytes.len();
+    writer.write_all(b"\x03").expect("Ctrl-C");
+    writer.flush().expect("flush Ctrl-C");
+    settle(mark, &mut session_bytes);
+    let shown = screen(&session_bytes);
+    // `Esc` steps the block cursor back onto `c`, which is where the terminal echoes `^C`.
+    assert!(shown.contains("ab^C"), "line was interrupted:\n{shown}");
+    assert!(
+        !shown.contains("NORMAL"),
+        "Vi status strip left on screen after Ctrl-C:\n{shown}"
+    );
+
+    writer.write_all(b"exit 0\r").expect("exit");
+    writer.flush().expect("flush exit");
+    let status = wait_for_exit(&mut *child, &rx, &mut session_bytes, deadline).expect("wait exit");
+    drop(rx);
+    let _ = reader_thread.join();
+    let out_str = String::from_utf8_lossy(&session_bytes);
+    assert!(status.success(), "bash PTY exited non-zero: {out_str:?}");
+}
+
 #[test]
 fn seam_ansi_git_show_parses_as_diff_and_respects_one_screen() {
     let seam_bin_pb = seam_bin_path();
