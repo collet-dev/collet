@@ -17,6 +17,7 @@ pub mod help;
 pub mod keys;
 pub mod layout;
 pub mod motion;
+mod next_keys;
 pub mod overlay;
 pub mod reducer;
 pub mod surface;
@@ -59,6 +60,7 @@ pub use layout::{
     viewport::{ScrollState, clamp_scroll},
 };
 pub use motion::{CountPrefix, MAX_COUNT, ScreenAnchor, align_scroll, screen_anchor_row};
+pub use next_keys::{NextKeysPanel, paint_next_keys};
 pub use overlay::{
     CursorShape, DECSCUSR_STEADY_BAR, DECSCUSR_STEADY_BLOCK, InlineOverlayState, OverlayRequest,
     OverlaySpan,

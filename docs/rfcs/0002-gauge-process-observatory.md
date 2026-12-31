@@ -363,7 +363,8 @@ groves  alder-dev (3 procs · 2.5G) · work-wsl (1 proc · 164M)
 | `PgUp` / `PgDn`, `Ctrl-U` / `Ctrl-D`, `Home` / `End` | Page scroll & jump to top/bottom of visible rows |
 | `/` | Focus live incremental substring filter bar (matches `command`, `comm`, `user`, `grove/cgroup`, or decimal `PID`; `Enter` commits, `Esc` clears) |
 | `P` / `M` / `I` / `N` / `T` | Sort by `CPU%` (`P`), `MEM` (`M`), `IO/s` (`I`), `PID` (`N`), or `TIME+` (`T`); `r` reverses sort direction |
-| `F5` (or `t`) | Toggle `Tree` view (cycle-safe parent-child hierarchy with `├─ ` / `└─ ` box connectors) |
+| `t` / `F5` | Open `Tree` (cycle-safe parent-child hierarchy with `├─ ` / `└─ ` box connectors). `Esc` or `p` returns to Procs, `Tab` steps through the views ([ADR-0005](../decisions/0005-gauge-views-core-band-next-keys.md)) |
+| `C` | Hide or show the per-core band (ADR-0005) |
 | `G` | Toggle **Group-by-Grove / Cgroup v2 Rollup** mode (collapsing groves, containers, app scopes, and units with summed CPU/RSS/IO) |
 | `g` | Toggle **Current Grove / Scope Filter** (isolates active `$CONTAINER_ID` grove when inside a grove, or selected row's `GroupKey` on host) |
 | `H` | Toggle user-space thread (`TID`) expansion (`/proc/<pid>/task/<tid>`) |

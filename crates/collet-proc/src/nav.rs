@@ -12,7 +12,8 @@ use crate::keymap::{
     ACT_SCREEN_TOP,
 };
 use crate::net::BoundPortRow;
-use crate::state::{GaugeEffect, GaugeState, VisibleRow};
+use crate::state::{GaugeEffect, GaugeState, GaugeTab, VisibleRow};
+use crate::state_keys::open_view;
 
 /// Rows the table loses to chrome before the first frame reports its real layout.
 const DEFAULT_CHROME_ROWS: u16 = 8;
@@ -26,9 +27,22 @@ pub struct TableLayout {
     pub rows: u16,
     /// `[start, end)` columns of the table pane (excludes a docked dossier).
     pub pane: (u16, u16),
+    /// `[start, end)` columns of each masthead tab, in [`GaugeTab::ALL`] order.
+    pub tabs: [(u16, u16); 4],
+    pub cores: CoreBandState,
 }
 
-/// Pending keys, drag selection, and copy toast (`5` fields).
+/// Whether the painted frame showed the per-core band.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CoreBandState {
+    /// This view or window has no room for it.
+    #[default]
+    Unavailable,
+    Hidden,
+    Shown,
+}
+
+/// Pending keys, drag selection, and copy toast (`6` fields).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ListNav {
     pub count: CountPrefix,
@@ -36,6 +50,8 @@ pub struct ListNav {
     pub drag: Option<ScreenSelection>,
     pub toast: Option<String>,
     pub layout: Option<TableLayout>,
+    /// The user chose a row. Until then Procs keeps the selection on the top row.
+    pub row_chosen: bool,
 }
 
 impl ListNav {
@@ -231,6 +247,8 @@ pub(crate) fn handle_mouse(
                 sel.focus_row = row;
                 if sel.has_span() {
                     effects.push(GaugeEffect::CopyScreenSelection(sel));
+                } else if row == 0 {
+                    open_clicked_tab(state, col, effects);
                 } else {
                     select_clicked_row(state, col, row, effects);
                 }
@@ -270,5 +288,18 @@ fn select_clicked_row(state: &mut GaugeState, col: u16, row: u16, effects: &mut 
     let in_table = col >= layout.pane.0 && col < layout.pane.1;
     if in_table && state.ui.signal_bar.is_none() && target < state.visible_rows().len() {
         go_to_row(state, target, effects);
+    }
+}
+
+fn open_clicked_tab(state: &mut GaugeState, col: u16, effects: &mut Vec<GaugeEffect>) {
+    let Some(layout) = state.ui.nav.layout else {
+        return;
+    };
+    let hit = GaugeTab::ALL
+        .into_iter()
+        .zip(layout.tabs)
+        .find(|(_, (start, end))| (*start..*end).contains(&col));
+    if let Some((tab, _)) = hit.filter(|_| state.ui.signal_bar.is_none()) {
+        open_view(state, tab, effects);
     }
 }

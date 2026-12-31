@@ -50,7 +50,7 @@ const PORTS_FULL_SPECS: [AlignedColumnSpec; 7] = [
     AlignedColumnSpec::fixed_right(6),
     AlignedColumnSpec::flex(12, 16, 2, ColumnAlign::Left),
     AlignedColumnSpec::flex(10, 14, 1, ColumnAlign::Left),
-    AlignedColumnSpec::fixed_right(6),
+    AlignedColumnSpec::fixed_right(7),
     AlignedColumnSpec::fixed_left(7),
     AlignedColumnSpec::flex(12, 0, 4, ColumnAlign::Left),
 ];
@@ -58,7 +58,7 @@ const PORTS_COMPACT_SPECS: [AlignedColumnSpec; 5] = [
     AlignedColumnSpec::fixed_left(5),
     AlignedColumnSpec::fixed_right(6),
     AlignedColumnSpec::flex(9, 15, 2, ColumnAlign::Left),
-    AlignedColumnSpec::fixed_right(5),
+    AlignedColumnSpec::fixed_right(7),
     AlignedColumnSpec::flex(8, 0, 3, ColumnAlign::Left),
 ];
 const GROVES_FULL_SPECS: [AlignedColumnSpec; 7] = [
@@ -77,7 +77,7 @@ const GROVES_COMPACT_SPECS: [AlignedColumnSpec; 4] = [
     AlignedColumnSpec::fixed_right(6),
 ];
 const PROCS_FULL_SPECS: [AlignedColumnSpec; 8] = [
-    AlignedColumnSpec::fixed_right(6),
+    AlignedColumnSpec::fixed_right(7),
     AlignedColumnSpec::fixed_left(6),
     AlignedColumnSpec::flex(10, 17, 1, ColumnAlign::Left),
     AlignedColumnSpec::fixed_right(6),
@@ -87,7 +87,7 @@ const PROCS_FULL_SPECS: [AlignedColumnSpec; 8] = [
     AlignedColumnSpec::flex(12, 0, 5, ColumnAlign::Left),
 ];
 const PROCS_COMPACT_SPECS: [AlignedColumnSpec; 4] = [
-    AlignedColumnSpec::fixed_right(6),
+    AlignedColumnSpec::fixed_right(7),
     AlignedColumnSpec::fixed_right(6),
     AlignedColumnSpec::fixed_right(6),
     AlignedColumnSpec::flex(10, 0, 5, ColumnAlign::Left),
@@ -250,7 +250,7 @@ fn header_spec(
         }
     };
     let cmd_lbl = if tab == GaugeTab::Tree {
-        "GENEALOGY (F5)"
+        "PROCESS TREE"
     } else {
         "COMMAND"
     };
@@ -368,9 +368,9 @@ pub(crate) fn cpu_value_style(
         let base = SgrStyle::fg(tokens.inks.ink).with_bg(bg);
         if val >= 8_000 { base.with_bold() } else { base }
     } else if val >= 8_000 {
-        SgrStyle::fg(tokens.accents.focus).with_bg(bg).with_bold()
+        SgrStyle::fg(tokens.accents.warn).with_bg(bg).with_bold()
     } else if val >= 2_500 {
-        SgrStyle::fg(tokens.accents.warn).with_bg(bg)
+        SgrStyle::fg(tokens.inks.ink).with_bg(bg)
     } else {
         SgrStyle::fg(tokens.inks.secondary).with_bg(bg)
     }
@@ -396,9 +396,9 @@ fn paint_load_micro_bar(
         }
         return;
     }
-    let fill_fg = if selected || raw >= 8_000 {
+    let fill_fg = if selected {
         tokens.accents.focus
-    } else if raw >= 2_500 {
+    } else if raw >= 8_000 {
         tokens.accents.warn
     } else {
         tokens.accents.ok

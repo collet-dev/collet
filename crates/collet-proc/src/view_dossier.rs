@@ -139,12 +139,10 @@ fn paint_dossier_identity(ctx: &DossierCtx<'_>, rec: &ProcessRecord, grid: &mut 
         &samples,
         SgrStyle::fg(ctx.tokens.accents.ok).with_bg(bg),
         SgrStyle::fg(ctx.tokens.accents.warn).with_bg(bg),
-        SgrStyle::fg(ctx.tokens.accents.focus).with_bg(bg),
+        SgrStyle::fg(ctx.tokens.accents.warn).with_bg(bg),
     )
     .paint(grid, ix.saturating_add(8), y_cpu, spark_w);
     let cpu_fg = if cpu_bps >= 8_000 {
-        ctx.tokens.accents.focus
-    } else if cpu_bps >= 2_500 {
         ctx.tokens.accents.warn
     } else {
         ctx.tokens.inks.ink
@@ -429,7 +427,7 @@ fn paint_dossier_signal_dock(
         );
     } else {
         let bg = ctx.tokens.planes.surface;
-        paint_dossier_heading(ctx, y0, "SAFE SIGNAL (pidfd)", Some("k / F9"), grid);
+        paint_dossier_heading(ctx, y0, "SAFE SIGNAL (pidfd)", Some("x / F9"), grid);
         let bound = format!(
             "Target bound to ({}, start {}).",
             rec.id.pid.as_u32(),
@@ -442,7 +440,7 @@ fn paint_dossier_signal_dock(
             &cut::fit_back(usize::from(iw), &bound),
             SgrStyle::fg(ctx.tokens.inks.muted).with_bg(bg),
         );
-        let hint = format!("k SIGTERM · p PGID {} · c cgroup.kill", rec.pgid);
+        let hint = format!("x SIGTERM, then p PGID {} · c cgroup.kill", rec.pgid);
         grid.put_str(
             ix,
             y0.saturating_add(2),

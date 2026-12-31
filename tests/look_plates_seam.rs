@@ -744,6 +744,7 @@ fn seam_s4_cursor_and_visual_modes_match_plates_and_pass_full_audit() {
     let cases = [
         ("s4_split_cursor", split.clone(), "3jw"),
         ("s4_split_pending", split.clone(), "3jw2y3"),
+        ("s4_split_next_keys", split.clone(), "g"),
         ("s4_split_visual_char", split.clone(), "3jwvjj"),
         ("s4_split_visual_line", split, "3jVjj"),
         ("s4_hex_visual_char", build_s3a_hex_state(), "wvw"),

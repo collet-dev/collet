@@ -695,6 +695,24 @@ fn gauge_g1_broadsheet_signal_and_narrow_match_plates_and_pass_full_audit() {
     );
     assert_matrix_clean("gauge/g1_wide_180x38_32core", &state_32, 38);
 
+    // 32 cores at 120x30: the band opens by itself and numbers every core.
+    let geom = ViewportGeom::new(120, 30);
+    let (grid_band, _) = render_state(&state_32, geom, &tokens, ColorTier::TrueColor);
+    assert_plate_golden(
+        "gauge/core_band_120x30_32core.plate",
+        "gauge/core_band_120x30_32core",
+        &grid_band,
+        &tokens,
+    );
+    // Every core count, with the band forced open and closed.
+    for cores in [1, 8, 16, 64, 128, 256] {
+        for band in [true, false] {
+            let mut st = build_gauge_state(cores);
+            st.view.core_band = Some(band);
+            assert_matrix_clean(&format!("gauge/cores {cores} {band}"), &st, 30);
+        }
+    }
+
     // G1 Narrow 80x24
     let (grid_narrow, _) = render_state(
         &state,
@@ -1036,4 +1054,188 @@ fn gauge_list_motions_yanks_and_mouse_selection() {
     assert_eq!(gauge_keys(&mut state, "y"), yanked(&group.display_name()));
     let cgroup = gauge_keys(&mut state, "Y");
     assert!(matches!(cgroup.as_slice(), [GaugeEffect::YankOsc52(_)]));
+}
+
+fn grid_rows(state: &GaugeState, geom: ViewportGeom) -> Vec<String> {
+    let tokens = SemanticTokens::for_palette(PaletteId::StropCopper);
+    let (grid, _) = render_state(state, geom, &tokens, ColorTier::TrueColor);
+    (0..geom.rows)
+        .map(|r| {
+            (0..geom.cols)
+                .filter_map(|c| grid.get(c, r).map(|cell| grid.cell_str(cell)))
+                .collect()
+        })
+        .collect()
+}
+
+fn plain_key(state: &mut GaugeState, code: KeyCode) -> Vec<GaugeEffect> {
+    let mods = Modifiers::NONE;
+    gauge_step(state, InputEvent::Key { code, mods })
+}
+
+/// RFC-0009 §4.4: view keys open, `Tab` steps, `Esc` returns to Procs last, and tabs click.
+#[test]
+fn gauge_views_open_by_key_tab_and_click_and_esc_returns_to_procs() {
+    let mut state = build_gauge_state(32);
+    let (cols, rows) = (120, 30);
+    gauge_step(&mut state, InputEvent::Resize { cols, rows });
+
+    let by_key = [
+        (KeyCode::Char('t'), GaugeTab::Tree),
+        (KeyCode::Char('o'), GaugeTab::Ports),
+        (KeyCode::Char('F'), GaugeTab::Groups),
+        (KeyCode::Char('p'), GaugeTab::Flat),
+        (KeyCode::F(5), GaugeTab::Tree),
+        (KeyCode::F(6), GaugeTab::Ports),
+    ];
+    for (key, tab) in by_key {
+        plain_key(&mut state, key);
+        assert_eq!(state.view.tab, tab, "{key:?} opens its view");
+        plain_key(&mut state, key);
+        assert_eq!(state.view.tab, tab, "{key:?} never closes its view");
+    }
+
+    // Esc closes the inner layers first, then leaves the view, then does nothing.
+    plain_key(&mut state, KeyCode::Char('t'));
+    plain_key(&mut state, KeyCode::Enter);
+    assert!(state.ui.inspector_open);
+    let geom = ViewportGeom::new(cols, rows);
+    assert!(grid_rows(&state, geom)[29].contains("Esc  close dossier"));
+    plain_key(&mut state, KeyCode::Escape);
+    assert!(!state.ui.inspector_open && state.view.tab == GaugeTab::Tree);
+    assert!(grid_rows(&state, geom)[29].contains("Esc  back to Procs"));
+    for _ in 0..2 {
+        assert!(plain_key(&mut state, KeyCode::Escape).is_empty());
+        assert_eq!(state.view.tab, GaugeTab::Flat);
+    }
+
+    for step in 1..=4 {
+        plain_key(&mut state, KeyCode::Tab);
+        assert_eq!(state.view.tab, GaugeTab::ALL[step % 4]);
+    }
+    for step in (0..4).rev() {
+        plain_key(&mut state, KeyCode::BackTab);
+        assert_eq!(state.view.tab, GaugeTab::ALL[step]);
+    }
+
+    let layout = state.ui.nav.layout.expect("painted layout");
+    for (tab, (start, end)) in GaugeTab::ALL.into_iter().zip(layout.tabs).rev() {
+        for kind in [MouseKind::LeftDown, MouseKind::LeftUp] {
+            let (col, row, mods) = ((start + end) / 2, 0, Modifiers::NONE);
+            let ev = InputEvent::Mouse {
+                kind,
+                col,
+                row,
+                mods,
+            };
+            gauge_step(&mut state, ev);
+        }
+        assert_eq!(state.view.tab, tab);
+    }
+}
+
+#[test]
+fn gauge_tabs_stay_down_to_48_columns_and_name_their_keys() {
+    let state = build_gauge_state(8);
+    for cols in 48..=200 {
+        let head = grid_rows(&state, ViewportGeom::new(cols, 30)).remove(0);
+        for tab in ["p Procs", "t Tree", "F Groves", "o Ports"] {
+            assert!(head.contains(tab), "{cols} columns: {head}");
+        }
+    }
+    let head = grid_rows(&state, ViewportGeom::new(34, 20)).remove(0);
+    assert!(head.contains("p Procs") && head.contains(" t "), "{head}");
+}
+
+#[test]
+fn gauge_core_band_toggles_and_no_core_is_left_out() {
+    let mut state = build_gauge_state(32);
+    let (cols, rows) = (120, 30);
+    gauge_step(&mut state, InputEvent::Resize { cols, rows });
+    let text = |s: &GaugeState, c, r| grid_rows(s, ViewportGeom::new(c, r)).join("\n");
+    assert!(text(&state, 120, 30).contains("C hides"));
+    gauge_keys(&mut state, "C");
+    assert!(text(&state, 120, 30).contains("C opens"));
+    gauge_keys(&mut state, "C");
+    assert!(text(&state, 120, 30).contains("C hides"));
+    gauge_keys(&mut state, "oC");
+    let toast = state
+        .ui
+        .nav
+        .toast
+        .clone()
+        .expect("explains why nothing opened");
+    assert!(toast.contains("Procs and Tree"), "{toast}");
+
+    // One busy core must be named wherever it sits, in every layout.
+    for busy in 0..32usize {
+        let mut st = build_gauge_state(32);
+        for (i, core) in st.computed.per_core_bps.iter_mut().enumerate() {
+            *core = Some(UnitBps::clamped(if i == busy { 9_700 } else { 100 }));
+        }
+        for (cols, rows, band) in [
+            (120, 30, None),
+            (120, 28, None),
+            (180, 40, None),
+            (80, 24, None),
+            (80, 24, Some(true)),
+            (48, 16, None),
+        ] {
+            st.view.core_band = band;
+            let shown = text(&st, cols, rows);
+            let named = shown.contains(&format!("c{busy:02} 97%"));
+            let numbered = shown.contains("busy%") && shown.contains(" 97 ");
+            assert!(named || numbered, "core {busy} at {cols}x{rows}:\n{shown}");
+        }
+    }
+}
+
+#[test]
+fn gauge_follows_the_top_row_until_a_row_is_chosen() {
+    let (prev, curr) = build_snapshot_pair(4);
+    let snap = |state, s: &SystemSnapshot| {
+        GaugeReducer::reduce(state, GaugeEvent::Snapshot(Box::new(s.clone()))).0
+    };
+    let state = GaugeState::new(100, None, ViewConfig::default());
+    let mut state = snap(state, &prev);
+    let first = state.ui.pinned_process;
+    state = snap(state, &curr);
+    assert_eq!(state.ui.scroll.cursor, 0);
+    assert_ne!(state.ui.pinned_process, first, "rates re-sorted the list");
+
+    gauge_keys(&mut state, "j");
+    let chosen = state.ui.pinned_process;
+    state = snap(state, &prev);
+    assert_eq!(state.ui.pinned_process, chosen);
+}
+
+#[test]
+fn gauge_shows_what_can_follow_a_prefix_and_full_process_ids() {
+    let mut state = build_gauge_state(8);
+    if let Some(p) = state
+        .curr
+        .as_mut()
+        .and_then(|c| c.tasks.processes.first_mut())
+    {
+        p.id = ProcessRef::new(ValidPid::clamped(4_194_303), StartTicks(1));
+    }
+    let (cols, rows) = (120, 40);
+    gauge_step(&mut state, InputEvent::Resize { cols, rows });
+    let geom = ViewportGeom::new(cols, rows);
+    assert!(grid_rows(&state, geom).join("\n").contains("4194303"));
+
+    gauge_keys(&mut state, "s");
+    assert_matrix_clean("gauge/next-keys", &state, 30);
+    let shown = grid_rows(&state, geom).join("\n");
+    for label in [
+        "by CPU",
+        "by memory",
+        "by disk I/O",
+        "by CPU time",
+        "Esc cancels",
+    ] {
+        assert!(shown.contains(label), "{label} missing:\n{shown}");
+    }
+    gauge_keys(&mut state, "\u{1b}");
+    assert!(!grid_rows(&state, geom).join("\n").contains("Esc cancels"));
 }

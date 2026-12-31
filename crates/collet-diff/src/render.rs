@@ -20,7 +20,7 @@ use crate::render_banners::{
     HunkHeaderState, paint_file_header, paint_file_notice, paint_hunk_header,
 };
 use crate::render_chrome::paint_top_bar;
-use crate::render_footer::{paint_help_card, paint_status_bar};
+use crate::render_footer::{paint_help_card, paint_pending_keys, paint_status_bar};
 use crate::render_locations::paint_locations_body;
 use crate::render_panes::{
     PaintCtx, fill_span, paint_plain_line, paint_split_diff_row, paint_unified_diff_line,
@@ -173,6 +173,7 @@ pub fn paint_seam_frame_with_meta(
     if rows >= 2 {
         paint_status_bar(state, cols, rows.saturating_sub(1), tokens, &mut meta, grid);
     }
+    paint_pending_keys(state, cols, tokens, &mut meta, grid);
     if state.ui.show_help && cols >= 30 && rows >= 10 {
         paint_help_card(tokens, grid);
     }

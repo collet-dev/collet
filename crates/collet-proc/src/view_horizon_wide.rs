@@ -3,149 +3,17 @@
 //!
 //! Pure `effects = []`, `#![forbid(unsafe_code)]`, zero panics, zero indexing.
 
-use collet_term::{SemanticTokens, SgrStyle, display_width_sanitized};
-use collet_tui::{
-    CellGrid, FractionalBar, Sparkline, StackedBar, StackedSegment, ViewportGeom, cut,
-};
+use collet_term::{SemanticTokens, SgrStyle};
+use collet_tui::{CellGrid, FractionalBar, StackedBar, StackedSegment, cut};
 
 use crate::rates::ratio_bps;
 use crate::schema::SystemSnapshot;
 use crate::state::GaugeState;
-use crate::view_horizon::{
-    active_groves, format_temp_freq, format_zram_ratio, grove_rss_total, paint_hline, put_right,
-};
-use crate::view_horizon_eq::paint_core_equalizer;
+use crate::view_horizon::{active_groves, format_zram_ratio, grove_rss_total, put_right};
 use crate::view_summary::{format_bps_1dp, format_bytes_compact, format_bytes_iec};
 
 /// Minimum viewport width for the 3-folio Broadsheet (`COMPUTE` │ `MEMORY` │ `GROVES · DISK · PSI`).
 pub(crate) const WIDE_BROADSHEET_MIN_COLS: u16 = 156;
-
-fn paint_wide_folio_compute(
-    state: &GaugeState,
-    snap: &SystemSnapshot,
-    f1_l: u16,
-    f1_r: u16,
-    tokens: &SemanticTokens,
-    grid: &mut CellGrid,
-) {
-    let bg = tokens.planes.surface;
-    let lbl_st = SgrStyle::fg(tokens.inks.muted).with_bg(bg).with_bold();
-    let ink_b = SgrStyle::fg(tokens.inks.ink).with_bg(bg).with_bold();
-    let sec_st = SgrStyle::fg(tokens.inks.secondary).with_bg(bg);
-    let muted_st = SgrStyle::fg(tokens.inks.muted).with_bg(bg);
-    let track_st = SgrStyle::fg(tokens.inks.border).with_bg(bg);
-    let f1_w = f1_r.saturating_sub(f1_l);
-
-    let cpu_tot = state.computed.cpu_total_bps.map_or(0, |b| b.as_u64());
-    let cores = &state.computed.per_core_bps;
-    let total_cores = cores
-        .len()
-        .max(usize::try_from(snap.host.logical_cpus).unwrap_or(1));
-    let busy_cores = cores
-        .iter()
-        .filter(|c| c.is_some_and(|b| b.as_u64() >= 5_000))
-        .count();
-
-    grid.put_str(f1_l, 3, 7, "COMPUTE", lbl_st);
-    let pct = format!("{}%", format_bps_1dp(cpu_tot));
-    let after_pct = f1_l.saturating_add(9).saturating_add(grid.put_str(
-        f1_l.saturating_add(9),
-        3,
-        8,
-        &pct,
-        ink_b,
-    ));
-    let verdict = match state.active_grove.as_deref() {
-        Some(g) => format!("{g} · {busy_cores}/{total_cores} busy"),
-        None => format!("{busy_cores}/{total_cores} cores busy"),
-    };
-    let tf = format_temp_freq(snap);
-    let tf_w = tf.as_deref().map_or(0, |s| {
-        u16::try_from(display_width_sanitized(s)).unwrap_or(0)
-    });
-    let verdict_avail = f1_r
-        .saturating_sub(after_pct.saturating_add(2))
-        .saturating_sub(if tf_w > 0 { tf_w.saturating_add(2) } else { 0 });
-    if verdict_avail >= 6 {
-        grid.put_str(
-            after_pct.saturating_add(2),
-            3,
-            verdict_avail,
-            &cut::fit_back(usize::from(verdict_avail), &verdict),
-            sec_st,
-        );
-    }
-    if let Some(tf_str) = tf {
-        put_right(grid, f1_r, 3, &tf_str, muted_st);
-    }
-
-    let tri = state.computed.cpu_tri.unwrap_or_default();
-    let segs = [
-        StackedSegment {
-            bps: tri.user.as_u64(),
-            style: SgrStyle::fg(tokens.accents.ok).with_bg(bg),
-        },
-        StackedSegment {
-            bps: tri.sys.as_u64(),
-            style: SgrStyle::fg(tokens.accents.info).with_bg(bg),
-        },
-        StackedSegment {
-            bps: tri.iowait.as_u64(),
-            style: SgrStyle::fg(tokens.accents.warn).with_bg(bg),
-        },
-    ];
-    StackedBar::new(f1_w, &segs, track_st).paint(grid, f1_l, 4);
-
-    let mut lx = f1_l;
-    grid.put_str(lx, 5, 1, "▪", SgrStyle::fg(tokens.accents.ok).with_bg(bg));
-    lx = lx.saturating_add(2);
-    lx = lx.saturating_add(grid.put_str(
-        lx,
-        5,
-        8,
-        &format!("usr {}%", tri.user.as_u64() / 100),
-        sec_st,
-    ));
-    lx = lx.saturating_add(3);
-    grid.put_str(lx, 5, 1, "▪", SgrStyle::fg(tokens.accents.info).with_bg(bg));
-    lx = lx.saturating_add(2);
-    lx = lx.saturating_add(grid.put_str(
-        lx,
-        5,
-        7,
-        &format!("sys {}%", tri.sys.as_u64() / 100),
-        sec_st,
-    ));
-    lx = lx.saturating_add(3);
-    grid.put_str(lx, 5, 1, "▪", SgrStyle::fg(tokens.accents.warn).with_bg(bg));
-    grid.put_str(
-        lx.saturating_add(2),
-        5,
-        7,
-        &format!("io {}%", tri.iowait.as_u64() / 100),
-        sec_st,
-    );
-    put_right(grid, f1_r, 5, &format!("{total_cores} threads"), muted_st);
-
-    grid.put_str(f1_l, 6, 5, "CORES", muted_st);
-    paint_core_equalizer(cores, f1_l.saturating_add(7), f1_r, 6, tokens, grid);
-
-    grid.put_str(f1_l, 7, 5, "1-MIN", muted_st);
-    let hist_x = f1_l.saturating_add(7);
-    let hist_cap = f1_r.saturating_sub(hist_x);
-    let samples: Vec<u64> = if state.history.cpu_bps.is_empty() {
-        vec![cpu_tot]
-    } else {
-        state.history.cpu_bps.iter().copied().collect()
-    };
-    Sparkline::new(
-        &samples,
-        SgrStyle::fg(tokens.accents.ok).with_bg(bg),
-        SgrStyle::fg(tokens.accents.warn).with_bg(bg),
-        SgrStyle::fg(tokens.accents.focus).with_bg(bg),
-    )
-    .paint(grid, hist_x, 7, hist_cap);
-}
 
 fn paint_wide_folio_memory(
     state: &GaugeState,
@@ -254,7 +122,20 @@ fn paint_wide_folio_memory(
             sec_st,
         );
     }
+}
 
+fn paint_wide_swap(
+    snap: &SystemSnapshot,
+    f2_l: u16,
+    f2_r: u16,
+    tokens: &SemanticTokens,
+    grid: &mut CellGrid,
+) {
+    let bg = tokens.planes.surface;
+    let sec_st = SgrStyle::fg(tokens.inks.secondary).with_bg(bg);
+    let muted_st = SgrStyle::fg(tokens.inks.muted).with_bg(bg);
+    let track_st = SgrStyle::fg(tokens.inks.border).with_bg(bg);
+    let f2_w = f2_r.saturating_sub(f2_l);
     grid.put_str(f2_l, 6, 4, "SWAP", muted_st);
     let swp_bar_w = f2_w.saturating_sub(30).clamp(10, 22);
     if let (Some(su), Some(st)) = (snap.mem.swap_used_bytes, snap.mem.swap_total_bytes) {
@@ -300,7 +181,7 @@ fn paint_wide_folio_memory(
     );
 }
 
-fn paint_wide_folio_groves_disk_psi(
+fn paint_wide_folio_groves_disk(
     state: &GaugeState,
     snap: &SystemSnapshot,
     f3_l: u16,
@@ -389,7 +270,19 @@ fn paint_wide_folio_groves_disk_psi(
     } else {
         grid.put_str(f3_l.saturating_add(6), 5, 16, "live /proc I/O", muted_st);
     }
+}
 
+fn paint_wide_io_psi(
+    state: &GaugeState,
+    snap: &SystemSnapshot,
+    f3_l: u16,
+    f3_r: u16,
+    tokens: &SemanticTokens,
+    grid: &mut CellGrid,
+) {
+    let bg = tokens.planes.surface;
+    let sec_st = SgrStyle::fg(tokens.inks.secondary).with_bg(bg);
+    let muted_st = SgrStyle::fg(tokens.inks.muted).with_bg(bg);
     grid.put_str(f3_l, 6, 3, "I/O", muted_st);
     let io_txt = match (
         state.computed.disk_read_bps_sec,
@@ -426,69 +319,43 @@ fn paint_wide_folio_groves_disk_psi(
         ));
         px = px.saturating_add(grid.put_str(px, 7, 9, "  ·  mem ", muted_st));
         px = px.saturating_add(grid.put_str(px, 7, 6, &format!("{}%", format_bps_1dp(m)), sec_st));
-        px = px.saturating_add(grid.put_str(px, 7, 8, "  ·  io ", muted_st));
-        grid.put_str(
-            px,
-            7,
-            f3_r.saturating_sub(px),
-            &format!("{}%", format_bps_1dp(io)),
-            sec_st,
-        );
+        let io_txt = format!("{}%", format_bps_1dp(io));
+        let io_w = u16::try_from(io_txt.len()).unwrap_or(u16::MAX);
+        if px.saturating_add(8).saturating_add(io_w) <= f3_r {
+            px = px.saturating_add(grid.put_str(px, 7, 8, "  ·  io ", muted_st));
+            grid.put_str(px, 7, io_w, &io_txt, sec_st);
+        }
     }
 }
 
-/// Paint the 3-folio wide Broadsheet (`>= 156` cols) with 1-row top & bottom `planes.surface`
-/// breathing and strictly symmetric 3-space gutters around both `│` dividers.
-#[must_use]
-pub(crate) fn paint_broadsheet_wide(
+/// Divider columns of the three-folio card.
+pub(crate) fn wide_dividers(cols: u16) -> (u16, Option<u16>) {
+    let at = |pct: usize, min: u16| {
+        u16::try_from(usize::from(cols).saturating_mul(pct) / 100)
+            .unwrap_or(min)
+            .max(min)
+    };
+    let d1 = at(37, 60);
+    (d1, Some(at(72, d1.saturating_add(44))))
+}
+
+/// Paint `MEMORY` and `GROVES · DISK · PSI` with symmetric 3-cell gutters around both dividers.
+/// `lower_rows` is off when an open core band takes rows 6 and 7.
+pub(crate) fn paint_wide_folios(
     state: &GaugeState,
     snap: &SystemSnapshot,
-    geom: ViewportGeom,
+    dividers: (u16, u16),
+    lower_rows: bool,
     tokens: &SemanticTokens,
     grid: &mut CellGrid,
-) -> u16 {
-    let surf_st = SgrStyle::fg(tokens.inks.ink).with_bg(tokens.planes.surface);
-    let border_surf = SgrStyle::fg(tokens.inks.border).with_bg(tokens.planes.surface);
-    for r in 1..=8 {
-        grid.fill_row(r, surf_st);
+) {
+    let (d1, d2) = dividers;
+    let f2 = (d1.saturating_add(4), d2.saturating_sub(3));
+    let f3 = (d2.saturating_add(4), grid.cols().saturating_sub(3));
+    paint_wide_folio_memory(state, snap, f2.0, f2.1, tokens, grid);
+    paint_wide_folio_groves_disk(state, snap, f3.0, f3.1, tokens, grid);
+    if lower_rows {
+        paint_wide_swap(snap, f2.0, f2.1, tokens, grid);
+        paint_wide_io_psi(state, snap, f3.0, f3.1, tokens, grid);
     }
-    paint_hline(grid, 0, geom.cols, 1, border_surf);
-
-    let d1 = u16::try_from(usize::from(geom.cols).saturating_mul(37) / 100)
-        .unwrap_or(67)
-        .max(60);
-    let d2 = u16::try_from(usize::from(geom.cols).saturating_mul(72) / 100)
-        .unwrap_or(129)
-        .max(d1.saturating_add(44));
-    for r in 3..=7 {
-        grid.set(d1, r, "│", border_surf);
-        grid.set(d2, r, "│", border_surf);
-    }
-
-    paint_wide_folio_compute(state, snap, 3, d1.saturating_sub(3), tokens, grid);
-    paint_wide_folio_memory(
-        state,
-        snap,
-        d1.saturating_add(4),
-        d2.saturating_sub(3),
-        tokens,
-        grid,
-    );
-    paint_wide_folio_groves_disk_psi(
-        state,
-        snap,
-        d2.saturating_add(4),
-        geom.cols.saturating_sub(3),
-        tokens,
-        grid,
-    );
-
-    paint_hline(
-        grid,
-        0,
-        geom.cols,
-        9,
-        SgrStyle::fg(tokens.inks.border).with_bg(tokens.planes.ground),
-    );
-    10
 }

@@ -191,6 +191,28 @@ fn paint_find_bar(
     }
 }
 
+/// Show what can follow a pending chord prefix (`g`, `z`, `]`, ...).
+pub(crate) fn paint_pending_keys(
+    state: &SeamState,
+    cols: u16,
+    tokens: &SemanticTokens,
+    meta: &mut SeamFrameMeta,
+    grid: &mut CellGrid,
+) {
+    let Some(prefix) = state.nav.pending_prefix else {
+        return;
+    };
+    let items = SEAM_KEYMAP.next_keys(seam_mode_for(state, cols), prefix);
+    if let Some(panel) = collet_tui::paint_next_keys(grid, prefix, &items, tokens) {
+        let (start_col, len) = panel.stamp;
+        meta.hanko_spans.push(SeamHankoSpan {
+            row: panel.top,
+            start_col,
+            len,
+        });
+    }
+}
+
 /// Paint the centered help card derived directly from [`SEAM_KEYMAP`].
 pub(crate) fn paint_help_card(tokens: &SemanticTokens, grid: &mut CellGrid) {
     let entries = SEAM_KEYMAP.help_entries();

@@ -19,7 +19,7 @@ use crate::state_keys::handle_key_event;
 use crate::state_project::{project_group_rows, project_port_rows, project_process_rows};
 use crate::types::{CoreCount, PositiveMicros, ProcessRecord, ProcessRef};
 
-/// Active top-level table projection tab (`Flat`, `F5` Tree, `G` Groups, `F6` Ports).
+/// Active view (`p` Procs, `t` Tree, `F` Groves, `o` Ports).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum GaugeTab {
     #[default]
@@ -27,6 +27,22 @@ pub enum GaugeTab {
     Tree,
     Groups,
     Ports,
+}
+
+impl GaugeTab {
+    /// Every view in masthead order.
+    pub const ALL: [Self; 4] = [Self::Flat, Self::Tree, Self::Groups, Self::Ports];
+
+    /// Neighbouring view in masthead order, wrapping around.
+    #[must_use]
+    pub const fn step(self, forward: bool) -> Self {
+        match (self, forward) {
+            (Self::Flat, true) | (Self::Groups, false) => Self::Tree,
+            (Self::Tree, true) | (Self::Ports, false) => Self::Groups,
+            (Self::Groups, true) | (Self::Flat, false) => Self::Ports,
+            (Self::Ports, true) | (Self::Tree, false) => Self::Flat,
+        }
+    }
 }
 
 /// Supported process table sort columns.
@@ -79,7 +95,8 @@ pub struct ViewConfig {
     pub show_threads: bool,
     pub show_kernel_threads: bool,
     pub solaris_mode: bool,
-    pub expand_cores: bool,
+    /// Per-core band choice; `None` shows it whenever the window has room to spare.
+    pub core_band: Option<bool>,
     pub frozen: bool,
     pub show_help: bool,
     pub sample_interval_ms: u64,
@@ -95,7 +112,7 @@ impl Default for ViewConfig {
             show_threads: false,
             show_kernel_threads: false,
             solaris_mode: false,
-            expand_cores: false,
+            core_band: None,
             frozen: false,
             show_help: false,
             sample_interval_ms: 1000,
@@ -372,6 +389,7 @@ impl GaugeState {
     }
 
     pub(crate) fn move_cursor(&mut self, delta: isize, effects: &mut Vec<GaugeEffect>) {
+        self.ui.nav.row_chosen = true;
         let rows = self.visible_rows();
         if rows.is_empty() {
             self.ui.scroll = ScrollState::default();
@@ -432,6 +450,11 @@ impl Reducer for GaugeReducer {
                 state.history.record_frame(&state.computed);
                 state.prev = prev_snap;
                 state.curr = Some(*snap);
+                if !state.ui.nav.row_chosen && state.view.tab == GaugeTab::Flat {
+                    state.ui.scroll = ScrollState::default();
+                    state.ui.pinned_process = None;
+                    state.ui.pinned_group = None;
+                }
                 state.sync_selection();
                 if state.ui.inspector_open
                     && let Some(id) = state.ui.pinned_process
