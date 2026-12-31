@@ -132,3 +132,20 @@ Add pure decidable motion & cursor specifications with zero `sorry` and standard
 2. **Issue #50:** Read-only Vim motion engine, numeric counts, `*`/`#` word search, `Ctrl-W` split-pane switching, and Key Canon (`RFC-0009`) prefix-free reconciliation (`gg`/`za`/`zz`/`zt`/`zb`).
 3. **Issue #51:** Character-wise (`v`) vs line-wise (`V`) visual modes, `o` swap, operator-pending `y<motion>` / `yy` / `yh`, text objects (`iw`/`aw`/`i"`/`i(`/…/`ip`), click-to-place cursor, and `path:line:col` editor handoff.
 4. **Issue #52:** Sanzo Wada look-plate contrast audits, real PTY torture tests, website/wiki docs refresh, and `v0.6.0` release + dotfiles adoption.
+5. **Issue #53:** Cross-surface alignment for `gauge` & shared `collet-tui` list/count primitives (`gg`/`G`, numeric counts `5j`/`10G`, `H`/`M`/`L`, `zz`, `y`/`Y` OSC 52 PID/cmdline/port yank, and mouse drag copy-on-release).
+
+---
+
+## 6. Cross-Surface Policy: Vim Motions Across All Collet Instruments
+
+Vim motions are adopted **proportionally to each surface's geometry** so muscle memory transfers seamlessly without fighting domain keys:
+
+| Instrument | Surface Geometry | Vim Posture |
+|---|---|---|
+| **`seam`** | 2D Text / Diff / Man / JSON / Hex | Full read-only 2D Vim motions, numeric counts, `v`/`V`/`o`, `y<motion>`, text objects, click-to-place + drag copy (§2–§3) |
+| **`gauge`** | 1D Row/Table (Procs, Groves, Ports) | List-level Vim motions only: `j`/`k`, `Ctrl-D`/`Ctrl-U`, `Ctrl-F`/`Ctrl-B`, `gg`/`G`, numeric counts (`5j`, `10G`), `H`/`M`/`L`, `zz`, `y`/`Y` OSC 52 yank (PID/port & full cmdline/cgroup), and mouse drag copy-on-release. **No 2D text motions** (`w`/`b`/`e`/`f`/`t`/`iw`), preserving `f` (my-grove), `F` (groves), and `t` (tree) |
+| **`stride`** | Prompt (`libstride.so`) & Typing Drawers | Prompt already runs full modal Vi (`STRIDE_KEYMAP=vi`, 2D multiline); `Ctrl-R` / `pick` stay in RFC-0009 Typing posture (`Ctrl-N`/`Ctrl-P`/`Ctrl-D`/`Ctrl-U`) so letters always filter |
+| **`reel`** | Zero-TUI Unix pipes | N/A |
+
+Shared `CountPrefix` (`1..9` then `0..9`, clamped `MAX_COUNT = 99_999`) and list-motion helpers (`H`/`M`/`L`/`zz`) live in pure `crates/collet-tui` so `seam` and `gauge` never diverge.
+
