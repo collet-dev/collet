@@ -62,7 +62,7 @@ const PORTS_COMPACT_SPECS: [AlignedColumnSpec; 5] = [
     AlignedColumnSpec::flex(8, 0, 3, ColumnAlign::Left),
 ];
 const GROVES_FULL_SPECS: [AlignedColumnSpec; 7] = [
-    AlignedColumnSpec::flex(22, 28, 3, ColumnAlign::Left),
+    AlignedColumnSpec::flex(22, 34, 3, ColumnAlign::Left),
     AlignedColumnSpec::fixed_left(7),
     AlignedColumnSpec::fixed_right(5),
     AlignedColumnSpec::fixed_right(6),
@@ -79,9 +79,9 @@ const GROVES_COMPACT_SPECS: [AlignedColumnSpec; 4] = [
 const PROCS_FULL_SPECS: [AlignedColumnSpec; 8] = [
     AlignedColumnSpec::fixed_right(6),
     AlignedColumnSpec::fixed_left(6),
-    AlignedColumnSpec::flex(10, 13, 1, ColumnAlign::Left),
+    AlignedColumnSpec::flex(10, 17, 1, ColumnAlign::Left),
     AlignedColumnSpec::fixed_right(6),
-    AlignedColumnSpec::fixed_left(4),
+    AlignedColumnSpec::flex(4, 6, 1, ColumnAlign::Left),
     AlignedColumnSpec::fixed_right(6),
     AlignedColumnSpec::fixed_right(6),
     AlignedColumnSpec::flex(12, 0, 5, ColumnAlign::Left),
@@ -98,9 +98,9 @@ const PROCS_COMPACT_SPECS: [AlignedColumnSpec; 4] = [
 pub(crate) fn build_table_columns(
     tab: GaugeTab,
     primary: ColSpan,
-    docked: bool,
+    _docked: bool,
 ) -> (TableMode, AlignedColumns) {
-    let wide = primary.len >= 88 && !docked;
+    let wide = primary.len >= 90;
     let left_pad = primary.start.saturating_add(2);
     let avail_end = primary.end().saturating_sub(1);
     let (mode, specs): (TableMode, &[AlignedColumnSpec]) = match tab {

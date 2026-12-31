@@ -79,8 +79,9 @@ fn paint_group_limit_cell(
         return;
     };
     let bps = ratio_bps(g.rss_sum, limit).as_u64();
+    let bar_len: u16 = if lim_span.len >= 34 { 14 } else { 10 };
     FractionalBar::new(
-        10,
+        bar_len,
         bps,
         bar_style,
         SgrStyle::fg(ctx.tokens.inks.border).with_bg(bg),
@@ -92,9 +93,9 @@ fn paint_group_limit_cell(
         bps / 100,
         format_bytes_compact(limit)
     );
-    let rem = lim_span.len.saturating_sub(10);
+    let rem = lim_span.len.saturating_sub(bar_len);
     grid.put_str(
-        lim_span.start.saturating_add(10),
+        lim_span.start.saturating_add(bar_len),
         y,
         rem,
         &cut::fit_back(usize::from(rem), &txt),

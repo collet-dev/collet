@@ -677,6 +677,22 @@ fn gauge_g1_broadsheet_signal_and_narrow_match_plates_and_pass_full_audit() {
     );
     assert_matrix_clean("gauge/g1_broadsheet", &state, 31);
 
+    // G1 Wide 32-core 3-folio Broadsheet 180x38
+    let state_32 = build_gauge_state(32);
+    let (grid_wide, _) = render_state(
+        &state_32,
+        ViewportGeom::new(180, 38),
+        &tokens,
+        ColorTier::TrueColor,
+    );
+    assert_plate_golden(
+        "gauge/g1_wide_180x38_32core.plate",
+        "gauge/g1_wide_180x38_32core",
+        &grid_wide,
+        &tokens,
+    );
+    assert_matrix_clean("gauge/g1_wide_180x38_32core", &state_32, 38);
+
     // G1 Narrow 80x24
     let (grid_narrow, _) = render_state(
         &state,

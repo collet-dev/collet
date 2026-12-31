@@ -13,9 +13,12 @@ use collet_tui::{
 
 use crate::state::{GaugeState, GaugeTab};
 use crate::view_chrome::{paint_bottom_chrome, paint_masthead};
-use crate::view_dossier::{DOSSIER_DOCK_COLS, DOSSIER_MIN_COLS, DossierCtx, paint_docked_dossier};
+use crate::view_dossier::{
+    DOSSIER_DOCK_COLS, DOSSIER_MIN_COLS, DOSSIER_WIDE_DOCK_COLS, DossierCtx, paint_docked_dossier,
+};
 use crate::view_dossier_bottom::paint_bottom_dossier;
 use crate::view_horizon::paint_horizon;
+use crate::view_horizon_wide::WIDE_BROADSHEET_MIN_COLS;
 use crate::view_table::{
     TablePaintCtx, build_table_columns, paint_table_header, paint_visible_row,
 };
@@ -89,13 +92,13 @@ pub fn render_alt_screen_with_meta(
 
     paint_masthead(state, snap, geom, tokens, &mut meta.hanko_spans, grid);
 
+    let dock_cols = if geom.cols >= WIDE_BROADSHEET_MIN_COLS {
+        DOSSIER_WIDE_DOCK_COLS
+    } else {
+        DOSSIER_DOCK_COLS
+    };
     let dock_layout = if state.ui.inspector_open {
-        resolve_split_dock(
-            geom.cols,
-            DOSSIER_MIN_COLS,
-            DOSSIER_DOCK_COLS,
-            DockSide::Right,
-        )
+        resolve_split_dock(geom.cols, DOSSIER_MIN_COLS, dock_cols, DockSide::Right)
     } else {
         DockLayout::Collapsed {
             primary: ColSpan::new(0, geom.cols),
@@ -390,16 +393,23 @@ mod tests {
             GaugeEvent::Snapshot(Box::new(sample_snapshot(64, false))),
         );
 
-        for (cols, rows) in [(80, 24), (120, 40), (50, 16)] {
+        for (cols, rows) in [(80, 24), (120, 40), (180, 38), (50, 16)] {
             let mut grid = CellGrid::new(cols, rows);
             let _ = GaugeView::paint(&state, ViewportGeom::new(cols, rows), &tokens, &mut grid);
             assert!(grid.is_well_formed());
             let txt = grid_text(&grid);
             assert!(txt.contains("GAUGE"), "hanko masthead must render");
-            assert!(
-                txt.contains("CPU "),
-                "64-core host should compact to CPU ribbon"
-            );
+            if cols >= 100 && rows >= 26 {
+                assert!(
+                    txt.contains("COMPUTE") && txt.contains("CORES"),
+                    "64-core host at {cols}x{rows} should render Broadsheet with grouped equalizer"
+                );
+            } else {
+                assert!(
+                    txt.contains("CPU "),
+                    "narrow {cols}x{rows} host should compact to CPU ribbon"
+                );
+            }
             assert!(!txt.contains("PSI"), "absent PSI must not render PSI");
             assert!(txt.contains("▌"), "selection rail must render");
             assert!(

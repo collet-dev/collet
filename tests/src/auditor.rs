@@ -16,8 +16,8 @@ use collet_tui::{
 
 use crate::plate::{resolve_bg_role, resolve_fg_role};
 
-/// Canonical 7 responsive terminal widths swept by [`audit_plate_matrix`].
-pub const AUDIT_WIDTHS: [u16; 7] = [48, 60, 80, 100, 104, 120, 140];
+/// Canonical 8 responsive terminal widths swept by [`audit_plate_matrix`].
+pub const AUDIT_WIDTHS: [u16; 8] = [48, 60, 80, 100, 104, 120, 140, 180];
 
 /// Declared hanko/kiln stamp span allowed to paint `bg == accents.focus`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -518,7 +518,7 @@ pub fn audit_frame(
 }
 
 /// Sweep `render_fn` across all 7 [`PaletteId::ALL`] palettes (TrueColor) plus `ColorTier::NoColor`
-/// at every width in [`AUDIT_WIDTHS`] (`56` rendered frames per plate).
+/// at every width in [`AUDIT_WIDTHS`] (`64` rendered frames per plate).
 #[must_use]
 pub fn audit_plate_matrix<F>(rows: u16, render_fn: F) -> Vec<AuditViolation>
 where

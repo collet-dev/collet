@@ -1,0 +1,27 @@
+# ADR-0001: v0.2.1 Wide-Viewport, 32-Core & Editorial Rhythm Refinements
+
+- **Status:** Accepted
+- **Date:** 2026-12-31
+- **Amends / Refs:** RFC-0006, GitHub Issues #35, #36, #37
+
+## Context
+Live auditing of Collet `v0.2.0` on a 32-core AMD Ryzen 9 9950X3D workstation (`180+`-column wide terminal) and against checked-in `.plate` goldens uncovered 12 spacing, proportion, and ultrawide layout defects across `gauge`, `seam`, and `stride`:
+1. **`gauge` (#35):** `use_broadsheet` gated on `n_cores <= 8`, permanently exiling 16–128 core hosts to the cramped compact ribbon even on 180+ col displays; horizons lacked top/bottom `planes.surface` breathing and symmetric divider padding; masthead tabs hardcoded `tabs_total_w = 30`; docked Dossier hid full table columns whenever `docked == true` (even with `127+` primary columns), hugged the divider at 1-col padding, and misaligned `RuledHeading` right edges by 1 cell.
+2. **`seam` (#36):** Row 0 `planes.surface` masthead bled directly into Row 1 file banners and the left File Rail with no horizontal hairline; banner `+A −D` stats were monochrome with 1-col left padding; Split mode glued `-`/`+` directly onto line numbers with 0-col right cushion before center `│`; Unified mode had no vertical gutter rule separating line numbers from diff content; Hex mode had uneven 1/2/3-space divider padding, flat monochrome `DECODE` fields, and no footer hairline; `--inline` auto-tables lacked breathing and mixed header casing.
+3. **`stride` (#37):** Ultrawide terminals stretched `R1`/`R2` right telemetry, Vi status strips, and `Ctrl-R` history rows across 180+ columns (leaving 110+ col voids); chip/pill gaps were asymmetric; `R1a` Tab popup glued `▌` flush to the left `│` border with no divider above `KeycapRail`; 2D multiline active rows reused dashed `┆`; `Ctrl-R` exit badges rendered flat muted and blended preview into `KeycapRail`.
+
+## Decision
+Extend RFC-0006 with 12 surgical visual refinements for `v0.2.1` while keeping all crates `effects = []`, `#![forbid(unsafe_code)]`, zero panics/indexing, and all Lean 4 laws unchanged:
+- **`gauge`:** Unlock Broadsheet for all core counts (`1..=128`) via a native grouped equalizer (4×8 clusters for `> 8` cores, downsampled to 32 buckets above 32 cores); expand to a 3-folio Broadsheet (`COMPUTE` │ `MEMORY & SWAP` │ `GROVES · DISK · PSI`) at `cols >= 156` (2-folio at `100..=155c`), with 1-row top & bottom `planes.surface` breathing and symmetric 2–3 col divider gutters; compute exact masthead tab width dynamically with uniform padded rhythm; gate full table columns on `primary.len >= 90` (even when docked), flex `LOAD` micro-bars to 6 cells, widen docked Dossier to `52` cols at `>= 156c` with symmetric 2-col inner padding and aligned `RuledHeading` right edges.
+- **`seam`:** Insert a full-width Row 1 `─` hairline under the masthead; give file banners 2-col left padding and semantic `ok`/`danger` `+A`/`−D` stats; separate Split line numbers from `−`/`+` with a 1-space gap and 1-col right cushion before `│`; add a `│` gutter rule and winged fold rules in Unified mode; scale File Rail to `34` cols at `>= 160c` (`28` at `88..=159c`); unify Hex divider padding to 2 spaces on each side, paint two-ink `DECODE` fields, and add a footer hairline; give `--inline` auto-tables breathing and normalized uppercase headers.
+- **`stride`:** Apply a shared readable typographic measure `min(cols - 1, 124)` (preserving Lean Law I `<= budget`) to `R1`/`R2` prompts, Vi status strip, and `Ctrl-R` drawer; unify symmetric chip/pill gaps; inset `▌` 1 col inside `R1a` Tab popup cards with a `├────┤` divider above `KeycapRail`; promote active 2D multiline gutter to solid `┃`; add top breathing, semantic `ok`/`danger` exit badges, and hairline-framed `cursorline` preview in `Ctrl-R`.
+
+## Explored & Rejected Alternatives
+- **Keep `n_cores <= 8` Broadsheet gate and add a separate high-core grid:** Rejected—forces 16–64 core desktops into either a cramped 2-row ribbon or an oversized multi-row CPU wall that starves the process ledger. A single-row 4×8 clustered equalizer fits 32 cores in 35 cells with zero extra vertical rows.
+- **Unbounded full-width `stride` prompt/drawer with centered columns:** Rejected—at 180–240 columns, detaching timestamps and metadata across the viewport destroys eye tracking; capping at `124` cols preserves classic 120-col editorial legibility while strictly satisfying `Collet.Prompt` Law I (`width <= cols`).
+- **Mutate `collet-tui::RuledHeading` trailing space globally:** Rejected—would break existing `collet-tui` primitive goldens (`wada_primitives_specimen.plate`); adjusting the Dossier heading span locally preserves backward compatibility across all primitives.
+
+## Consequences & Verification Impact
+- `tests/src/auditor.rs` expands `AUDIT_WIDTHS` from 7 to 8 widths (`[48, 60, 80, 100, 104, 120, 140, 180]`), sweeping **64 rendered frames per plate** (7 palettes + `NoColor` × 8 widths).
+- `tests/plates/gauge/` gains a `180×38` 32-core golden (`g1_wide_180x38_32core.plate`), and all affected `gauge`, `seam`, and `stride` `.plate` goldens are re-blessed via `COLLET_BLESS=1`.
+- All 6 verification gates (`cargo fmt`, `clippy -D warnings`, Tauten `v2.2.0` checks/locks/refinements, Lean 4 `verify-lean.sh`, `cargo test --workspace --locked`, and `verify-packaging.sh --libstride-only`) remain green with `tauten-structure-ratchet.toml` empty and `libstride.so <= 512 KiB`.

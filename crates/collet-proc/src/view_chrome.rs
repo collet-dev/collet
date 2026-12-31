@@ -92,20 +92,26 @@ fn paint_masthead_tabs(
         (GaugeTab::Groups, "Groves"),
         (GaugeTab::Ports, "Ports"),
     ];
-    let tabs_total_w: u16 = 30;
+    let mut tabs_total_w: u16 = 0;
+    for (idx, (_, label)) in TABS.iter().enumerate() {
+        if idx > 0 {
+            tabs_total_w = tabs_total_w.saturating_add(1);
+        }
+        let w = u16::try_from(display_width_sanitized(label)).unwrap_or(0);
+        tabs_total_w = tabs_total_w.saturating_add(w).saturating_add(2);
+    }
     if right_bound < host_x.saturating_add(tabs_total_w).saturating_add(14) {
         return right_bound;
     }
     let mut tx = right_bound.saturating_sub(tabs_total_w);
     let new_bound = tx.saturating_sub(2);
     let bg = tokens.planes.surface;
-    for (tab_id, label) in TABS {
-        let active = active_tab == tab_id;
-        let txt = if active {
-            format!(" {label} ")
-        } else {
-            label.to_string()
-        };
+    for (idx, (tab_id, label)) in TABS.iter().enumerate() {
+        if idx > 0 {
+            tx = tx.saturating_add(1);
+        }
+        let active = active_tab == *tab_id;
+        let txt = format!(" {label} ");
         let st = if active {
             SgrStyle::fg(tokens.accents.focus)
                 .with_bg(tokens.planes.raised)
@@ -115,7 +121,6 @@ fn paint_masthead_tabs(
         };
         let w = u16::try_from(display_width_sanitized(&txt)).unwrap_or(0);
         tx = tx.saturating_add(grid.put_str(tx, 0, w, &txt, st));
-        tx = tx.saturating_add(1);
     }
     new_bound
 }
@@ -140,12 +145,19 @@ fn paint_masthead_host(
         &cut::fit_back(usize::from(host_avail), &host),
         SgrStyle::fg(tokens.inks.ink).with_bg(bg).with_bold(),
     );
-    let mx = host_x.saturating_add(hw).saturating_add(1);
+    let mx = host_x.saturating_add(hw).saturating_add(2);
     let meta_avail = right_bound.saturating_sub(mx);
     if meta_avail == 0 {
         return;
     }
     let up = format_compact_uptime(snap.host.uptime_ms);
+    let wide_meta = format!(
+        "·  up {up}  ·  load {} {} {}  ·  {}c",
+        format_x100(snap.loadavg.one_x100),
+        format_x100(snap.loadavg.five_x100),
+        format_x100(snap.loadavg.fifteen_x100),
+        snap.host.logical_cpus,
+    );
     let full_meta = format!(
         "· up {up} · load {} {} {}",
         format_x100(snap.loadavg.one_x100),
@@ -153,7 +165,9 @@ fn paint_masthead_host(
         format_x100(snap.loadavg.fifteen_x100),
     );
     let short_meta = format!("· up {up}");
-    let chosen = if display_width_sanitized(&full_meta) <= usize::from(meta_avail) {
+    let chosen = if display_width_sanitized(&wide_meta) <= usize::from(meta_avail) {
+        Some(wide_meta)
+    } else if display_width_sanitized(&full_meta) <= usize::from(meta_avail) {
         Some(full_meta)
     } else if display_width_sanitized(&short_meta) <= usize::from(meta_avail) {
         Some(short_meta)
@@ -205,11 +219,16 @@ pub(crate) fn paint_masthead(
         )
     };
     let pulse_w = u16::try_from(display_width_sanitized(&pulse_txt)).unwrap_or(8);
-    let right_edge = geom.cols.saturating_sub(1);
+    let right_edge = if geom.cols >= 100 {
+        geom.cols.saturating_sub(2)
+    } else {
+        geom.cols.saturating_sub(1)
+    };
     let mut right_bound = right_edge;
     if geom.cols >= 32 {
         put_right(grid, right_edge, 0, &pulse_txt, pulse_st);
-        right_bound = right_edge.saturating_sub(pulse_w).saturating_sub(2);
+        let gap: u16 = if geom.cols >= 100 { 3 } else { 2 };
+        right_bound = right_edge.saturating_sub(pulse_w).saturating_sub(gap);
     }
 
     let host_x = stamp_w.saturating_add(2);

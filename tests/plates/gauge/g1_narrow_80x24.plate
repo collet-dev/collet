@@ -1,8 +1,8 @@
 # plate: gauge/g1_narrow_80x24 · size: 80x24 · palette: strop-copper
-| GAUGE   alder-workstation · up 1d 14h    Procs  Tree Groves Ports       ● 1.0s |
+| GAUGE   alder-workstation               Procs   Tree   Groves   Ports   ● 1.0s |
 |────────────────────────────────────────────────────────────────────────────────|
-|  CPU 60.1% ▅▇▄▃▆▅▇▅  │ MEM ███████─── 14.7G/32.0G  │ SWP 410M/8.0G             |
-|  GROVES  ● alder-dev 4.5G (6p)   ● cadence 426M (3p)   │ IO  R 18.0M/s · W 6.… |
+|  CPU 60.1% ▅▇▄▃▆▅▇▅  │  MEM ███████─── 14.7G/32.0G  │  PSI 0.4 · 0.1%          |
+|  GROVES  ● alder-dev 4.5G              │  IO R 18.0M/s · W 6.0M/s · / 36%      |
 |────────────────────────────────────────────────────────────────────────────────|
 |     PID  CPU% ↓     MEM  COMMAND                                               |
 |────────────────────────────────────────────────────────────────────────────────|
@@ -24,10 +24,10 @@
 |                                                                                |
 |  /  find   k  sig   ↵  info   q  quit             13 tasks · 2 groves · 0.3 ms |
 
-00: 1:-/focus 5:on_focus/focus+b 1:-/focus 2:-/surface 17:ink/surface+b 1:-/surface 1:muted/surface 1:-/surface 2:muted/surface 1:-/surface 2:muted/surface 1:-/surface 3:muted/surface 3:-/surface 1:-/raised 5:focus/raised+b 1:-/raised 1:-/surface 4:muted/surface 1:-/surface 6:muted/surface 1:-/surface 5:muted/surface 7:-/surface 1:ok/surface 1:-/surface 4:ok/surface 1:-/surface
+00: 1:-/focus 5:on_focus/focus+b 1:-/focus 2:-/surface 17:ink/surface+b 14:-/surface 1:-/raised 5:focus/raised+b 1:-/raised 2:-/surface 4:muted/surface 3:-/surface 6:muted/surface 3:-/surface 5:muted/surface 3:-/surface 1:ok/surface 1:-/surface 4:ok/surface 1:-/surface
 01: 80:border/surface
-02: 2:-/surface 3:muted/surface+b 1:-/surface 5:ink/surface+b 1:-/surface 1:ok/surface 1:focus/surface 2:ok/surface 1:warn/surface 1:ok/surface 1:focus/surface 1:ok/surface 2:-/surface 1:border/surface 1:-/surface 3:muted/surface+b 1:-/surface 2:ok/surface 3:info/surface 2:syn_string/surface 3:border/surface 1:-/surface 11:ink/surface 2:-/surface 1:border/surface 1:-/surface 3:muted/surface+b 1:-/surface 9:secondary/surface 13:-/surface
-03: 2:-/surface 6:muted/surface 2:-/surface 1:ok/surface 1:-/surface 9:ok/surface 1:-/surface 4:ok/surface 1:-/surface 4:ok/surface 3:-/surface 1:info/surface 1:-/surface 7:info/surface 1:-/surface 4:info/surface 1:-/surface 4:info/surface 3:-/surface 1:border/surface 1:-/surface 2:muted/surface 2:-/surface 1:muted/surface 1:-/surface 7:muted/surface 1:-/surface 1:muted/surface 1:-/surface 1:muted/surface 1:-/surface 3:muted/surface 1:-/surface
+02: 2:-/surface 3:muted/surface+b 1:-/surface 5:ink/surface+b 1:-/surface 1:ok/surface 1:focus/surface 2:ok/surface 1:warn/surface 1:ok/surface 1:focus/surface 1:ok/surface 2:-/surface 1:border/surface 2:-/surface 3:muted/surface+b 1:-/surface 2:ok/surface 3:info/surface 2:syn_string/surface 3:border/surface 1:-/surface 11:ink/surface 2:-/surface 1:border/surface 2:-/surface 3:muted/surface+b 1:-/surface 3:secondary/surface 1:-/surface 1:secondary/surface 1:-/surface 4:secondary/surface 10:-/surface
+03: 2:-/surface 6:muted/surface 2:-/surface 1:ok/surface 1:-/surface 9:ok/surface 1:-/surface 4:ok/surface 14:-/surface 1:border/surface 2:-/surface 2:muted/surface 1:-/surface 1:muted/surface 1:-/surface 7:muted/surface 1:-/surface 1:muted/surface 1:-/surface 1:muted/surface 1:-/surface 6:muted/surface 1:-/surface 1:muted/surface 1:-/surface 1:muted/surface 1:-/surface 3:muted/surface 6:-/surface
 04: 80:border/ground
 05: 5:-/ground 3:muted/ground+b 2:-/ground 4:focus/ground+b 1:-/ground 1:focus/ground+b 5:-/ground 3:muted/ground+b 2:-/ground 7:muted/ground+b 47:-/ground
 06: 80:border/ground

@@ -20,8 +20,10 @@ use crate::view_summary::{format_bps_1dp, format_bytes_iec};
 
 /// Minimum terminal columns for side-by-side `G2` Split Atelier + Docked Process Dossier.
 pub const DOSSIER_MIN_COLS: u16 = 104;
-/// Fixed width of the docked right-hand `planes.surface` Process Dossier.
+/// Standard width of the docked right-hand `planes.surface` Process Dossier (`104..=155` cols).
 pub const DOSSIER_DOCK_COLS: u16 = 46;
+/// Wide width of the docked right-hand `planes.surface` Process Dossier (`>= 156` cols).
+pub const DOSSIER_WIDE_DOCK_COLS: u16 = 52;
 
 /// Shared geometry and theme context for painting the docked `G2` Process Dossier (`6` fields).
 pub(crate) struct DossierCtx<'a> {
@@ -35,16 +37,54 @@ pub(crate) struct DossierCtx<'a> {
 
 impl DossierCtx<'_> {
     const fn ix(&self) -> u16 {
-        self.dock.start.saturating_add(1)
+        self.dock.start.saturating_add(2)
     }
 
     const fn iw(&self) -> u16 {
-        self.dock.len.saturating_sub(2)
+        self.dock.len.saturating_sub(4)
     }
 
     const fn right_excl(&self) -> u16 {
-        self.dock.end().saturating_sub(1)
+        self.dock.end().saturating_sub(2)
     }
+
+    const fn head_y(&self) -> u16 {
+        if self.bottom_y.saturating_sub(self.top_y) >= 24 {
+            self.top_y.saturating_add(1)
+        } else {
+            self.top_y
+        }
+    }
+
+    const fn sig_top(&self) -> u16 {
+        if self.bottom_y.saturating_sub(self.top_y) >= 24 {
+            self.bottom_y.saturating_sub(4)
+        } else {
+            self.bottom_y.saturating_sub(3)
+        }
+    }
+}
+
+fn paint_dossier_heading(
+    ctx: &DossierCtx<'_>,
+    y: u16,
+    label: &str,
+    meta: Option<&str>,
+    grid: &mut CellGrid,
+) {
+    let w = if meta.is_some() {
+        ctx.iw()
+            .saturating_add(1)
+            .min(ctx.dock.end().saturating_sub(ctx.ix()))
+    } else {
+        ctx.iw()
+    };
+    RuledHeading {
+        label,
+        meta,
+        bg: ctx.tokens.planes.surface,
+    }
+    .paint(grid, ctx.ix(), y, w, ctx.tokens);
 }
 
 fn normalized_proc_history(state: &GaugeState, id: crate::types::ProcessRef, cur: u64) -> Vec<u64> {
@@ -91,7 +131,7 @@ fn paint_dossier_identity(ctx: &DossierCtx<'_>, rec: &ProcessRecord, grid: &mut 
     let cpu_txt = format!("{}%", format_bps_1dp(cpu_bps));
     let cpu_w = u16::try_from(display_width_sanitized(&cpu_txt)).unwrap_or(6);
 
-    let y_cpu = ctx.top_y.saturating_add(2);
+    let y_cpu = ctx.head_y().saturating_add(2);
     grid.put_str(ix, y_cpu, 7, "CPU 60s", muted_st);
     let spark_w = iw.saturating_sub(8).saturating_sub(cpu_w).saturating_sub(2);
     let samples = normalized_proc_history(ctx.state, rec.id, cpu_bps);
@@ -118,7 +158,7 @@ fn paint_dossier_identity(ctx: &DossierCtx<'_>, rec: &ProcessRecord, grid: &mut 
     );
 
     let group = assign_group(&rec.cgroup, &ctx.snap.tasks.grove_hints);
-    let y_grv = ctx.top_y.saturating_add(4);
+    let y_grv = ctx.head_y().saturating_add(4);
     grid.put_str(ix, y_grv, 7, "grove  ", muted_st);
     let (g_label, g_style) = match &group {
         GroupKey::Grove(name) => (
@@ -152,7 +192,7 @@ fn paint_dossier_identity(ctx: &DossierCtx<'_>, rec: &ProcessRecord, grid: &mut 
     );
     put_right(grid, ctx.right_excl(), y_grv, &sched, sec_st);
 
-    let y_pidfd = ctx.top_y.saturating_add(5);
+    let y_pidfd = ctx.head_y().saturating_add(5);
     grid.put_str(ix, y_pidfd, 7, "pidfd  ", muted_st);
     let ppid_s = rec
         .ppid
@@ -179,7 +219,7 @@ fn paint_dossier_identity(ctx: &DossierCtx<'_>, rec: &ProcessRecord, grid: &mut 
     let fd_str = detail
         .and_then(|d| d.open_fds)
         .map_or_else(|| "—".to_string(), |n| format!("{n} open fds"));
-    let y_own = ctx.top_y.saturating_add(6);
+    let y_own = ctx.head_y().saturating_add(6);
     grid.put_str(ix, y_own, 7, "owner  ", muted_st);
     let own_s = format!("{} ({}) · {fd_str}", rec.user, rec.uid);
     grid.put_str(
@@ -197,7 +237,7 @@ fn paint_dossier_cgroup(
     sig_top: u16,
     grid: &mut CellGrid,
 ) {
-    let y_cg = ctx.top_y.saturating_add(8);
+    let y_cg = ctx.head_y().saturating_add(8);
     if y_cg.saturating_add(2) >= sig_top {
         return;
     }
@@ -206,12 +246,7 @@ fn paint_dossier_cgroup(
     let iw = ctx.iw();
     let muted_st = SgrStyle::fg(ctx.tokens.inks.muted).with_bg(bg);
     let ink_st = SgrStyle::fg(ctx.tokens.inks.ink).with_bg(bg);
-    RuledHeading {
-        label: "CGROUP v2",
-        meta: None,
-        bg,
-    }
-    .paint(grid, ix, y_cg, iw, ctx.tokens);
+    paint_dossier_heading(ctx, y_cg, "CGROUP v2", None, grid);
     let path = rec.cgroup.as_str();
     let cap = usize::from(iw);
     if display_width_sanitized(path) <= cap {
@@ -260,7 +295,7 @@ fn paint_dossier_mem_and_cmd(
         .as_ref()
         .filter(|d| d.id == rec.id);
 
-    let y_mem = ctx.top_y.saturating_add(12);
+    let y_mem = ctx.head_y().saturating_add(12);
     if y_mem.saturating_add(5) <= sig_top {
         let pss_b = detail
             .and_then(|d| d.smaps)
@@ -270,12 +305,7 @@ fn paint_dossier_mem_and_cmd(
         let swp_b = rec.mem.swap_bytes.unwrap_or(0);
         let scale = pss_b.max(rss_b).max(shr_b).max(swp_b).max(1);
 
-        RuledHeading {
-            label: "MEMORY",
-            meta: Some("smaps_rollup"),
-            bg,
-        }
-        .paint(grid, ix, y_mem, iw, ctx.tokens);
+        paint_dossier_heading(ctx, y_mem, "MEMORY", Some("smaps_rollup"), grid);
 
         let rows: [(&str, u64, SgrStyle, SgrStyle); 4] = [
             (
@@ -310,15 +340,10 @@ fn paint_dossier_mem_and_cmd(
         }
     }
 
-    let y_cmd = ctx.top_y.saturating_add(18);
+    let y_cmd = ctx.head_y().saturating_add(18);
     if y_cmd.saturating_add(2) < sig_top {
         let fd_meta = detail.and_then(|d| d.open_fds).map(|n| format!("{n} open"));
-        RuledHeading {
-            label: "CMD & FDs",
-            meta: fd_meta.as_deref(),
-            bg,
-        }
-        .paint(grid, ix, y_cmd, iw, ctx.tokens);
+        paint_dossier_heading(ctx, y_cmd, "CMD & FDs", fd_meta.as_deref(), grid);
         grid.put_str(
             ix,
             y_cmd.saturating_add(1),
@@ -349,7 +374,7 @@ fn paint_dossier_signal_dock(
     if ctx.bottom_y < 4 {
         return;
     }
-    let y0 = ctx.bottom_y.saturating_sub(3);
+    let y0 = ctx.sig_top();
     let ix = ctx.ix();
     let iw = ctx.iw();
 
@@ -364,7 +389,7 @@ fn paint_dossier_signal_dock(
             SgrStyle::fg(ctx.tokens.accents.focus).with_bg(raised),
         );
         grid.put_str(
-            ix.saturating_add(1),
+            ix,
             y0,
             20,
             "PIDFD SIGNAL ARMED",
@@ -375,7 +400,7 @@ fn paint_dossier_signal_dock(
         let badge_txt = format!("{} SIG{}", bar.signal.number(), bar.signal.label());
         let stamp = HankoStamp::focus(&badge_txt, ctx.tokens);
         let sw = stamp.width();
-        if ctx.right_excl() >= ix.saturating_add(20).saturating_add(sw) {
+        if ctx.right_excl() >= ix.saturating_add(19).saturating_add(sw) {
             let sx = ctx.right_excl().saturating_sub(sw);
             let painted = stamp.paint(grid, sx, y0);
             hanko_spans.push(GaugeHankoSpan {
@@ -389,30 +414,22 @@ fn paint_dossier_signal_dock(
             bar.target.start_ticks.as_u64()
         );
         grid.put_str(
-            ix.saturating_add(1),
+            ix,
             y0.saturating_add(1),
-            iw.saturating_sub(1),
-            &cut::fit_back(usize::from(iw.saturating_sub(1)), &line1),
+            iw,
+            &cut::fit_back(usize::from(iw), &line1),
             SgrStyle::fg(ctx.tokens.inks.secondary).with_bg(raised),
         );
         grid.put_str(
-            ix.saturating_add(1),
+            ix,
             y0.saturating_add(2),
-            iw.saturating_sub(1),
-            &cut::fit_back(
-                usize::from(iw.saturating_sub(1)),
-                "↵ confirm · ←/→ signal · c cgroup.kill",
-            ),
+            iw,
+            &cut::fit_back(usize::from(iw), "↵ confirm · ←/→ signal · c cgroup.kill"),
             SgrStyle::fg(ctx.tokens.inks.secondary).with_bg(raised),
         );
     } else {
         let bg = ctx.tokens.planes.surface;
-        RuledHeading {
-            label: "SAFE SIGNAL (pidfd)",
-            meta: Some("k / F9"),
-            bg,
-        }
-        .paint(grid, ix, y0, iw, ctx.tokens);
+        paint_dossier_heading(ctx, y0, "SAFE SIGNAL (pidfd)", Some("k / F9"), grid);
         let bound = format!(
             "Target bound to ({}, start {}).",
             rec.id.pid.as_u32(),
@@ -461,12 +478,13 @@ pub(crate) fn paint_docked_dossier(
     );
 
     let Some(id) = ctx.state.ui.pinned_process else {
-        RuledHeading {
-            label: "DOSSIER",
-            meta: Some("no process selected"),
-            bg,
-        }
-        .paint(grid, ctx.ix(), ctx.top_y, ctx.iw(), ctx.tokens);
+        paint_dossier_heading(
+            ctx,
+            ctx.head_y(),
+            "DOSSIER",
+            Some("no process selected"),
+            grid,
+        );
         return;
     };
     let Some(rec) = ctx.state.find_process(id) else {
@@ -475,15 +493,10 @@ pub(crate) fn paint_docked_dossier(
 
     let heading = format!("DOSSIER · {}", rec.comm);
     let pid_meta = format!("PID {}", rec.id.pid.as_u32());
-    RuledHeading {
-        label: &heading,
-        meta: Some(&pid_meta),
-        bg,
-    }
-    .paint(grid, ctx.ix(), ctx.top_y, ctx.iw(), ctx.tokens);
+    paint_dossier_heading(ctx, ctx.head_y(), &heading, Some(&pid_meta), grid);
 
     paint_dossier_identity(ctx, rec, grid);
-    let sig_top = ctx.bottom_y.saturating_sub(3);
+    let sig_top = ctx.sig_top();
     paint_dossier_cgroup(ctx, rec, sig_top, grid);
     paint_dossier_mem_and_cmd(ctx, rec, sig_top, grid);
     paint_dossier_signal_dock(
