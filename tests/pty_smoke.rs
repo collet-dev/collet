@@ -2432,3 +2432,167 @@ fn cli_grammar_help_version_typo_hints_and_exit_code_matrix() {
     let script = String::from_utf8(init_out.stdout).expect("utf8");
     assert!(script.contains("(( rc == 130 ))"));
 }
+
+#[test]
+fn stride_osc133_prompt_marks_zero_fork_init_and_env_marker() {
+    let bin = stride_bin_path();
+    let td = TempDir::new().expect("tempdir");
+    let db = td.path().join("stride-v1.sqlite");
+    let idx = td.path().join("stride-index.bin");
+
+    // 1. Verify init script contract: COLLET_STRIDE_INIT, zero-fork ${_j@P}, Bash 5.1-5.3 history.
+    let init_out = std::process::Command::new(&bin)
+        .args(["init", "bash"])
+        .output()
+        .expect("stride init bash");
+    assert!(init_out.status.success());
+    let script = String::from_utf8(init_out.stdout).expect("utf8");
+    assert!(script.contains(r#"export COLLET_STRIDE_INIT="v3:osc133""#));
+    assert!(script.contains(r#"local job_count="${_j@P}""#));
+    assert!(!script.contains("builtin jobs -p"));
+    assert!(script.contains("BASH_VERSINFO[1] >= 3"));
+
+    // 2. Verify PS1 carries Readline-framed OSC 133;A/B and ${_j@P} tracks real background jobs.
+    let hook_out = std::process::Command::new("/bin/bash")
+        .args([
+            "--noprofile",
+            "--norc",
+            "-c",
+            r#"eval "$("$1" init bash)"; sleep 5 & bgpid=$!; COLUMNS=100 __stride_prompt_hook; printf 'INIT=%s\nPS1=%s' "$COLLET_STRIDE_INIT" "$PS1"; kill "$bgpid" 2>/dev/null || true; wait "$bgpid" 2>/dev/null || true"#,
+            "bash",
+            bin.to_str().expect("utf8 bin"),
+        ])
+        .env("HOME", td.path())
+        .env("STRIDE_DB", &db)
+        .env("STRIDE_INDEX", &idx)
+        .env("STRIDE_DISABLE_BUILTIN", "1")
+        .env("TERM", "xterm-256color")
+        .output()
+        .expect("bash hook with bg job");
+    assert!(hook_out.status.success());
+    let stdout_s = String::from_utf8(hook_out.stdout).expect("utf8");
+    let (init_line, ps1) = stdout_s
+        .split_once("\nPS1=")
+        .expect("expected INIT and PS1 output");
+    assert_eq!(init_line, "INIT=v3:osc133");
+    assert!(
+        ps1.starts_with("\x01\x1b]133;A\x1b\\\x02"),
+        "PS1 must start with Readline-framed OSC 133;A: {ps1:?}"
+    );
+    assert!(
+        ps1.ends_with("\x01\x1b]133;B\x1b\\\x02"),
+        "PS1 must end with Readline-framed OSC 133;B: {ps1:?}"
+    );
+    assert_readline_escapes_framed(ps1);
+    let vis_ps1 = collet_term::strip_readline_ignored(ps1).expect("valid framing");
+    assert!(!vis_ps1.contains("133;"), "OSC 133 leaked into visible PS1");
+    assert!(
+        vis_ps1.contains("⚙ 1"),
+        "zero-fork ${{_j@P}} job count must surface 1 background job in PS1: {vis_ps1:?}"
+    );
+
+    // 3. Real interactive Bash PTY: verify raw OSC 133;C and 133;D;<exit> around commands.
+    let pty_system = native_pty_system();
+    let pair = pty_system
+        .openpty(PtySize {
+            rows: 24,
+            cols: 100,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .expect("openpty");
+
+    let mut cmd = CommandBuilder::new("/bin/bash");
+    cmd.args(["--noprofile", "--norc", "-i"]);
+    cmd.env("HOME", td.path());
+    cmd.env("STRIDE_DB", &db);
+    cmd.env("STRIDE_INDEX", &idx);
+    cmd.env("STRIDE_DISABLE_BUILTIN", "1");
+    cmd.env("STRIDE_BIN_TEST", &bin);
+    cmd.env("TERM", "xterm-256color");
+    cmd.env("PS1", "READY> ");
+
+    let mut reader = pair.master.try_clone_reader().expect("clone reader");
+    let mut writer = pair.master.take_writer().expect("take writer");
+    let mut child = pair.slave.spawn_command(cmd).expect("spawn bash");
+    drop(pair.slave);
+
+    let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(128);
+    let reader_thread = std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        while let Ok(n @ 1..) = reader.read(&mut buf) {
+            if tx.send(buf[..n].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(12);
+    let mut pty_bytes = Vec::new();
+    let wait_for = |needle: &[u8], buf: &mut Vec<u8>| {
+        while !buf.windows(needle.len()).any(|w| w == needle) {
+            let left = deadline
+                .checked_duration_since(Instant::now())
+                .expect("deadline waiting for PTY marker");
+            let chunk = rx.recv_timeout(left).unwrap_or_else(|e| {
+                panic!(
+                    "{e} waiting for {:?}; pty={:?}",
+                    String::from_utf8_lossy(needle),
+                    String::from_utf8_lossy(buf)
+                )
+            });
+            buf.extend_from_slice(&chunk);
+        }
+    };
+
+    wait_for(b"READY> ", &mut pty_bytes);
+    writer
+        .write_all(b"eval \"$(\"$STRIDE_BIN_TEST\" init bash)\"\r")
+        .expect("eval init bash");
+    writer.flush().expect("flush");
+    wait_for(b"\x1b]133;B\x1b\\", &mut pty_bytes);
+
+    writer
+        .write_all(b"echo \"OSC_INIT=$COLLET_STRIDE_INIT\"\r")
+        .expect("echo init var");
+    writer.flush().expect("flush");
+    wait_for(b"OSC_INIT=v3:osc133", &mut pty_bytes);
+    wait_for(b"\x1b]133;D;0\x1b\\", &mut pty_bytes);
+
+    writer.write_all(b"false\r").expect("run false");
+    writer.flush().expect("flush");
+    wait_for(b"\x1b]133;D;1\x1b\\", &mut pty_bytes);
+
+    writer.write_all(b"exit 0\r").expect("exit bash");
+    writer.flush().expect("flush");
+
+    let status = wait_for_exit(&mut *child, &rx, &mut pty_bytes, deadline).unwrap_or_else(|err| {
+        let _ = child.kill();
+        panic!("{err}");
+    });
+    drop(rx);
+    let _ = reader_thread.join();
+
+    assert!(status.success(), "interactive bash exited non-zero");
+    let has_seq = |seq: &[u8]| pty_bytes.windows(seq.len()).any(|w| w == seq);
+    assert!(
+        has_seq(b"\x1b]133;A\x1b\\"),
+        "missing OSC 133;A in PTY stream"
+    );
+    assert!(
+        has_seq(b"\x1b]133;B\x1b\\"),
+        "missing OSC 133;B in PTY stream"
+    );
+    assert!(
+        has_seq(b"\x1b]133;C\x1b\\"),
+        "missing raw OSC 133;C in PTY stream"
+    );
+    assert!(
+        !has_seq(b"\x01\x1b]133;C\x1b\\\x02"),
+        "OSC 133;C must NOT carry Readline \\x01/\\x02 framing"
+    );
+    assert!(
+        !has_seq(b"\x01\x1b]133;D;0\x1b\\\x02"),
+        "OSC 133;D must NOT carry Readline \\x01/\\x02 framing"
+    );
+}

@@ -15,6 +15,11 @@ use crate::prompt_spans::{
 use crate::schema::{GitPromptWire, PromptContextWire};
 use crate::types::PromptBudgetCols;
 
+/// Semantic terminal prompt-start mark (`OSC 133;A`, RFC-0009 §7.2, Issue #42).
+pub const OSC_133_PROMPT_START: &str = "\x1b]133;A\x1b\\";
+/// Semantic terminal command-input-start mark (`OSC 133;B`, RFC-0009 §7.2, Issue #42).
+pub const OSC_133_PROMPT_END: &str = "\x1b]133;B\x1b\\";
+
 /// Maximum readable typographic measure in columns for `stride` prompts, Vi strips, and drawers
 /// on ultrawide monitors (`min(cols - 1, 124)`).
 pub const STRIDE_MAX_MEASURE_COLS: u16 = 124;
@@ -118,7 +123,8 @@ pub(crate) struct SolvedPromptLines {
     pub line2: Vec<StyledSpan>,
 }
 
-/// Fit and render the prompt within `budget` columns, framing all SGR escapes in `\x01...\x02`.
+/// Fit and render the prompt within `budget` columns, framing all SGR and `OSC 133;A/B`
+/// escapes in Readline `\x01...\x02`.
 ///
 /// Guarantees (Collet.Index Law I):
 /// 1. `line1.visible_width <= budget.as_u16() as usize`.
@@ -132,19 +138,42 @@ pub fn fit_prompt(
     tier: ColorTier,
 ) -> RenderedPrompt {
     let solved = solve_prompt_lines(usize::from(budget.as_u16()), inp, tokens);
+    let has_hairline = solved.hairline.is_some();
+    let l1_has_start =
+        !has_hairline && (inp.style.layout == PromptLayout::TwoLine || !solved.line1.is_empty());
+    let l2_has_start = !has_hairline && !l1_has_start;
+
     let hairline = solved
         .hairline
         .as_deref()
-        .map(|s| spans_to_prompt_output(s, tier));
-    let line1 = spans_to_prompt_output(&solved.line1, tier);
-    let line2 = spans_to_prompt_output(&solved.line2, tier);
+        .map(|s| spans_to_prompt_output(s, tier, Some(OSC_133_PROMPT_START), None));
+    let line1 = spans_to_prompt_output(
+        &solved.line1,
+        tier,
+        if l1_has_start {
+            Some(OSC_133_PROMPT_START)
+        } else {
+            None
+        },
+        None,
+    );
+    let line2 = spans_to_prompt_output(
+        &solved.line2,
+        tier,
+        if l2_has_start {
+            Some(OSC_133_PROMPT_START)
+        } else {
+            None
+        },
+        Some(OSC_133_PROMPT_END),
+    );
     let rendered = match inp.style.layout {
         PromptLayout::TwoLine => match &hairline {
             Some(hl) => format!("{}\n{}\n{}", hl.raw, line1.raw, line2.raw),
             None => format!("{}\n{}", line1.raw, line2.raw),
         },
         PromptLayout::Compact => {
-            if line1.raw.is_empty() {
+            if solved.line1.is_empty() {
                 line2.raw.clone()
             } else {
                 format!("{} {}", line1.raw, line2.raw)
@@ -192,10 +221,21 @@ pub(crate) fn solve_prompt_lines(
     }
 }
 
-fn spans_to_prompt_output(spans: &[StyledSpan], tier: ColorTier) -> PromptOutput {
+fn spans_to_prompt_output(
+    spans: &[StyledSpan],
+    tier: ColorTier,
+    leading_mark: Option<&str>,
+    trailing_mark: Option<&str>,
+) -> PromptOutput {
     let mut pb = PromptBuilder::new();
+    if let Some(mark) = leading_mark {
+        pb.push_raw_escape(mark);
+    }
     for sp in spans {
         pb.push_styled(&sp.text, sp.style, tier);
+    }
+    if let Some(mark) = trailing_mark {
+        pb.push_raw_escape(mark);
     }
     pb.finish()
 }
@@ -359,5 +399,35 @@ mod tests {
                 .expect("l2")
                 .contains('◂')
         );
+    }
+
+    #[test]
+    fn prompt_emits_readline_framed_osc133_a_and_b_with_zero_phantom_width() {
+        let tokens = SemanticTokens::for_palette(PaletteId::StropCopper);
+        let framed_a = format!("\x01{OSC_133_PROMPT_START}\x02");
+        let framed_b = format!("\x01{OSC_133_PROMPT_END}\x02");
+        for style in [PromptStyle::KilnStamp, PromptStyle::Hairline] {
+            for layout in [PromptLayout::TwoLine, PromptLayout::Compact] {
+                for tier in [ColorTier::TrueColor, ColorTier::NoColor] {
+                    let mut inp = sample_inputs(0, style);
+                    inp.style.layout = layout;
+                    let out = fit_prompt(PromptBudgetCols::DEFAULT, &inp, tokens, tier);
+                    assert!(
+                        out.rendered.starts_with(&framed_a),
+                        "missing framed OSC 133;A for {style:?}/{layout:?}/{tier:?}"
+                    );
+                    assert!(
+                        out.rendered.ends_with(&framed_b),
+                        "missing framed OSC 133;B for {style:?}/{layout:?}/{tier:?}"
+                    );
+                    let vis = strip_readline_ignored(&out.rendered).expect("valid framing");
+                    assert!(!vis.contains("133;"), "OSC 133 leaked into visible text");
+                    let vis1 = strip_readline_ignored(&out.line1.raw).expect("valid line1");
+                    let vis2 = strip_readline_ignored(&out.line2.raw).expect("valid line2");
+                    assert_eq!(out.line1.visible_width, display_width_sanitized(&vis1));
+                    assert_eq!(out.line2.visible_width, display_width_sanitized(&vis2));
+                }
+            }
+        }
     }
 }

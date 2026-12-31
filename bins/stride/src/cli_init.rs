@@ -1,9 +1,14 @@
 //! Bash integration script generator (`stride init bash [--with-z] [--cmd <name>]`,
-//! RFC-0004 §6, Issue #20).
+//! RFC-0004 §6, RFC-0007 §7.4, RFC-0009 §7.2, Issues #20 & #42).
 //!
-//! Emits a zero-fork `PS0` timer, single-invocation `PROMPT_COMMAND` calling `stride hook`,
-//! `Ctrl-R` inline drawer Readline binding, Stage B `libstride.so` `enable -f` probe with
+//! Emits `COLLET_STRIDE_INIT="v3:osc133"`, a zero-fork `PS0` timer + raw `OSC 133;C`,
+//! a single-invocation `PROMPT_COMMAND` emitting raw `OSC 133;D;<exit>` after commands,
+//! zero-fork `${_j@P}` job count, Bash 5.1–5.3 safe zero-fork history helper, `Ctrl-R`
+//! inline drawer Readline binding, Stage B `libstride.so` `enable -f` probe with
 //! automatic silent Stage A fallback, and optional `z` / `zi` directory jumper functions.
+
+/// Exported shell integration protocol marker checked by `stride doctor`.
+pub const STRIDE_INIT_VERSION: &str = "v3:osc133";
 
 /// Options for `stride init bash`.
 #[derive(Debug, Clone)]
@@ -13,20 +18,30 @@ pub struct InitBashOpts {
     pub stride_bin: String,
 }
 
-/// Render the deterministic Bash 5.x integration script.
+/// Render the deterministic Bash 5.1–5.3 integration script.
 #[must_use]
 pub fn render_bash_init(opts: &InitBashOpts) -> String {
     let bin = shell_single_quote(&opts.stride_bin);
-    let mut out = String::with_capacity(2048);
+    let mut out = String::with_capacity(2400);
     out.push_str("# stride bash integration (Stage A + optional Stage B libstride.so)\n");
+    out.push_str(&format!(
+        "export COLLET_STRIDE_INIT=\"{STRIDE_INIT_VERSION}\"\n"
+    ));
     out.push_str(&format!("__STRIDE_BIN={bin}\n"));
     out.push_str("__stride_pad=\"x\"\n");
     out.push_str("__stride_start_us=0\n");
+    out.push_str("__stride_has_cmd=0\n");
     out.push_str("__stride_last_hist_num=\"\"\n");
     out.push_str("__stride_stage=\"A\"\n\n");
 
     out.push_str(
-        r#"__stride_try_stage_b() {
+        r#"if (( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 3) )); then
+  eval '__stride_read_hist1() { __stride_hist_line="${ HISTTIMEFORMAT="" builtin history 1; }"; }'
+else
+  __stride_read_hist1() { __stride_hist_line="$(HISTTIMEFORMAT='' builtin history 1 2>/dev/null)"; }
+fi
+
+__stride_try_stage_b() {
   if [[ "${STRIDE_DISABLE_BUILTIN:-0}" == "1" ]]; then
     return 0
   fi
@@ -53,6 +68,11 @@ pub fn render_bash_init(opts: &InitBashOpts) -> String {
 
 __stride_prompt_hook() {
   local last_status=$?
+  if (( __stride_has_cmd )); then
+    printf '\e]133;D;%d\e\\' "$last_status"
+    __stride_has_cmd=0
+  fi
+
   local dur_ms=0
   if (( __stride_start_us > 0 )); then
     local now_us=$(( 10#${EPOCHREALTIME/./} ))
@@ -62,20 +82,13 @@ __stride_prompt_hook() {
   fi
   __stride_start_us=0
 
-  local job_count=0
-  local jobs_out
-  jobs_out="$(builtin jobs -p 2>/dev/null)"
-  if [[ -n "$jobs_out" ]]; then
-    local _j
-    while IFS= read -r _j; do
-      [[ -n "$_j" ]] && job_count=$((job_count + 1))
-    done <<< "$jobs_out"
-  fi
+  local _j='\j'
+  local job_count="${_j@P}"
 
   local cmd_to_record=""
-  local hist_line
-  hist_line="$(HISTTIMEFORMAT='' builtin history 1 2>/dev/null)"
-  if [[ "$hist_line" =~ ^[[:space:]]*([0-9]+)[[:space:]]+(.*)$ ]]; then
+  local __stride_hist_line=""
+  __stride_read_hist1
+  if [[ "$__stride_hist_line" =~ ^[[:space:]]*([0-9]+)[[:space:]]+(.*)$ ]]; then
     local hnum="${BASH_REMATCH[1]}"
     if [[ "$hnum" != "$__stride_last_hist_num" ]]; then
       __stride_last_hist_num="$hnum"
@@ -120,7 +133,7 @@ __stride_ctrl_r() {
   return $rc
 }
 
-PS0='${__stride_pad:0:$((__stride_start_us=10#${EPOCHREALTIME/./}, 0))}'
+PS0='${__stride_pad:0:$((__stride_start_us=10#${EPOCHREALTIME/./}, __stride_has_cmd=1, 0))}\e]133;C\e\\'
 if [[ -z "${PROMPT_COMMAND:-}" ]]; then
   PROMPT_COMMAND="__stride_prompt_hook"
 elif [[ "$PROMPT_COMMAND" != *"__stride_prompt_hook"* ]]; then
@@ -197,4 +210,28 @@ fn shell_single_quote(s: &str) -> String {
     }
     out.push('\'');
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bash_init_emits_osc133_zero_fork_jobs_and_bash51_53_safe_history() {
+        let script = render_bash_init(&InitBashOpts {
+            with_z: true,
+            cd_cmd: None,
+            stride_bin: "/usr/local/bin/stride".into(),
+        });
+        assert!(script.contains(r#"export COLLET_STRIDE_INIT="v3:osc133""#));
+        assert!(script.contains(r#"local _j='\j'"#));
+        assert!(script.contains(r#"local job_count="${_j@P}""#));
+        assert!(!script.contains("builtin jobs -p"));
+        assert!(script.contains(r#"printf '\e]133;D;%d\e\\' "$last_status""#));
+        assert!(script.contains(r#"\e]133;C\e\\'"#));
+        assert!(!script.contains("\x01"));
+        assert!(!script.contains("\x02"));
+        assert!(script.contains("BASH_VERSINFO[1] >= 3"));
+        assert!(script.contains(r#"eval '__stride_read_hist1()"#));
+    }
 }

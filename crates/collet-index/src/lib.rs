@@ -63,8 +63,9 @@ pub use prefix::{
 };
 pub use prompt::{
     GIT_STATUS_CONFLICTED, GIT_STATUS_DELETED, GIT_STATUS_MODIFIED, GIT_STATUS_STAGED,
-    GIT_STATUS_UNTRACKED, PromptInputs, PromptLayout, PromptStyle, PromptStyleOpts, RenderedPrompt,
-    STRIDE_MAX_MEASURE_COLS, fit_prompt, format_duration_ms, stride_measure_cols,
+    GIT_STATUS_UNTRACKED, OSC_133_PROMPT_END, OSC_133_PROMPT_START, PromptInputs, PromptLayout,
+    PromptStyle, PromptStyleOpts, RenderedPrompt, STRIDE_MAX_MEASURE_COLS, fit_prompt,
+    format_duration_ms, stride_measure_cols,
 };
 pub use prompt_grid::{PromptGridMeta, render_prompt_grid};
 pub use redact::{
