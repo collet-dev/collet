@@ -32,14 +32,10 @@
 "stride::git_probe::read_loose_first_parent" = 1
 "stride::tier2_fs::collect_loose_refs" = 2
 "stride::tier2_fs::complete_fs_paths" = 2
-"stride::tier2_fs::is_drvfs_or_remote" = 1
 "stride::tier2_fs::is_entry_dir" = 2
 "stride::tier2_fs::load_user_specs" = 2
-"stride::tier2_fs::resolve_git_dir" = 2
-"stride::tier2_fs::scan_exec_dir" = 4
+"stride::tier2_fs::scan_exec_dir" = 3
 "stride_builtin::caches::IndexCache::reload_if_changed" = 1
-"stride_builtin::caches::monotonic_us" = 1
-"stride_builtin::caches::scan_exec_dir" = 4
 "stride_builtin::complete_fs::collect_loose_refs" = 2
 "stride_builtin::complete_fs::complete_fs_paths" = 2
 "stride_builtin::complete_fs::entry_is_dir" = 2

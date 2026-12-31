@@ -1477,6 +1477,7 @@ dependencies = [
  "collet-term",
  "collet-tui",
  "rustix",
+ "tauten",
  "tempfile",
 ]
 

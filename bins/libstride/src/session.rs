@@ -152,7 +152,7 @@ impl StrideSession {
             editor: LineEditor::new(KeymapMode::Vi, UndoCapacity::DEFAULT),
             locality: LocalityCtx::default(),
             index: IndexCache::default(),
-            path_cache: PathCache::default(),
+            path_cache: PathCache::new(),
             theme: (
                 SemanticTokens::for_palette(PaletteId::StropCopper),
                 ColorTier::TrueColor,

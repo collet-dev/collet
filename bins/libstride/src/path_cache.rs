@@ -8,13 +8,14 @@
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeSet;
+use std::os::fd::BorrowedFd;
 use std::path::Path;
 
 use collet_index::{
     blake3_128_pair, is_slow_fs_magic, parse_slow_mounts, path_on_slow_mount, slow_mount_admits,
 };
 use rustix::fs::{
-    AtFlags, CWD, Dir, DirEntry, FileType, Mode, OFlags, accessat, fstatfs, open, statat,
+    AtFlags, CWD, Dir, DirEntry, FileType, Mode, OFlags, accessat, fstatfs, openat, statat,
 };
 
 use crate::complete_fs::read_text_bounded;
@@ -42,9 +43,11 @@ pub(crate) struct PathDir {
 }
 
 /// The commands Bash can run by name: `$PATH` executables per directory, the shell's own
-/// aliases and functions, and all of them as one merged sorted list (`4` fields <= 12).
-#[derive(Debug, Default)]
+/// aliases and functions, and all of them as one merged sorted list (`5` fields <= 12).
+#[derive(Debug)]
 pub(crate) struct PathCache {
+    /// Bash's working directory, which a relative `$PATH` entry is looked up from.
+    cwd: BorrowedFd<'static>,
     hash: (u64, u64),
     /// `$PATH` directories in lookup order, without duplicates.
     pub dirs: Vec<PathDir>,
@@ -56,6 +59,18 @@ pub(crate) struct PathCache {
 }
 
 impl PathCache {
+    /// An empty cache holding the one directory it may open files from.
+    #[tauten::startup]
+    pub fn new() -> Self {
+        Self {
+            cwd: CWD,
+            hash: (0, 0),
+            dirs: Vec::new(),
+            shell: <[PathDir; 2]>::default(),
+            cmds: Vec::new(),
+        }
+    }
+
     /// Prompt-start refresh: one `stat()` per native directory and nothing on slow
     /// mounts. A native directory is read again only when its mtime changed or one of
     /// its not-yet-executable files became executable.
@@ -66,9 +81,10 @@ impl PathCache {
             self.hash = h;
             self.relist(path_env);
         }
+        let cwd = self.cwd;
         let mut seen: Vec<(u64, u64)> = Vec::new();
         for dir in self.dirs.iter_mut().filter(|d| !d.slow) {
-            let stamp: DirStamp = statat(CWD, dir.path.as_str(), AtFlags::empty())
+            let stamp: DirStamp = statat(cwd, dir.path.as_str(), AtFlags::empty())
                 .map_or((0, 0, 0, 0), |st| {
                     (st.st_mtime, st.st_mtime_nsec, st.st_dev, st.st_ino)
                 });
@@ -84,12 +100,12 @@ impl PathCache {
                 dir.scanned = true;
                 continue;
             }
-            let woke = dir.pending.iter().any(|name| is_exec(&dir.path, name));
+            let woke = dir.pending.iter().any(|name| is_exec(cwd, &dir.path, name));
             if dir.scanned && stamp == dir.stamp && !woke {
                 continue;
             }
             dir.stamp = stamp;
-            dir.scan();
+            dir.scan(cwd);
             dirty = true;
         }
         if dirty {
@@ -119,7 +135,7 @@ impl PathCache {
         let Some(dir) = self.dirs.iter_mut().find(|d| !d.scanned) else {
             return false;
         };
-        dir.scan();
+        dir.scan(self.cwd);
         if !dir.names.is_empty() {
             self.merge();
         }
@@ -191,11 +207,12 @@ impl PathDir {
 
     /// Read the directory once: `getdents64` only on slow mounts, plus one `access()`
     /// per candidate on native ones.
-    fn scan(&mut self) {
+    fn scan(&mut self, cwd: BorrowedFd<'_>) {
         let mut found = BTreeSet::new();
         self.scanned = true;
         self.pending.clear();
-        if let Ok(fd) = open(
+        if let Ok(fd) = openat(
+            cwd,
             self.path.as_str(),
             OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
             Mode::empty(),
@@ -206,7 +223,7 @@ impl PathDir {
             let entries = Dir::new(fd).into_iter().flatten();
             for entry in entries.take(DRVFS_CAP).flatten() {
                 if let Some(name) = candidate_name(&entry) {
-                    self.admit(name, magic, &mut found);
+                    self.admit(cwd, name, magic, &mut found);
                 }
             }
         }
@@ -215,9 +232,9 @@ impl PathDir {
 
     /// Keep `name` when it can be run. On a native filesystem a file that is not
     /// executable yet is remembered, so a later `chmod +x` is noticed.
-    fn admit(&mut self, name: &str, magic: i64, found: &mut BTreeSet<String>) {
+    fn admit(&mut self, cwd: BorrowedFd<'_>, name: &str, magic: i64, found: &mut BTreeSet<String>) {
         let runnable = slow_mount_admits(magic, name);
-        if runnable.unwrap_or_else(|| is_exec(&self.path, name)) {
+        if runnable.unwrap_or_else(|| is_exec(cwd, &self.path, name)) {
             found.insert(name.to_string());
         } else if runnable.is_none() && self.pending.len() < MAX_PENDING {
             self.pending.push(name.to_string());
@@ -236,9 +253,9 @@ fn candidate_name(entry: &DirEntry) -> Option<&str> {
     (is_file && name != "." && name != "..").then_some(name)
 }
 
-fn is_exec(dir: &str, name: &str) -> bool {
+fn is_exec(cwd: BorrowedFd<'_>, dir: &str, name: &str) -> bool {
     accessat(
-        CWD,
+        cwd,
         Path::new(dir).join(name),
         rustix::fs::Access::EXEC_OK,
         AtFlags::empty(),
@@ -269,7 +286,7 @@ mod tests {
         write_file(&bin, "zq-first", 0o755);
         let path_env = format!("{}:{}:/nonexistent-zq", bin.display(), bin.display());
 
-        let mut cache = PathCache::default();
+        let mut cache = PathCache::new();
         cache.refresh(&path_env);
         assert_eq!(cache.cmds, ["zq-first"]);
         assert_eq!(cache.dirs.len(), 2, "duplicate `$PATH` entries collapse");
@@ -330,7 +347,7 @@ mod tests {
         std::os::unix::fs::symlink(&bin, &link).expect("symlink");
         write_file(&bin, "zq-tool", 0o755);
 
-        let mut cache = PathCache::default();
+        let mut cache = PathCache::new();
         cache.refresh(&format!("{}:{}", bin.display(), link.display()));
         assert_eq!(cache.cmds, ["zq-tool"]);
         assert!(cache.dirs.last().is_some_and(|d| d.names.is_empty()));
@@ -350,7 +367,7 @@ mod tests {
         // A directory already classified as slow (as `mountinfo` does for `/mnt/c`).
         let mut cache = PathCache {
             hash: blake3_128_pair(win_path.as_bytes()),
-            ..PathCache::default()
+            ..PathCache::new()
         };
         cache.dirs.push(PathDir {
             path: win_path.clone(),

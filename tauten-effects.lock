@@ -46,7 +46,6 @@
     "stride_builtin": [
       "fs.read",
       "fs.write",
-      "clock",
       "process",
       "unsafe",
       "ffi"
@@ -98,7 +97,6 @@
     "stride_builtin": [
       "fs.read",
       "fs.write",
-      "clock",
       "process",
       "unsafe",
       "ffi"
