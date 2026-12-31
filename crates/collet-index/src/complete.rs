@@ -419,7 +419,14 @@ pub fn rank_completions(
         } else {
             continue;
         };
-        item.score = score.saturating_add(kind_bonus(item.kind));
+        let demotion = if item.kind == CompletionKind::Command && is_windows_exe(&item.display) {
+            WINDOWS_EXE_DEMOTION
+        } else {
+            0
+        };
+        item.score = score
+            .saturating_add(kind_bonus(item.kind))
+            .saturating_sub(demotion);
         ranked.push(item);
     }
 
@@ -432,6 +439,17 @@ pub fn rank_completions(
     ranked.dedup_by(|a, b| a.insert == b.insert);
     ranked.truncate(limit.max(1));
     ranked
+}
+
+/// Score taken from a Windows `.exe` command, so it ranks below every native prefix match
+/// but stays above fuzzy-only matches (WSL interop runs it, yet it is rarely the intent).
+const WINDOWS_EXE_DEMOTION: u32 = 400;
+
+/// `true` when `name` carries a Windows `.exe` extension (ASCII case-insensitive).
+#[must_use]
+pub fn is_windows_exe(name: &str) -> bool {
+    name.rsplit_once('.')
+        .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("exe"))
 }
 
 const fn kind_bonus(kind: CompletionKind) -> u32 {
@@ -552,5 +570,36 @@ mod tests {
         let tokens = SemanticTokens::for_palette(PaletteId::ColletDark);
         let grid = render_completion_grid(&ranked, 0, 80, 6, &tokens);
         assert!(grid.is_well_formed());
+    }
+
+    #[test]
+    fn windows_exe_commands_rank_below_native_prefix_matches_but_above_fuzzy() {
+        let cmd = |name: &str| CompletionItem {
+            insert: name.to_string(),
+            display: name.to_string(),
+            desc: "command".to_string(),
+            kind: CompletionKind::Command,
+            score: 0,
+        };
+        let cands = [
+            "wsl.exe",
+            "wslview-with-a-rather-long-name",
+            "wslpath",
+            "wget-ssl",
+        ];
+        let ranked = rank_completions("wsl", cands.into_iter().map(cmd).collect(), 10);
+        let order: Vec<&str> = ranked.iter().map(|c| c.display.as_str()).collect();
+        assert_eq!(
+            order,
+            [
+                "wslpath",
+                "wslview-with-a-rather-long-name",
+                "wsl.exe",
+                "wget-ssl"
+            ]
+        );
+        assert!(
+            is_windows_exe("NOTEPAD.EXE") && !is_windows_exe("exe") && !is_windows_exe("a.dll")
+        );
     }
 }

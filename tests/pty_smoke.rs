@@ -2271,6 +2271,131 @@ fn stride_libstride_stage_c_tab_popup_accept_and_dismiss_pty() {
     assert!(out_str.contains("TAB_STAGE_C_OK"));
 }
 
+/// A never-run executable on `$PATH` must be proposed as ghost text on the very first
+/// prompt, and completed by `Tab`, with no history for it (ADR-0004).
+#[test]
+fn stride_libstride_ghost_and_tab_propose_never_run_path_executable_pty() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let bin = stride_bin_path();
+    let so = libstride_so_path();
+    let td = TempDir::new().expect("tempdir");
+    let db = td.path().join("stride-v1.sqlite");
+    let idx = td.path().join("stride-index.bin");
+
+    // Two brand-new commands that no history has ever recorded: a plain executable, and a
+    // symlink into a store directory (the way Gripsack links `~/.local/bin` entries).
+    let tool_dir = td.path().join("bin");
+    let store_dir = td.path().join("store");
+    std::fs::create_dir_all(&tool_dir).expect("mkdir bin");
+    std::fs::create_dir_all(&store_dir).expect("mkdir store");
+    let write_tool = |path: &std::path::Path, marker: &str| {
+        std::fs::write(path, format!("#!/bin/sh\necho {marker}\n")).expect("write tool");
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    };
+    write_tool(&tool_dir.join("zqfreshtool"), "FRESH_TOOL_RAN");
+    write_tool(&store_dir.join("linked-real"), "LINKED_TOOL_RAN");
+    std::os::unix::fs::symlink(store_dir.join("linked-real"), tool_dir.join("zqlinkedtool"))
+        .expect("symlink tool");
+    // A non-executable file on `$PATH` must never be proposed.
+    std::fs::write(tool_dir.join("zqfr-notes"), "not a command\n").expect("write notes");
+
+    let pty_system = native_pty_system();
+    let pair = pty_system
+        .openpty(PtySize {
+            rows: 24,
+            cols: 96,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .expect("openpty");
+
+    let mut cmd = CommandBuilder::new("/bin/bash");
+    cmd.args(["--noprofile", "--norc", "-i"]);
+    cmd.env("HOME", td.path());
+    cmd.env("PATH", &tool_dir);
+    cmd.env("STRIDE_DB", &db);
+    cmd.env("STRIDE_INDEX", &idx);
+    cmd.env("STRIDE_LIB", &so);
+    cmd.env("STRIDE_BIN_TEST", &bin);
+    cmd.env("STRIDE_KEYMAP", "vi");
+    cmd.env("TERM", "xterm-256color");
+    cmd.env("COLORTERM", "truecolor");
+
+    let mut reader = pair.master.try_clone_reader().expect("clone reader");
+    let mut writer = pair.master.take_writer().expect("take writer");
+    let mut child = pair.slave.spawn_command(cmd).expect("spawn bash");
+    drop(pair.slave);
+
+    let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(64);
+    let reader_thread = std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        while let Ok(n @ 1..) = reader.read(&mut buf) {
+            if tx.send(buf[..n].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(12);
+    let wait_marker = |marker: &[u8], buf: &mut Vec<u8>| {
+        while !buf.windows(marker.len()).any(|w| w == marker) {
+            let left = deadline
+                .checked_duration_since(Instant::now())
+                .expect("deadline before marker");
+            let chunk = rx.recv_timeout(left).unwrap_or_else(|e| {
+                panic!(
+                    "{e} waiting for {:?}; pty={:?}",
+                    String::from_utf8_lossy(marker),
+                    String::from_utf8_lossy(buf)
+                )
+            });
+            buf.extend_from_slice(&chunk);
+        }
+    };
+
+    // 1. First prompt after attach, empty history: typing `zqfr` paints the faint ghost tail
+    //    `eshtool`. Those bytes are never typed, so only the ghost can produce them.
+    let mut init_bytes = Vec::new();
+    writer
+        .write_all(b"eval \"$(\"$STRIDE_BIN_TEST\" init bash)\"\rstride status\r")
+        .expect("init bash");
+    writer.flush().expect("flush");
+    wait_marker(b"stride: attached (bash 5.", &mut init_bytes);
+    let mut ghost_bytes = Vec::new();
+    writer.write_all(b"zqfr").expect("type zqfr");
+    writer.flush().expect("flush zqfr");
+    wait_marker(b"eshtool\x1b[0m", &mut ghost_bytes);
+    assert!(
+        !String::from_utf8_lossy(&ghost_bytes).contains("notes"),
+        "a non-executable file on $PATH must not be proposed"
+    );
+
+    // 2. `Right` accepts the ghost and `Enter` runs the never-run command.
+    let mut run_bytes = Vec::new();
+    writer.write_all(b"\x1b[C\r").expect("Right + Enter");
+    writer.flush().expect("flush accept");
+    wait_marker(b"FRESH_TOOL_RAN", &mut run_bytes);
+
+    // 3. A symlinked executable is proposed too, and `Tab` completes its unique match
+    //    (`zqli` has no fuzzy match in `zqfreshtool`, so no popup opens).
+    let mut link_bytes = Vec::new();
+    writer.write_all(b"zqli").expect("type zqli");
+    writer.flush().expect("flush zqli");
+    wait_marker(b"nkedtool\x1b[0m", &mut link_bytes);
+    writer.write_all(b"\t\r").expect("Tab + Enter");
+    writer.flush().expect("flush Tab");
+    wait_marker(b"LINKED_TOOL_RAN", &mut link_bytes);
+
+    writer.write_all(b"exit 0\r").expect("exit");
+    writer.flush().expect("flush exit");
+    let status = wait_for_exit(&mut *child, &rx, &mut link_bytes, deadline).expect("wait exit");
+    drop(rx);
+    let _ = reader_thread.join();
+    let out_str = String::from_utf8_lossy(&link_bytes);
+    assert!(status.success(), "bash PTY exited non-zero: {out_str:?}");
+}
+
 #[test]
 fn seam_ansi_git_show_parses_as_diff_and_respects_one_screen() {
     let seam_bin_pb = seam_bin_path();

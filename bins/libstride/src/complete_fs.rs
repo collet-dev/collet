@@ -57,7 +57,7 @@ pub struct Tier2Query<'a> {
     pub cwd: &'a Path,
     pub home_dir: &'a str,
     pub specs_dir: &'a Path,
-    pub path_cmds: &'a BTreeSet<String>,
+    pub path_cmds: &'a [String],
 }
 
 /// Check whether `ctx` has no Tier 2 static/user spec and should lazily query Bash `COMPREPLY`.
@@ -142,7 +142,7 @@ fn push_compreply(compreply: &[String], raw: &mut Vec<CompletionItem>) {
     }
 }
 
-fn complete_commands(path_cmds: &BTreeSet<String>, out: &mut Vec<CompletionItem>) {
+fn complete_commands(path_cmds: &[String], out: &mut Vec<CompletionItem>) {
     for cmd in path_cmds {
         out.push(CompletionItem {
             insert: cmd.clone(),

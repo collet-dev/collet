@@ -1,6 +1,7 @@
 //! Lock-free binary prefix snapshot (`stride-index.bin`) codec & `<5 µs` sorted
 //! prefix autosuggestion engine (RFC-0004 §2.2.1, §2.3.1, Law II).
 
+use crate::complete::{BASH_BUILTINS, is_windows_exe, parse_completion_context};
 use crate::frecency::{LocalityCtx, ilog2_q8, locality_bonus};
 use crate::schema::IndexSnapshotHeader;
 
@@ -12,6 +13,7 @@ pub const SNAPSHOT_VERSION: u32 = 1;
 const HEADER_BYTES: usize = 24;
 const RECORD_FIXED_BYTES: usize = 51;
 const MAX_PREFIX_SCAN: usize = 64;
+const MAX_COMMAND_SCAN: usize = 256;
 
 /// Owned entry stored inside or decoded from `stride-index.bin`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -292,6 +294,69 @@ pub fn suggest_from_entries<'a>(
     best.map(|(s, _, _)| s)
 }
 
+/// Tier 1 fallback ghost text for a command that history has never seen (ADR-0004).
+///
+/// When `buf` ends in a plain word in command position that is not yet a known command,
+/// returns the suffix completing it to the shortest command in `sorted_cmds` (the cached
+/// `$PATH` executables, ascending bytewise) or the Bash builtins, ties broken bytewise and
+/// Windows `.exe` names last. A word that already names a command gets no tail. Zero
+/// syscalls: one binary search plus a scan bounded by `MAX_COMMAND_SCAN`.
+#[must_use]
+pub fn suggest_command<'a>(buf: &str, sorted_cmds: &'a [String]) -> Option<&'a str> {
+    let ctx = parse_completion_context(buf, buf.len());
+    let word = ctx.prefix.as_str();
+    if ctx.word_index != 0
+        || word.is_empty()
+        || word.starts_with('.')
+        || !is_command_word(word)
+        || BASH_BUILTINS.contains(&word)
+    {
+        return None;
+    }
+    let lo = sorted_cmds.partition_point(|cmd| cmd.as_str() < word);
+    let on_path = sorted_cmds
+        .get(lo..)
+        .unwrap_or_default()
+        .iter()
+        .take(MAX_COMMAND_SCAN)
+        .map(String::as_str)
+        .take_while(|name| name.starts_with(word));
+    let builtins = BASH_BUILTINS
+        .iter()
+        .copied()
+        .filter(|name| name.starts_with(word));
+    let mut best: Option<&'a str> = None;
+    for name in on_path.chain(builtins) {
+        if name == word {
+            return None;
+        }
+        if is_command_word(name) && best.is_none_or(|b| ghost_rank(name) < ghost_rank(b)) {
+            best = Some(name);
+        }
+    }
+    best.and_then(|name| name.get(word.len()..))
+}
+
+/// Fallback order: native commands before Windows `.exe`, then shortest, then bytewise.
+fn ghost_rank(name: &str) -> (bool, usize, &str) {
+    (is_windows_exe(name), name.len(), name)
+}
+
+/// `true` when a directory entry on a 9p/DrvFS `$PATH` mount can be run as a command: a
+/// Windows `.exe`, or an extension-less name such as the `code` launcher script. DrvFS
+/// marks every file executable, so the name is the only signal that costs no `stat()`
+/// (RFC-0004 §2.3.1, ADR-0004).
+#[must_use]
+pub fn is_drvfs_command_name(name: &str) -> bool {
+    !name.contains('.') || is_windows_exe(name)
+}
+
+/// `true` when `s` holds only bytes that need no shell quoting inside a command name.
+fn is_command_word(s: &str) -> bool {
+    s.bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b'+'))
+}
+
 fn suggest_score(entry: PrefixEntryRef<'_>, ctx: &LocalityCtx) -> u64 {
     let w_loc = locality_bonus(entry.last_cwd, entry.last_repo_root, ctx);
     let w_frec = ilog2_q8(entry.frecency_q16).saturating_mul(8);
@@ -412,5 +477,74 @@ mod tests {
         assert_eq!(view.suggest("cargo t", &ctx), Some("est --workspace"));
         assert_eq!(view.suggest("", &ctx), None);
         assert_eq!(view.suggest("cargo test --workspace", &ctx), None);
+    }
+
+    #[test]
+    fn command_fallback_completes_never_run_executables_on_path() {
+        let mut cmds: Vec<String> = [
+            "gauge",
+            "gawk",
+            "gawkbug",
+            "git",
+            "gau\x1b[31mevil",
+            "gau ge",
+            "python3",
+            "python3.12",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+        cmds.sort();
+
+        assert_eq!(suggest_command("gau", &cmds), Some("ge"));
+        assert_eq!(suggest_command("g", &cmds), Some("it"));
+        assert_eq!(suggest_command("ga", &cmds), Some("wk"));
+        assert_eq!(suggest_command("pyt", &cmds), Some("hon3"));
+        assert_eq!(suggest_command("ls | gau", &cmds), Some("ge"));
+        assert_eq!(suggest_command("true && gaug", &cmds), Some("e"));
+        // Builtins compete with `$PATH` entries: shortest wins, ties break bytewise.
+        assert_eq!(suggest_command("ex", &cmds), Some("ec"));
+        assert_eq!(suggest_command("read", &cmds), None);
+        assert_eq!(suggest_command("reada", &cmds), Some("rray"));
+
+        // A Windows `.exe` is proposed only when no native command extends the word.
+        let wsl: Vec<String> = ["notepad.exe", "wsl.exe", "wslpath-long"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        assert_eq!(suggest_command("ws", &wsl), Some("lpath-long"));
+        assert_eq!(suggest_command("note", &wsl), Some("pad.exe"));
+
+        // A word that already names a command never grows a tail.
+        assert_eq!(suggest_command("gawk", &cmds), None);
+        assert_eq!(suggest_command("python3", &cmds), None);
+        // Only a lone command word qualifies: no arguments, paths, variables or quotes.
+        for buf in [
+            "", "gauge ", "echo gau", "sudo gau", "./gau", ".g", "~/gau", "$gau", "\"gau", "'gau",
+            "g*", "nomatch",
+        ] {
+            assert_eq!(suggest_command(buf, &cmds), None, "buf={buf:?}");
+        }
+        assert_eq!(suggest_command("gau", &[]), None);
+
+        // DrvFS admission: `.exe` and extension-less names only, never `.dll` and friends.
+        for (name, runnable) in [
+            ("wsl.exe", true),
+            ("NOTEPAD.EXE", true),
+            ("code", true),
+            ("gameux.dll", false),
+            ("npm.cmd", false),
+            ("en-US.mof", false),
+            ("tool.exe.config", false),
+        ] {
+            assert_eq!(is_drvfs_command_name(name), runnable, "name={name:?}");
+        }
+
+        assert_eq!(suggest_command("ty", &[]), Some("pe"));
+
+        // The scan past the binary-search seek is bounded, and stays correct at the bound.
+        let many: Vec<String> = (0..2_000).map(|i| format!("zz{i:04}-tool")).collect();
+        assert_eq!(suggest_command("zz", &many), Some("0000-tool"));
+        assert_eq!(suggest_command("zz1999", &many), Some("-tool"));
     }
 }

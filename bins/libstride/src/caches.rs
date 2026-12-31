@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use collet_index::{IndexSnapshotView, blake3_128_pair};
+use collet_index::{IndexSnapshotView, blake3_128_pair, is_drvfs_command_name};
 use collet_term::{ColorTier, PaletteId, SemanticTokens, TermCaps, TermEnv};
 use rustix::fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags, accessat, fstat, fstatfs, open};
 use rustix::io::{Errno, read};
@@ -87,7 +87,8 @@ impl IndexCache {
 pub(crate) struct PathCache {
     hash: (u64, u64),
     refreshed_us: u64,
-    pub cmds: BTreeSet<String>,
+    /// Executable names found on `$PATH`, sorted ascending and deduplicated.
+    pub cmds: Vec<String>,
 }
 
 impl PathCache {
@@ -100,14 +101,22 @@ impl PathCache {
         {
             return;
         }
-        self.cmds.clear();
         self.hash = h;
         self.refreshed_us = now;
+        let mut found = BTreeSet::new();
         for dir in path_env.split(':') {
             if !dir.is_empty() {
-                scan_exec_dir(Path::new(dir), &mut self.cmds);
+                scan_exec_dir(Path::new(dir), &mut found);
             }
         }
+        self.cmds = found.into_iter().collect();
+    }
+
+    /// Instant in-memory `$PATH` membership check (`0` syscalls).
+    pub fn contains(&self, cmd: &str) -> bool {
+        self.cmds
+            .binary_search_by(|known| known.as_str().cmp(cmd))
+            .is_ok()
     }
 }
 
@@ -148,12 +157,9 @@ fn scan_exec_dir(dir_path: &Path, out: &mut BTreeSet<String>) {
     ) else {
         return;
     };
-    let is_slow = fstatfs(&fd).is_ok_and(|st| {
-        st.f_type == V9FS_MAGIC
-            || st.f_type == CIFS_MAGIC
-            || st.f_type == SMB2_MAGIC
-            || st.f_type == NFS_MAGIC
-    });
+    let magic = fstatfs(&fd).map_or(0, |st| st.f_type);
+    let is_drvfs = magic == V9FS_MAGIC;
+    let is_slow = is_drvfs || magic == CIFS_MAGIC || magic == SMB2_MAGIC || magic == NFS_MAGIC;
     let Ok(mut dir) = Dir::new(fd) else {
         return;
     };
@@ -169,24 +175,26 @@ fn scan_exec_dir(dir_path: &Path, out: &mut BTreeSet<String>) {
         if name == "." || name == ".." {
             continue;
         }
-        let ft = entry.file_type();
-        if !is_slow
-            && !matches!(
-                ft,
-                FileType::RegularFile | FileType::Symlink | FileType::Unknown
-            )
-        {
+        if !matches!(
+            entry.file_type(),
+            FileType::RegularFile | FileType::Symlink | FileType::Unknown
+        ) {
             continue;
         }
-        if is_slow
-            || accessat(
+        // Slow mounts are never `stat()`-ed; DrvFS marks every file executable, so only
+        // names that can run (`.exe` or extension-less) are admitted there.
+        let runnable = if is_slow {
+            !is_drvfs || is_drvfs_command_name(name)
+        } else {
+            accessat(
                 CWD,
                 dir_path.join(name),
                 rustix::fs::Access::EXEC_OK,
                 AtFlags::empty(),
             )
             .is_ok()
-        {
+        };
+        if runnable {
             out.insert(name.to_string());
         }
     }

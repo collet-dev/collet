@@ -12,7 +12,7 @@ use std::path::Path;
 
 use collet_index::{
     BASH_BUILTINS, EditorEffect, IndexSnapshotView, KeymapMode, LineEditor, LocalityCtx,
-    UndoCapacity, parse_completion_context,
+    UndoCapacity, parse_completion_context, suggest_command,
 };
 use collet_term::{ColorTier, PaletteId, SemanticTokens};
 use collet_tui::{DECSCUSR_STEADY_BAR, InputEvent, KeyCode, KeyDecoder, Modifiers};
@@ -231,20 +231,22 @@ impl StrideSession {
         self.index.load_bytes(bytes);
     }
 
-    /// Pure `<5 µs` Tier 1 ghost-text suffix lookup (0 syscalls, 0 allocations when None).
+    /// Pure Tier 1 ghost-text suffix lookup (0 syscalls): the best history match, else the
+    /// cached `$PATH` / builtin command completing a never-run command word (ADR-0004).
     #[must_use]
     pub fn suggest_ghost<'a>(&'a self, buf: &str) -> Option<&'a str> {
-        if buf.is_empty() || self.index.bytes.is_empty() {
+        if buf.is_empty() {
             return None;
         }
-        let view = IndexSnapshotView::parse(&self.index.bytes)?;
-        view.suggest(buf, &self.locality)
+        IndexSnapshotView::parse(&self.index.bytes)
+            .and_then(|view| view.suggest(buf, &self.locality))
+            .or_else(|| suggest_command(buf, &self.path_cache.cmds))
     }
 
     /// Instant in-memory command check (`0` syscalls).
     #[must_use]
     pub fn is_known_cmd(&self, cmd: &str) -> bool {
-        self.path_cache.cmds.contains(cmd) || BASH_BUILTINS.contains(&cmd)
+        self.path_cache.contains(cmd) || BASH_BUILTINS.contains(&cmd)
     }
 
     /// Decide how `stride_redisplay_hook` should interact with Readline's `orig_redisplay`.
@@ -360,8 +362,8 @@ impl StrideSession {
         let clear_below = submitting || self.display.pending_clear_below;
         self.display.pending_clear_below = false;
 
-        let path_cmds = &self.path_cache.cmds;
-        let is_known = |cmd: &str| path_cmds.contains(cmd) || BASH_BUILTINS.contains(&cmd);
+        let path_cache = &self.path_cache;
+        let is_known = |cmd: &str| path_cache.contains(cmd) || BASH_BUILTINS.contains(&cmd);
         let mut out = Vec::with_capacity(512);
         let args = EditorFrameArgs {
             editor: &self.editor,
@@ -633,6 +635,55 @@ mod tests {
         let s2 = String::from_utf8(last).expect("utf8");
         assert!(s2.contains("\x1b[K"));
         assert!(!s2.contains("it log"));
+    }
+
+    #[test]
+    fn ghost_proposes_never_run_path_command_and_history_outranks_it() {
+        let mut session = StrideSession::new();
+        session.path_cache.cmds = vec!["gauge".to_string(), "gawk".to_string()];
+        session.locality.cwd = "/workspace".to_string();
+        session.set_layout_metrics(80, 2, None);
+
+        // No history at all: `gau` proposes the `$PATH` executable `gauge` in faint italic.
+        let mut last = Vec::new();
+        for ch in "gau".chars() {
+            if let SessionStep::Redraw(b) = session.handle_input_event(InputEvent::Key {
+                code: KeyCode::Char(ch),
+                mods: Modifiers::NONE,
+            }) {
+                last = b;
+            }
+        }
+        let frame = String::from_utf8(last).expect("utf8");
+        let ghost_at = frame.rfind("mge\x1b[0m").expect("ghost `ge` painted");
+        let sgr_at = frame.get(..ghost_at).and_then(|head| head.rfind("\x1b["));
+        let sgr = sgr_at.and_then(|at| frame.get(at..ghost_at)).unwrap_or("");
+        assert!(
+            sgr.starts_with("\x1b[3;"),
+            "ghost must be italic: {frame:?}"
+        );
+        assert!(
+            frame.contains("mgau\x1b[0m"),
+            "typed word stays intact: {frame:?}"
+        );
+
+        // `Right` accepts it; a finished command name grows no further tail.
+        let _ = session.handle_input_event(InputEvent::Key {
+            code: KeyCode::Right,
+            mods: Modifiers::NONE,
+        });
+        assert_eq!(session.editor.buffer(), "gauge");
+        assert_eq!(session.suggest_ghost("gauge"), None);
+        assert_eq!(session.suggest_ghost("gauge "), None);
+        assert!(session.is_known_cmd("gauge") && !session.is_known_cmd("gau"));
+
+        // A history match always outranks a bare `$PATH` command; others still fall back.
+        session.load_index_bytes(encode_snapshot(
+            &[seed_entry(1, "gawk -f run.awk")],
+            1_700_000_999_000,
+        ));
+        assert_eq!(session.suggest_ghost("ga"), Some("wk -f run.awk"));
+        assert_eq!(session.suggest_ghost("gau"), Some("ge"));
     }
 
     #[test]

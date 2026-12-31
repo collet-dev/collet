@@ -36,7 +36,8 @@ pub use bash_highlight::{HighlightRole, HighlightSpan, tokenize_for_highlight};
 pub use bash_lex::{Completeness, IncompleteReason, check_completeness, compute_auto_indent};
 pub use complete::{
     BASH_BUILTINS, CompletionContext, CompletionItem, CompletionKind, collect_spec_candidates,
-    parse_completion_context, quote_shell_candidate, rank_completions, render_completion_grid,
+    is_windows_exe, parse_completion_context, quote_shell_candidate, rank_completions,
+    render_completion_grid,
 };
 pub use complete_card::{CompletionCardOpts, render_completion_card, render_tab_popup_plate};
 pub use complete_specs::{
@@ -71,7 +72,7 @@ pub use pick_record::{
 };
 pub use prefix::{
     IndexSnapshotView, PrefixEntry, PrefixEntryRef, SNAPSHOT_MAGIC, SNAPSHOT_VERSION, SnapshotIter,
-    encode_snapshot, suggest_from_entries,
+    encode_snapshot, is_drvfs_command_name, suggest_command, suggest_from_entries,
 };
 pub use prompt::{
     GIT_STATUS_CONFLICTED, GIT_STATUS_DELETED, GIT_STATUS_MODIFIED, GIT_STATUS_STAGED,
