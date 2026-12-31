@@ -77,6 +77,30 @@ unsafe extern "C" {
     fn fileno(stream: *mut c_void) -> c_int;
     fn fflush(stream: *mut c_void) -> c_int;
     fn free(ptr: *mut c_void);
+    fn clock_gettime(clock: c_int, ts: *mut Timespec) -> c_int;
+}
+
+/// `CLOCK_MONOTONIC` on Linux.
+const CLOCK_MONOTONIC: c_int = 1;
+
+/// Microseconds on the monotonic clock.
+///
+/// libc is called directly: rustix's `clock_gettime` links its vDSO parser and `std`'s
+/// `Instant` its error formatting, each about 2 KiB of the 512 KiB budget.
+pub(crate) fn monotonic_us() -> u64 {
+    let mut ts = Timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `ts` is a valid, writable `struct timespec` (two 64-bit fields on the
+    // 64-bit Linux targets this library builds for) for the duration of the call.
+    let rc = unsafe { clock_gettime(CLOCK_MONOTONIC, &raw mut ts) };
+    if rc != 0 {
+        return 0;
+    }
+    let secs = u64::try_from(ts.tv_sec).unwrap_or(0);
+    let nsec = u64::try_from(ts.tv_nsec).unwrap_or(0);
+    secs.saturating_mul(1_000_000).saturating_add(nsec / 1_000)
 }
 
 /// Saved original Bash Readline hook pointers restored on `detach`.

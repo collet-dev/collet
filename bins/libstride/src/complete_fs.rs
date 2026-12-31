@@ -14,7 +14,7 @@ use collet_index::{
 use rustix::fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags, open, statat};
 use rustix::io::{Errno, read};
 
-use crate::caches::monotonic_us;
+use crate::bash_abi::monotonic_us;
 
 const PATH_SCAN_BUDGET_US: u64 = 25_000;
 const MAX_DIR_ENTRIES: usize = 2_048;

@@ -6,11 +6,11 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use crate::bash_abi::monotonic_us;
 use collet_index::{IndexSnapshotView, blake3_128_pair, is_drvfs_command_name};
 use collet_term::{ColorTier, PaletteId, SemanticTokens, TermCaps, TermEnv};
 use rustix::fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags, accessat, fstat, fstatfs, open};
 use rustix::io::{Errno, read};
-use rustix::time::{ClockId, clock_gettime};
 
 use crate::session::BashPromptEnv;
 
@@ -140,13 +140,6 @@ pub(crate) fn resolve_theme(env: &BashPromptEnv) -> (SemanticTokens, ColorTier) 
         caps.color_tier
     };
     (SemanticTokens::for_palette(pal), tier)
-}
-
-pub(crate) fn monotonic_us() -> u64 {
-    let ts = clock_gettime(ClockId::Monotonic);
-    let secs = u64::try_from(ts.tv_sec).unwrap_or(0);
-    let nsec = u64::try_from(ts.tv_nsec).unwrap_or(0);
-    secs.saturating_mul(1_000_000).saturating_add(nsec / 1_000)
 }
 
 fn scan_exec_dir(dir_path: &Path, out: &mut BTreeSet<String>) {
