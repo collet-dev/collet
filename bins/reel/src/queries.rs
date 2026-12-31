@@ -102,7 +102,7 @@ pub fn cmd_last(
 ) -> i32 {
     let (ring_fd, session) = match open_live_ring(parent_fd, proc_fd, env.reel_key.as_deref()) {
         Ok(pair) => pair,
-        Err(msg) => return fail_stderr(&msg, EXIT_FAILURE),
+        Err(msg) => return fail_no_session(&msg),
     };
     let blocks = match read_index(ring_fd.as_fd()) {
         Ok(b) => b,
@@ -154,7 +154,7 @@ pub fn cmd_out(
 
     let (ring_fd, session) = match open_live_ring(parent_fd, proc_fd, env.reel_key.as_deref()) {
         Ok(pair) => pair,
-        Err(msg) => return fail_stderr(&msg, EXIT_FAILURE),
+        Err(msg) => return fail_no_session(&msg),
     };
     let blocks = match read_index(ring_fd.as_fd()) {
         Ok(b) => b,
@@ -188,7 +188,7 @@ pub fn cmd_list(
 ) -> i32 {
     let (ring_fd, session) = match open_live_ring(parent_fd, proc_fd, env.reel_key.as_deref()) {
         Ok(pair) => pair,
-        Err(msg) => return fail_stderr(&msg, EXIT_FAILURE),
+        Err(msg) => return fail_no_session(&msg),
     };
     let blocks = match read_index(ring_fd.as_fd()) {
         Ok(b) => b,
@@ -228,7 +228,8 @@ pub fn cmd_list(
         }
     } else {
         let (tokens, tier) = resolve_theme(env, Some(parsed));
-        format_block_table(slice, usize::from(env.cols), &tokens, tier)
+        let cols = usize::from(env.cols);
+        format_block_table(slice, cols, &tokens, tier, env.stdout_is_tty)
     };
 
     match write_stdout_epipe_safe(output.as_bytes()) {
@@ -246,7 +247,7 @@ pub fn cmd_locs(
 ) -> i32 {
     let (ring_fd, session) = match open_live_ring(parent_fd, proc_fd, env.reel_key.as_deref()) {
         Ok(pair) => pair,
-        Err(msg) => return fail_stderr(&msg, EXIT_FAILURE),
+        Err(msg) => return fail_no_session(&msg),
     };
     let blocks = match read_index(ring_fd.as_fd()) {
         Ok(b) => b,
@@ -315,7 +316,7 @@ pub fn cmd_status(
 ) -> i32 {
     let (ring_fd, session) = match open_live_ring(parent_fd, proc_fd, env.reel_key.as_deref()) {
         Ok(pair) => pair,
-        Err(msg) => return fail_stderr(&msg, EXIT_FAILURE),
+        Err(msg) => return fail_no_session(&msg),
     };
     let stats = read_stats(ring_fd.as_fd(), session.tty_nr);
 
@@ -371,6 +372,14 @@ fn read_stdin_bounded() -> Result<String, String> {
     }
     String::from_utf8(raw).map_err(|e| format!("non-UTF-8 stdin JSONL: {e}"))
 }
+
+/// Report that there is no session to query, and how to start one.
+pub fn fail_no_session(msg: &str) -> i32 {
+    fail_stderr(&format!("{msg}\n{NO_SESSION_HINT}"), EXIT_FAILURE)
+}
+
+const NO_SESSION_HINT: &str =
+    "start one with `reel exec`, which runs your shell inside a recording";
 
 fn fail_stderr(msg: &str, code: i32) -> i32 {
     let _ = writeln!(io::stderr(), "reel: {msg}");

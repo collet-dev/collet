@@ -179,6 +179,8 @@ pub struct BindingEntry {
     pub key_display: &'static str,
     pub help_label: &'static str,
     pub footer: Option<FooterHint>,
+    /// Label in the next-key panel, when `help_label` is empty or covers several chords.
+    pub next_label: &'static str,
 }
 
 impl BindingEntry {
@@ -199,6 +201,7 @@ impl BindingEntry {
             key_display,
             help_label,
             footer: None,
+            next_label: "",
         }
     }
 
@@ -220,6 +223,7 @@ impl BindingEntry {
             key_display,
             help_label,
             footer: None,
+            next_label: "",
         }
     }
 
@@ -240,6 +244,7 @@ impl BindingEntry {
             key_display,
             help_label,
             footer: None,
+            next_label: "",
         }
     }
 
@@ -247,6 +252,13 @@ impl BindingEntry {
     #[must_use]
     pub const fn with_footer(mut self, hint: FooterHint) -> Self {
         self.footer = Some(hint);
+        self
+    }
+
+    /// Name this chord on its own for the next-key panel.
+    #[must_use]
+    pub const fn with_next(mut self, label: &'static str) -> Self {
+        self.next_label = label;
         self
     }
 

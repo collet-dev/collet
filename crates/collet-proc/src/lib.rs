@@ -21,10 +21,12 @@ pub mod tree;
 pub mod types;
 pub mod view;
 mod view_chrome;
+mod view_core_band;
 mod view_dossier;
 mod view_dossier_bottom;
 mod view_horizon;
 mod view_horizon_compact;
+mod view_horizon_cpu;
 mod view_horizon_eq;
 mod view_horizon_groves;
 mod view_horizon_wide;
@@ -39,7 +41,7 @@ pub use attribute::{
     container_scope_prefix, unescape_systemd_name,
 };
 pub use keymap::{GAUGE_KEYMAP, gauge_mode_for};
-pub use nav::{ListNav, TableLayout};
+pub use nav::{CoreBandState, ListNav, TableLayout};
 pub use net::{
     BoundPortRow, RawKernelSocket, SocketProto, SocketState, join_listening_sockets,
     parse_socket_inode_link,

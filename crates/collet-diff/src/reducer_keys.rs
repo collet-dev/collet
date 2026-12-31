@@ -14,6 +14,7 @@ use crate::cursor_nav::{
     cursor_hunk, jump_to_file, jump_to_hunk, page_by, place_cursor, relayout, step_file,
     toggle_fold, toggle_json_table,
 };
+use crate::folding::{cursor_fold, rail_order, visible_hunks};
 use crate::keymap::{
     ACT_CHAR_FIND, ACT_EDIT_LOC, ACT_NEXT_FILE, ACT_PANE_OTHER, ACT_PANE_RIGHT, ACT_PREV_FILE,
     ACT_TEXT_OBJECT, ACT_TOGGLE_SIDEBAR, ACT_TOGGLE_SPLIT, ACT_TOGGLE_TABLE, ACT_YANK_LINE,
@@ -212,17 +213,22 @@ pub(crate) fn refresh_search(state: &mut SeamState) {
 
 /// Keys handled by the focused file rail. Text motions have no meaning there and are swallowed.
 fn handle_sidebar_intent(state: &mut SeamState, intent: Intent, count: CountPrefix) -> bool {
-    let last = state.vidx.file_start_blocks.len().saturating_sub(1);
+    let order = match &state.doc {
+        DocumentKind::Diff(d) => rail_order(d.files.len(), &d.folds),
+        _ => Vec::new(),
+    };
+    let last = order.len().saturating_sub(1);
+    let at = order
+        .iter()
+        .position(|&f| f == state.nav.sidebar_cursor)
+        .unwrap_or(0);
     let step = count.or_one() as usize;
+    let file_at = |pos: usize| order.get(pos.min(last)).copied().unwrap_or(0);
     match intent {
-        Intent::MoveDown => {
-            state.nav.sidebar_cursor = state.nav.sidebar_cursor.saturating_add(step).min(last);
-        }
-        Intent::MoveUp => {
-            state.nav.sidebar_cursor = state.nav.sidebar_cursor.saturating_sub(step);
-        }
-        Intent::Top => state.nav.sidebar_cursor = 0,
-        Intent::Bottom => state.nav.sidebar_cursor = last,
+        Intent::MoveDown => state.nav.sidebar_cursor = file_at(at.saturating_add(step)),
+        Intent::MoveUp => state.nav.sidebar_cursor = file_at(at.saturating_sub(step)),
+        Intent::Top => state.nav.sidebar_cursor = file_at(0),
+        Intent::Bottom => state.nav.sidebar_cursor = file_at(last),
         Intent::Confirm => {
             let idx = state.nav.sidebar_cursor;
             jump_to_file(state, idx);
@@ -375,24 +381,42 @@ fn step_hunks(state: &mut SeamState, forward: bool, count: u32) {
         }
         return;
     }
-    let total = state.vidx.hunk_table.len();
+    // Hunks inside closed files are skipped. `at` indexes the visible ones.
+    let visible = visible_hunks(&state.vidx);
+    let total = visible.len();
+    if total == 0 {
+        return;
+    }
+    let found = if cursor_fold(state).is_some() {
+        let mode = state.effective_mode();
+        Err(visible.partition_point(|&pos| {
+            state
+                .vidx
+                .hunk_top_row(mode, pos)
+                .is_some_and(|row| row < state.cursor.row)
+        }))
+    } else {
+        visible.binary_search(&state.nav.active_hunk)
+    };
+    // Between two visible hunks, the first step lands on a neighbour rather than skipping one.
+    let start = match found {
+        Ok(at) => at,
+        Err(gap) if forward => gap.checked_sub(1).unwrap_or(total.saturating_sub(1)),
+        Err(gap) => gap % total,
+    };
     let mut target = None;
     // Hunk stepping wraps, so only the remainder of a huge count matters.
     let steps = count.max(1) as usize;
-    let steps = if steps > total && total > 0 {
-        steps % total
-    } else {
-        steps
-    };
+    let steps = if steps > total { steps % total } else { steps };
     for _ in 0..steps {
-        let at = target.unwrap_or(state.nav.active_hunk);
+        let at = target.unwrap_or(start);
         target = if forward {
             next_hunk_index(total, at)
         } else {
             prev_hunk_index(total, at)
         };
     }
-    if let Some(pos) = target {
+    if let Some(&pos) = target.and_then(|at| visible.get(at)) {
         jump_to_hunk(state, pos);
     }
 }

@@ -7,6 +7,7 @@ use core::fmt::Write as _;
 
 use collet_schema::{format_loc_nul, format_loc_text};
 
+use crate::folding::FileFolds;
 use crate::model::{FileDiff, FilePayload, Hunk, LineOrigin};
 use crate::reducer::{LocateFormat, SeamState};
 use crate::row_text::cursor_location;
@@ -89,7 +90,15 @@ pub fn search_virtual_rows(
             }
         }
         DocumentKind::Diff(d) => {
-            search_diff_blocks(&d.files, vidx, mode, &needle, case_sensitive, &mut hits);
+            search_diff_blocks(
+                &d.files,
+                &d.folds,
+                vidx,
+                mode,
+                &needle,
+                case_sensitive,
+                &mut hits,
+            );
         }
         DocumentKind::Hex(h) => return h.search_visible_rows(query),
         DocumentKind::JsonStream(j) => return j.search(query),
@@ -98,8 +107,18 @@ pub fn search_virtual_rows(
     hits
 }
 
+/// Whether a closed file hides a line matching `needle`; its header row then stands for it.
+fn folded_match(file: &FileDiff, needle: &[u8], case_sensitive: bool) -> bool {
+    file.hunks()
+        .iter()
+        .flat_map(|h| &h.lines)
+        .any(|l| smart_case_contains(&l.content, needle, case_sensitive))
+}
+
+#[allow(clippy::too_many_arguments)]
 fn search_diff_blocks(
     files: &[FileDiff],
+    folds: &FileFolds,
     vidx: &VirtualDocIndex,
     mode: ViewMode,
     needle: &[u8],
@@ -113,7 +132,11 @@ fn search_diff_blocks(
         let top = blk.cum_top(mode);
         match blk.kind {
             BlockKind::FileHeader => {
-                if smart_case_contains(file.effective_path().as_bytes(), needle, case_sensitive) {
+                let path = file.effective_path().as_bytes();
+                if smart_case_contains(path, needle, case_sensitive)
+                    || (folds.closed.contains(&(blk.file_idx as usize))
+                        && folded_match(file, needle, case_sensitive))
+                {
                     hits.push(top);
                 }
             }

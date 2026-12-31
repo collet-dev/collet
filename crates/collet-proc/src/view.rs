@@ -8,13 +8,13 @@ use core::ops::Range;
 use collet_term::{SemanticTokens, SgrStyle};
 use collet_tui::{
     CellGrid, ColSpan, ColumnAlign, CursorPlacement, DockLayout, DockSide, View, ViewportGeom,
-    paint_help_card, resolve_split_dock, restyle_screen_selection,
+    paint_help_card, paint_next_keys, resolve_split_dock, restyle_screen_selection,
 };
 
-use crate::keymap::GAUGE_KEYMAP;
+use crate::keymap::{GAUGE_KEYMAP, gauge_mode_for};
 use crate::nav::TableLayout;
 use crate::state::{GaugeState, GaugeTab};
-use crate::view_chrome::{paint_bottom_chrome, paint_masthead};
+use crate::view_chrome::{paint_bottom_chrome, paint_masthead, paint_tab_underline};
 use crate::view_dossier::{
     DOSSIER_DOCK_COLS, DOSSIER_MIN_COLS, DOSSIER_WIDE_DOCK_COLS, DossierCtx, paint_docked_dossier,
 };
@@ -94,7 +94,7 @@ pub fn render_alt_screen_with_meta(
         return meta;
     };
 
-    paint_masthead(state, snap, geom, tokens, &mut meta.hanko_spans, grid);
+    let tabs = paint_masthead(state, snap, geom, tokens, &mut meta.hanko_spans, grid);
 
     let dock_cols = if geom.cols >= WIDE_BROADSHEET_MIN_COLS {
         DOSSIER_WIDE_DOCK_COLS
@@ -111,7 +111,8 @@ pub fn render_alt_screen_with_meta(
     let docked_dossier = matches!(dock_layout, DockLayout::Split { .. });
     meta.docked_dossier = docked_dossier;
 
-    let body_top = paint_horizon(state, snap, geom, docked_dossier, tokens, grid);
+    let (body_top, cores) = paint_horizon(state, snap, geom, docked_dossier, tokens, grid);
+    paint_tab_underline(state.view.tab, &tabs, tokens, grid);
     let footer_y = geom.rows.saturating_sub(1);
     let bottom_dossier_rows: u16 = if state.ui.inspector_open && !docked_dossier && geom.rows >= 16
     {
@@ -180,6 +181,8 @@ pub fn render_alt_screen_with_meta(
             top: data_start_y,
             rows: table_end_y.saturating_sub(data_start_y),
             pane: (primary.start, primary.end()),
+            tabs,
+            cores,
         });
         meta.table_regions.push(GaugeTableRegion {
             header_row: body_top,
@@ -206,6 +209,7 @@ pub fn render_alt_screen_with_meta(
     paint_drag_selection(grid, state, tokens);
 
     meta.cursor = paint_bottom_chrome(state, snap, geom, tokens, &mut meta, grid);
+    paint_pending_keys(state, tokens, &mut meta, grid);
     if state.view.show_help {
         let st = SgrStyle::fg(tokens.inks.ink).with_bg(tokens.planes.raised);
         paint_help_card(grid, "gauge — Key Canon", &GAUGE_KEYMAP.help_entries(), st);
@@ -224,6 +228,32 @@ pub fn render_alt_screen(
     grid: &mut CellGrid,
 ) -> CursorPlacement {
     render_alt_screen_with_meta(state, geom, tokens, grid).cursor
+}
+
+/// Show what can follow a pending chord prefix.
+fn paint_pending_keys(
+    state: &GaugeState,
+    tokens: &SemanticTokens,
+    meta: &mut GaugeFrameMeta,
+    grid: &mut CellGrid,
+) {
+    let Some(prefix) = state.ui.nav.prefix else {
+        return;
+    };
+    let mode = gauge_mode_for(state.view.tab, state.ui.inspector_open);
+    let items = GAUGE_KEYMAP.next_keys(mode, prefix);
+    let Some(panel) = paint_next_keys(grid, prefix, &items, tokens) else {
+        return;
+    };
+    let (start_col, len) = panel.stamp;
+    meta.hanko_spans.push(GaugeHankoSpan {
+        row: panel.top,
+        start_col,
+        len,
+    });
+    for region in &mut meta.table_regions {
+        region.data_rows.end = region.data_rows.end.min(panel.top);
+    }
 }
 
 /// Wash the text being dragged over. The underline keeps it visible under `NO_COLOR`.

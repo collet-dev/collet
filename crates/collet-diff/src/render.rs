@@ -11,6 +11,7 @@ use collet_term::{
 use collet_tui::{CellGrid, ColSpan, ColumnAlign, CursorPlacement, DockLayout, ViewportGeom, cut};
 
 use crate::cursor_render::paint_cursor_layer;
+use crate::folding::hunk_ordinal;
 use crate::hex_render::paint_hex_view;
 use crate::json_doc::{JsonViewMode, build_json_aligned_columns};
 use crate::json_render::paint_json_row;
@@ -20,7 +21,7 @@ use crate::render_banners::{
     HunkHeaderState, paint_file_header, paint_file_notice, paint_hunk_header,
 };
 use crate::render_chrome::paint_top_bar;
-use crate::render_footer::{paint_help_card, paint_status_bar};
+use crate::render_footer::{paint_help_card, paint_pending_keys, paint_status_bar};
 use crate::render_locations::paint_locations_body;
 use crate::render_panes::{
     PaintCtx, fill_span, paint_plain_line, paint_split_diff_row, paint_unified_diff_line,
@@ -109,7 +110,8 @@ fn resolve_primary_and_paint_sidebar(
             dock,
         } if body_rows > 0 => {
             if let DocumentKind::Diff(ref d) = state.doc {
-                paint_sidebar_dock(grid, state, &d.files, dock, divider_col, body_rows, tokens);
+                let files = (d.files.as_slice(), &d.folds);
+                paint_sidebar_dock(grid, state, files, dock, divider_col, body_rows, tokens);
                 meta.docked_sidebar = true;
             }
             primary
@@ -173,6 +175,7 @@ pub fn paint_seam_frame_with_meta(
     if rows >= 2 {
         paint_status_bar(state, cols, rows.saturating_sub(1), tokens, &mut meta, grid);
     }
+    paint_pending_keys(state, cols, tokens, &mut meta, grid);
     if state.ui.show_help && cols >= 30 && rows >= 10 {
         paint_help_card(tokens, grid);
     }
@@ -357,7 +360,8 @@ fn paint_virtual_block_row(
                 .get(target.blk.file_idx as usize)
                 .copied()
                 .unwrap_or(LangId::PLAIN);
-            paint_diff_block_row(state, file, lang, target, ctx, grid);
+            let closed = d.folds.closed.contains(&(target.blk.file_idx as usize));
+            paint_diff_block_row(state, (file, closed), lang, target, ctx, grid);
         }
         DocumentKind::Hex(_) | DocumentKind::JsonStream(_) | DocumentKind::Locations(_) => {}
     }
@@ -365,14 +369,14 @@ fn paint_virtual_block_row(
 
 fn paint_diff_block_row(
     state: &SeamState,
-    file: &FileDiff,
+    (file, closed): (&FileDiff, bool),
     lang: LangId,
     t: RowTarget,
     ctx: PaintCtx<'_>,
     grid: &mut CellGrid,
 ) {
     match t.blk.kind {
-        BlockKind::FileHeader => paint_file_header(grid, t.row, file, ctx),
+        BlockKind::FileHeader => paint_file_header(grid, t.row, file, closed, ctx),
         BlockKind::FileNotice => paint_file_notice(grid, t.row, file, ctx),
         BlockKind::HunkHeader { hunk_idx } => {
             if let Some(hunk) = file.hunks().get(hunk_idx as usize) {
@@ -381,12 +385,13 @@ fn paint_diff_block_row(
                     .hunk_table
                     .iter()
                     .position(|e| e.file_idx == t.blk.file_idx && e.hunk_idx == hunk_idx);
+                let (hunk_ord, hunk_total) = hunk_ordinal(&state.vidx, hunk_pos.unwrap_or(0));
                 let hstate = HunkHeaderState {
                     is_active: hunk_pos == Some(state.nav.active_hunk),
                     is_marked: hunk_pos.is_some_and(|p| state.marked_hunks.contains(&p)),
                     pick_hunk: state.ui.pick_hunk,
-                    hunk_ord: hunk_pos.map_or(1, |p| p.saturating_add(1)),
-                    hunk_total: state.vidx.hunk_table.len(),
+                    hunk_ord,
+                    hunk_total,
                 };
                 paint_hunk_header(grid, t.row, hunk, hstate, ctx);
             }

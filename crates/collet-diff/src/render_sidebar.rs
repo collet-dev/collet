@@ -1,7 +1,7 @@
 //! Study `S1` Left File Rail (`SplitDock`, `min_total_cols = 88`, `dock_cols = 28`,
 //! `DockSide::Left`) with directory-grouped file headers, `▌` copper selection rail,
-//! right-aligned `+add`/`−del` counts, and `SUMMARY` hunk dots + `StackedBar`
-//! (RFC-0006 §3.2, Issue #34).
+//! right-aligned `+add`/`−del` counts, a `GENERATED` group for folded lock files, and a
+//! `POSITION` block (RFC-0006 §3.2, ADR-0006, Issue #34).
 //!
 //! Pure (`effects = []`), `#![forbid(unsafe_code)]`, zero panics, zero unchecked indexing.
 
@@ -9,12 +9,14 @@ use collet_term::{
     MIN_MUTED_CONTRAST_X100, MIN_WCAG_CONTRAST_X100, SemanticTokens, SgrStyle,
     display_width_sanitized, sanitize,
 };
-use collet_tui::{CellGrid, ColSpan, RuledHeading, StackedBar, StackedSegment, cut, paint_divider};
+use collet_tui::{CellGrid, ColSpan, FractionalBar, RuledHeading, cut, paint_divider};
 
+use crate::folding::{FileFolds, hunk_ordinal, rail_order};
 use crate::model::FileDiff;
 use crate::reducer::{FocusPane, SeamState};
 use crate::render_panes::fill_span;
 use crate::syntax_contrast::clamp_fg_for_bg;
+use crate::virtual_index::DocumentKind;
 
 /// Minimum total terminal width required to dock the `S1` Left File Rail (`88` cols).
 pub const SIDEBAR_MIN_COLS: u16 = 88;
@@ -40,11 +42,14 @@ fn split_dir_and_base(path: &str) -> (&str, &str) {
     }
 }
 
-fn build_grouped_rows(files: &[FileDiff]) -> (Vec<SidebarRow>, usize) {
+/// Rows of the review list: the files not set aside as generated, grouped under directory headers.
+fn build_grouped_rows(files: &[FileDiff], folds: &FileFolds) -> Vec<SidebarRow> {
     let mut rows = Vec::with_capacity(files.len().saturating_mul(2));
     let mut prev_dir: Option<String> = None;
-    let mut file_to_row = vec![0usize; files.len()];
     for (idx, file) in files.iter().enumerate() {
+        if folds.generated.contains(&idx) {
+            continue;
+        }
         let clean = sanitize(file.effective_path());
         let (dir, _) = split_dir_and_base(&clean);
         let dir_owned = if dir.is_empty() {
@@ -56,20 +61,16 @@ fn build_grouped_rows(files: &[FileDiff]) -> (Vec<SidebarRow>, usize) {
             rows.push(SidebarRow::DirHeader(dir_owned.clone()));
             prev_dir = Some(dir_owned);
         }
-        if let Some(slot) = file_to_row.get_mut(idx) {
-            *slot = rows.len();
-        }
         rows.push(SidebarRow::File(idx));
     }
-    let active_hint = file_to_row.first().copied().unwrap_or(0);
-    (rows, active_hint)
+    rows
 }
 
 /// Paint the docked `S1` Left File Rail inside `dock` with hairline `│` at `divider_col`.
 pub(crate) fn paint_sidebar_dock(
     grid: &mut CellGrid,
     state: &SeamState,
-    files: &[FileDiff],
+    (files, folds): (&[FileDiff], &FileFolds),
     dock: ColSpan,
     divider_col: u16,
     body_rows: u16,
@@ -100,77 +101,200 @@ pub(crate) fn paint_sidebar_dock(
     }
 
     let heading_y: u16 = top_y.saturating_add(1).min(bottom_excl.saturating_sub(1));
-    let count_meta = if focused {
-        format!("{} · focus", files.len())
-    } else {
-        files.len().to_string()
-    };
-    let s_pad: u16 = 2;
-    RuledHeading {
-        label: "FILES",
-        meta: Some(&count_meta),
-        bg: surf,
-    }
-    .paint(
-        grid,
-        dock.start.saturating_add(s_pad),
-        heading_y,
-        dock.len
-            .saturating_sub(s_pad.saturating_mul(2))
-            .saturating_add(1),
-        tokens,
-    );
-    if focused {
-        let focus_fg = clamp_fg_for_bg(tokens.accents.focus, surf, tokens, MIN_WCAG_CONTRAST_X100);
-        grid.put_str(
-            dock.start.saturating_add(s_pad).saturating_add(1),
-            heading_y,
-            7,
-            " FILES ",
-            SgrStyle::fg(focus_fg).with_bg(surf).with_bold(),
-        );
-    }
+    let review = files.len().saturating_sub(folds.generated.len());
+    let grouped = !folds.generated.is_empty();
+    paint_list_heading(grid, dock, heading_y, (grouped, review, focused), tokens);
 
-    let (grouped, _) = build_grouped_rows(files);
+    let grouped = build_grouped_rows(files, folds);
     let active_row_pos = grouped
         .iter()
         .position(|r| matches!(r, SidebarRow::File(idx) if *idx == state.nav.sidebar_cursor))
-        .unwrap_or(0);
+        .unwrap_or_else(|| grouped.len().saturating_sub(1));
 
     let list_top = heading_y.saturating_add(2);
-    let summary_reserve: u16 = if body_rows >= 18 { 8 } else { 0 };
-    let list_bottom = bottom_excl.saturating_sub(summary_reserve);
-    let list_avail = usize::from(list_bottom.saturating_sub(list_top));
-    let start_pos = active_row_pos.saturating_sub(list_avail / 2);
+    let position_reserve: u16 = if body_rows >= 18 { 5 } else { 0 };
+    let avail = bottom_excl
+        .saturating_sub(list_top)
+        .saturating_sub(position_reserve);
+    let generated_rows = generated_height(folds.generated.len(), avail);
+    let list_avail = usize::from(avail.saturating_sub(generated_rows));
+    let start_pos = active_row_pos
+        .saturating_sub(list_avail / 2)
+        .min(grouped.len().saturating_sub(list_avail));
 
-    let mut last_used_y = list_top;
-    for slot in 0..list_avail {
-        let Some(item) = grouped.get(start_pos.saturating_add(slot)) else {
-            break;
-        };
-        let y = list_top.saturating_add(u16::try_from(slot).unwrap_or(0));
+    let window = (list_top, list_avail, start_pos);
+    let mut last_used_y =
+        paint_review_rows(grid, state, (files, folds), &grouped, window, dock, tokens);
+
+    if generated_rows > 0 {
+        let top = last_used_y.saturating_add(1);
+        let rows = (top, generated_rows.saturating_sub(1));
+        last_used_y = paint_generated(grid, state, (files, folds), dock, rows, tokens);
+    }
+
+    let position_top = last_used_y.saturating_add(2);
+    if position_reserve > 0 && position_top.saturating_add(3) <= bottom_excl {
+        paint_sidebar_position(grid, state, files.len(), dock, position_top, tokens);
+    }
+}
+
+/// `FILES`, or `TO REVIEW` when generated files are listed apart, lit while the rail has focus.
+fn paint_list_heading(
+    grid: &mut CellGrid,
+    dock: ColSpan,
+    row: u16,
+    (grouped, count, focused): (bool, usize, bool),
+    tokens: &SemanticTokens,
+) {
+    let label = if grouped { "TO REVIEW" } else { "FILES" };
+    let meta = if focused {
+        format!("{count} · focus")
+    } else {
+        count.to_string()
+    };
+    paint_heading(grid, dock, row, (label, &meta), tokens);
+    if focused {
+        let surf = tokens.planes.surface;
+        let focus_fg = clamp_fg_for_bg(tokens.accents.focus, surf, tokens, MIN_WCAG_CONTRAST_X100);
+        let text = format!(" {label} ");
+        grid.put_str(
+            dock.start.saturating_add(3),
+            row,
+            u16::try_from(text.len()).unwrap_or(0),
+            &text,
+            SgrStyle::fg(focus_fg).with_bg(surf).with_bold(),
+        );
+    }
+}
+
+/// Paint up to `avail` rows of the review list from `top`, returning the next free row.
+fn paint_review_rows(
+    grid: &mut CellGrid,
+    state: &SeamState,
+    (files, folds): (&[FileDiff], &FileFolds),
+    rows: &[SidebarRow],
+    (top, avail, start): (u16, usize, usize),
+    dock: ColSpan,
+    tokens: &SemanticTokens,
+) -> u16 {
+    let mut next = top;
+    for (slot, item) in rows.iter().skip(start).take(avail).enumerate() {
+        let y = top.saturating_add(u16::try_from(slot).unwrap_or(0));
         match item {
             SidebarRow::DirHeader(dir) => paint_dir_header(grid, y, dock, dir, tokens),
             SidebarRow::File(f_idx) => {
                 if let Some(file) = files.get(*f_idx) {
-                    paint_file_row(
-                        grid,
-                        y,
-                        dock,
-                        file,
-                        *f_idx == state.nav.sidebar_cursor,
-                        tokens,
-                    );
+                    let row = FileRow {
+                        is_active: *f_idx == state.nav.sidebar_cursor,
+                        mark: folds.closed.contains(f_idx).then_some("▸"),
+                        full_path: false,
+                    };
+                    paint_file_row(grid, y, dock, file, row, tokens);
                 }
             }
         }
-        last_used_y = y.saturating_add(1);
+        next = y.saturating_add(1);
     }
+    next
+}
 
-    let summary_top = last_used_y.saturating_add(2);
-    if summary_top.saturating_add(7) <= bottom_excl {
-        paint_sidebar_summary(grid, state, dock, summary_top, tokens);
+fn paint_heading(
+    grid: &mut CellGrid,
+    dock: ColSpan,
+    row: u16,
+    (label, meta): (&str, &str),
+    tokens: &SemanticTokens,
+) {
+    RuledHeading {
+        label,
+        meta: Some(meta),
+        bg: tokens.planes.surface,
     }
+    .paint(
+        grid,
+        dock.start.saturating_add(2),
+        row,
+        dock.len.saturating_sub(3),
+        tokens,
+    );
+}
+
+/// Screen rows of the `GENERATED` group, its leading blank and heading included: every file when
+/// they fit in half the rail, else as many as do with a last row summing the rest.
+fn generated_height(count: usize, avail: u16) -> u16 {
+    if count == 0 {
+        return 0;
+    }
+    let cap = (avail / 2).max(3);
+    u16::try_from(count)
+        .unwrap_or(u16::MAX)
+        .saturating_add(2)
+        .min(cap)
+        .min(avail)
+}
+
+/// Paint the `GENERATED` heading at `top` with `slots - 1` rows below it, returning the next row.
+fn paint_generated(
+    grid: &mut CellGrid,
+    state: &SeamState,
+    (files, folds): (&[FileDiff], &FileFolds),
+    dock: ColSpan,
+    (top, slots): (u16, u16),
+    tokens: &SemanticTokens,
+) -> u16 {
+    let set: Vec<usize> = folds.generated.iter().copied().collect();
+    let closed = set.iter().filter(|i| folds.closed.contains(i)).count();
+    let meta = format!("{closed} folded");
+    paint_heading(grid, dock, top, ("GENERATED", &meta), tokens);
+
+    let rows = usize::from(slots.saturating_sub(1));
+    let shown = if set.len() > rows {
+        rows.saturating_sub(1)
+    } else {
+        set.len()
+    };
+    // Keep the selected file in view.
+    let at = set
+        .iter()
+        .position(|&i| i == state.nav.sidebar_cursor)
+        .unwrap_or(0);
+    let first = at
+        .saturating_sub(shown.saturating_sub(1))
+        .min(set.len().saturating_sub(shown));
+    let mut y = top.saturating_add(1);
+    for &idx in set.iter().skip(first).take(shown) {
+        if let Some(file) = files.get(idx) {
+            let row = FileRow {
+                is_active: idx == state.nav.sidebar_cursor,
+                mark: Some(if folds.closed.contains(&idx) {
+                    "▸"
+                } else {
+                    "▾"
+                }),
+                full_path: true,
+            };
+            paint_file_row(grid, y, dock, file, row, tokens);
+            y = y.saturating_add(1);
+        }
+    }
+    if shown < set.len() && rows > 0 {
+        let rest = set
+            .iter()
+            .enumerate()
+            .filter(|&(i, _)| i < first || i >= first.saturating_add(shown))
+            .filter_map(|(_, &idx)| files.get(idx));
+        let (n, adds, dels) = rest.fold((0u32, 0u64, 0u64), |(n, a, d), f| {
+            (
+                n.saturating_add(1),
+                a.saturating_add(u64::from(f.lines_added)),
+                d.saturating_add(u64::from(f.lines_deleted)),
+            )
+        });
+        let text = format!("+{n} more  +{adds} −{dels}");
+        paint_dir_header(grid, y, dock, &text, tokens);
+        y = y.saturating_add(1);
+    }
+    y
 }
 
 fn paint_dir_header(
@@ -193,12 +317,26 @@ fn paint_dir_header(
     );
 }
 
+/// How one file row of the rail is drawn.
+#[derive(Clone, Copy)]
+struct FileRow {
+    is_active: bool,
+    /// Fold mark before the name (`▸` closed, `▾` open).
+    mark: Option<&'static str>,
+    /// Show the path, cut from the front, instead of the basename.
+    full_path: bool,
+}
+
 fn paint_file_row(
     grid: &mut CellGrid,
     row: u16,
     dock: ColSpan,
     file: &FileDiff,
-    is_active: bool,
+    FileRow {
+        is_active,
+        mark,
+        full_path,
+    }: FileRow,
     tokens: &SemanticTokens,
 ) {
     let bg = if is_active {
@@ -224,8 +362,15 @@ fn paint_file_row(
     let add_w = u16::try_from(display_width_sanitized(&add_s)).unwrap_or(2);
     let stats_w = add_w.saturating_add(1).saturating_add(del_w);
 
-    let name_avail = dock.len.saturating_sub(stats_w.saturating_add(5));
-    let name_fit = cut::fit_back(usize::from(name_avail), base);
+    let mark_w: u16 = if mark.is_some() { 2 } else { 0 };
+    let name_avail = dock
+        .len
+        .saturating_sub(stats_w.saturating_add(5).saturating_add(mark_w));
+    let name_fit = if full_path {
+        cut::fit_front(usize::from(name_avail), &clean)
+    } else {
+        cut::fit_back(usize::from(name_avail), base)
+    };
     let name_fg = if is_active {
         tokens.inks.ink
     } else {
@@ -235,8 +380,11 @@ fn paint_file_row(
     if is_active {
         name_st = name_st.with_bold();
     }
+    if let Some(mark) = mark {
+        grid.set(dock.start.saturating_add(2), row, mark, name_st);
+    }
     grid.put_str(
-        dock.start.saturating_add(2),
+        dock.start.saturating_add(2).saturating_add(mark_w),
         row,
         name_avail,
         &name_fit,
@@ -264,134 +412,53 @@ fn paint_file_row(
     grid.put_str(del_x, row, del_w, &del_s, SgrStyle::fg(del_fg).with_bg(bg));
 }
 
-fn paint_sidebar_summary(
+/// `POSITION`: which visible hunk the cursor is at, how far through the hunks that is, and which
+/// file.
+fn paint_sidebar_position(
     grid: &mut CellGrid,
     state: &SeamState,
+    file_count: usize,
     dock: ColSpan,
     top_y: u16,
     tokens: &SemanticTokens,
 ) {
     let surf = tokens.planes.surface;
-    RuledHeading {
-        label: "SUMMARY",
-        meta: None,
-        bg: surf,
-    }
-    .paint(
-        grid,
-        dock.start.saturating_add(2),
-        top_y,
-        dock.len.saturating_sub(4),
-        tokens,
-    );
+    let (hunk, hunks) = hunk_ordinal(&state.vidx, state.nav.active_hunk);
+    let meta = format!("hunk {hunk} of {hunks}");
+    paint_heading(grid, dock, top_y, ("POSITION", &meta), tokens);
 
-    let muted_fg = clamp_fg_for_bg(tokens.inks.muted, surf, tokens, MIN_MUTED_CONTRAST_X100);
-    let muted_st = SgrStyle::fg(muted_fg).with_bg(surf);
-    let ok_fg = clamp_fg_for_bg(tokens.accents.ok, surf, tokens, MIN_WCAG_CONTRAST_X100);
-    let del_fg = clamp_fg_for_bg(tokens.accents.danger, surf, tokens, MIN_WCAG_CONTRAST_X100);
-    let focus_fg = clamp_fg_for_bg(tokens.accents.focus, surf, tokens, MIN_WCAG_CONTRAST_X100);
-
+    let width = dock.len.saturating_sub(4);
     let lx = dock.start.saturating_add(2);
-    let vx = dock.start.saturating_add(11);
-    let val_w = dock.end().saturating_sub(vx).saturating_sub(1);
-
-    let r_add = top_y.saturating_add(2);
-    grid.put_str(lx, r_add, 9, "added", muted_st);
-    let add_txt = format!("+{} lines", state.vidx.total_adds);
-    grid.put_str(
-        vx,
-        r_add,
-        val_w,
-        &add_txt,
-        SgrStyle::fg(ok_fg).with_bg(surf),
-    );
-
-    let r_del = top_y.saturating_add(3);
-    grid.put_str(lx, r_del, 9, "removed", muted_st);
-    let del_txt = format!("−{} lines", state.vidx.total_dels);
-    grid.put_str(
-        vx,
-        r_del,
-        val_w,
-        &del_txt,
-        SgrStyle::fg(del_fg).with_bg(surf),
-    );
-
-    let r_hunk = top_y.saturating_add(4);
-    grid.put_str(lx, r_hunk, 9, "hunks", muted_st);
-    paint_sidebar_hunk_dots(grid, state, vx, r_hunk, val_w, focus_fg, muted_fg, surf);
-
-    let r_bar = top_y.saturating_add(6);
-    let bar_w = dock.len.saturating_sub(4);
-    let total = state.vidx.total_adds.saturating_add(state.vidx.total_dels);
-    let (add_bps, del_bps) = match state
-        .vidx
-        .total_adds
+    let bps = (hunk as u64)
         .saturating_mul(10_000)
-        .checked_div(total)
-    {
-        Some(a) => (a, 10_000u64.saturating_sub(a)),
-        None => (0, 0),
-    };
-    let segs = [
-        StackedSegment {
-            bps: add_bps,
-            style: SgrStyle::fg(tokens.accents.ok).with_bg(surf),
-        },
-        StackedSegment {
-            bps: del_bps,
-            style: SgrStyle::fg(tokens.accents.danger).with_bg(surf),
-        },
-    ];
-    StackedBar::new(bar_w, &segs, SgrStyle::fg(tokens.inks.border).with_bg(surf))
-        .paint(grid, lx, r_bar);
-}
+        .checked_div(hunks as u64)
+        .unwrap_or(0);
+    let fill = SgrStyle::fg(tokens.accents.info).with_bg(surf);
+    let track = SgrStyle::fg(tokens.inks.border).with_bg(surf);
+    FractionalBar::new(width, bps, fill, track).paint(grid, lx, top_y.saturating_add(1));
 
-#[allow(clippy::too_many_arguments)]
-fn paint_sidebar_hunk_dots(
-    grid: &mut CellGrid,
-    state: &SeamState,
-    x0: u16,
-    row: u16,
-    max_w: u16,
-    focus_fg: collet_term::TermColor,
-    muted_fg: collet_term::TermColor,
-    bg: collet_term::TermColor,
-) {
-    let h_tot = state.vidx.hunk_table.len();
-    if h_tot == 0 {
-        grid.put_str(x0, row, max_w, "0", SgrStyle::fg(muted_fg).with_bg(bg));
+    // Files are numbered in rail order.
+    let DocumentKind::Diff(ref d) = state.doc else {
         return;
-    }
-    let cur = state.nav.active_hunk.saturating_add(1).min(h_tot);
-    let dots = h_tot.min(4);
-    let mut x = x0;
-    let limit = x0.saturating_add(max_w);
-    for idx in 0..dots {
-        if x >= limit {
-            break;
-        }
-        let lit = if state.ui.pick_hunk {
-            state.marked_hunks.contains(&idx)
-        } else {
-            idx == state.nav.active_hunk
-        };
-        let (glyph, fg) = if lit {
-            ("●", focus_fg)
-        } else {
-            ("○", muted_fg)
-        };
-        grid.set(x, row, glyph, SgrStyle::fg(fg).with_bg(bg));
-        x = x.saturating_add(2);
-    }
-    let tail = format!("({cur}/{h_tot})");
-    if x < limit {
-        grid.put_str(
-            x,
-            row,
-            limit.saturating_sub(x),
-            &tail,
-            SgrStyle::fg(muted_fg).with_bg(bg),
-        );
-    }
+    };
+    let order = rail_order(file_count, &d.folds);
+    let file = order
+        .iter()
+        .position(|&f| f == state.nav.sidebar_cursor)
+        .map_or(1, |p| p.saturating_add(1));
+    // Counted like the TO REVIEW heading; a generated file has no number.
+    let review = file_count.saturating_sub(d.folds.generated.len());
+    let text = if file <= review {
+        format!("file {file} of {review}")
+    } else {
+        "generated file".to_string()
+    };
+    let muted_fg = clamp_fg_for_bg(tokens.inks.muted, surf, tokens, MIN_MUTED_CONTRAST_X100);
+    grid.put_str(
+        lx,
+        top_y.saturating_add(2),
+        width,
+        &text,
+        SgrStyle::fg(muted_fg).with_bg(surf),
+    );
 }

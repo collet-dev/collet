@@ -100,7 +100,7 @@ pub enum Intent {
 
 | Tool | Local bindings | Changed from v0.2.0 |
 | :--- | :--- | :--- |
-| `gauge` | `x` / `F9` signal · `f` focus/filter active grove · `F` fold/group by grove · `t` / `F5` tree · `F6` ports · `Z` freeze · `P` `M` `T` `I` sort · `<` / `>` sort column · `r` reverse · `H` `K` threads · `S` Solaris · `C` / `1` cores · `+` / `-` interval · `F10` quit alias | signal `k` → `x` (`F9` kept); grove `g` / `G` → `f` / `F`; freeze `Space` → `Z`; `Space` → Mark; sort-by-PID `N` → `<` / `>`; canon `j`/`k`/`g`/`G` motion; `F10` kept as local Quit alias |
+| `gauge` | `x` / `F9` signal · `f` focus/filter active grove · `F` fold/group by grove · `p` procs · `t` / `F5` tree · `o` / `F6` ports (ADR-0005) · `Z` freeze · `P` `M` `T` `I` sort · `<` / `>` sort column · `r` reverse · `H` `K` threads · `S` Solaris · `C` / `1` cores · `+` / `-` interval · `F10` quit alias | signal `k` → `x` (`F9` kept); grove `g` / `G` → `f` / `F`; freeze `Space` → `Z`; `Space` → Mark; sort-by-PID `N` → `<` / `>`; canon `j`/`k`/`g`/`G` motion; `F10` kept as local Quit alias |
 | `seam` | `s` split · `b` file rail · `w` wrap · `t` table · `J` / `K` file · `+` / `-` context | `p` removed (use `N`); unreachable `yf` removed (`Y` yanks `path:line`); `Y` (emit and quit) → `Enter` in `--pick-hunk` |
 
 `gauge` keeps `htop` parity wherever the canon allows (`t`, `H`, `K`, `P`, `M`, `T`, `Z`, `F5`, `F9`, `F10`, `Space` to mark/tag). It moves signal from `k` to `x` (keeping `F9`) and grove focus/fold from `g`/`G` to `f`/`F` (mnemonic *focus* / *fold*). RFC-0002 justified `k` by muscle memory for one tool; the canon is muscle memory for all of them. No persisted one-time toast flag is added for the `k` → `x` change; release notes and the derived `KeycapRail` / `?` overlay announce `x` directly.
@@ -109,7 +109,7 @@ pub enum Intent {
 
 ### 4.4 The `Back` ladder
 
-Every Command surface defines an ordered list of dismissible layers. For `seam`: help overlay, open field, pending prefix, active search, marks. For `gauge`: help overlay, open field, signal bar, inspector, marks, grove scope.
+Every Command surface defines an ordered list of dismissible layers. For `seam`: help overlay, open field, pending prefix, active search, marks. For `gauge`: help overlay, open field, signal bar, inspector, marks, grove scope, filter, and last the view itself, which returns to Procs (ADR-0005).
 
 `Back` removes the topmost layer present and nothing else. With no layer present it does nothing. This is stated as a law (§8, C-V) because "what does `Esc` do here" is the question a user cannot answer today without trying.
 
@@ -189,6 +189,8 @@ Each domain reducer keeps its `(State, Event) -> (State, Actions)` shape. The ch
 - The help overlay lists every binding, canon first, then local, grouped by intent.
 
 Because both read the table that `resolve` reads, E8 holds by construction. A test still asserts it: for every hint shown, resolving its chord yields the intent it labels.
+
+**Next keys (ADR-0005).** While a chord prefix is pending, the surface lists the keys that can complete it, from `KeyMap::next_keys`. Each two-key binding carries a label of its own (`with_next`) when its help label covers several chords.
 
 ### 6.4 `stride keys` & `libstride.so` Binary-Size Guard
 

@@ -6,7 +6,7 @@
 
 use std::os::fd::BorrowedFd;
 
-use collet_reel::{Osc133Segmenter, ReelRing};
+use collet_reel::{Osc133Segmenter, ReelRing, is_reel_query_command};
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::io::{Errno, read};
 use rustix::termios::{tcgetwinsize, tcsetwinsize};
@@ -146,6 +146,9 @@ fn forward_master_chunk(
             if !ring.is_degraded() {
                 let ts = now_ms();
                 for span in seg.feed_bytes(chunk, ts) {
+                    if is_reel_query_command(&span.cmd) {
+                        continue;
+                    }
                     if let Some((entry, evicted)) = ring.push_sealed_evicting(span, ctx.tty_nr) {
                         store.persist_sealed(ring, &entry, &evicted);
                     }

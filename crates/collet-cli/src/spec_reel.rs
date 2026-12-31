@@ -353,7 +353,7 @@ pub const REEL_SPEC: CommandSpec = CommandSpec {
     env_vars: &[
         EnvSpec {
             name: "COLLET_REEL",
-            help: "Set to 1 to opt in to automatic reel relay wrapping in interactive shells",
+            help: "Set to 1 to have stride doctor expect a recording; reel exec starts one",
         },
         EnvSpec {
             name: "COLLET_NO_REEL",

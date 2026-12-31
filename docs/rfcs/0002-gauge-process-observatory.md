@@ -321,7 +321,7 @@ Rendered via `collet-tui` (`SurfaceMode::AltScreen`, `DECSET 2026` synchronized 
 **Responsive High-Core-Count Header Scaling:**
 - `1..=4` logical CPUs: 1 or 2 meter columns showing every core + `MEM` + `PSI` ($\le 6$ header rows).
 - `5..=16` logical CPUs: 2 or 4 meter columns ($\le 6$ header rows).
-- `17+` logical CPUs (e.g., 32–128 thread workstations): Compact aggregate `CPU AVG` + 4 quartile/top-busy core summary bars by default (`C` key expands/collapses all per-core bars), guaranteeing header meters never consume more than $25\%$ of `viewport.rows`.
+- `17+` logical CPUs (e.g., 32–128 thread workstations): Compact aggregate `CPU AVG` + 4 quartile/top-busy core summary bars by default (superseded by the per-core band of ADR-0005), guaranteeing header meters never consume more than $25\%$ of `viewport.rows`.
 
 ### 3.2 `G` Group-by-Grove / Cgroup v2 Rollup View & `Enter` Process Inspector
 
@@ -363,7 +363,8 @@ groves  alder-dev (3 procs · 2.5G) · work-wsl (1 proc · 164M)
 | `PgUp` / `PgDn`, `Ctrl-U` / `Ctrl-D`, `Home` / `End` | Page scroll & jump to top/bottom of visible rows |
 | `/` | Focus live incremental substring filter bar (matches `command`, `comm`, `user`, `grove/cgroup`, or decimal `PID`; `Enter` commits, `Esc` clears) |
 | `P` / `M` / `I` / `N` / `T` | Sort by `CPU%` (`P`), `MEM` (`M`), `IO/s` (`I`), `PID` (`N`), or `TIME+` (`T`); `r` reverses sort direction |
-| `F5` (or `t`) | Toggle `Tree` view (cycle-safe parent-child hierarchy with `├─ ` / `└─ ` box connectors) |
+| `t` / `F5` | Open `Tree` (cycle-safe parent-child hierarchy with `├─ ` / `└─ ` box connectors). `Esc` or `p` returns to Procs, `Tab` steps through the views ([ADR-0005](../decisions/0005-gauge-views-core-band-next-keys.md)) |
+| `C` | Hide or show the per-core band (ADR-0005) |
 | `G` | Toggle **Group-by-Grove / Cgroup v2 Rollup** mode (collapsing groves, containers, app scopes, and units with summed CPU/RSS/IO) |
 | `g` | Toggle **Current Grove / Scope Filter** (isolates active `$CONTAINER_ID` grove when inside a grove, or selected row's `GroupKey` on host) |
 | `H` | Toggle user-space thread (`TID`) expansion (`/proc/<pid>/task/<tid>`) |
@@ -372,7 +373,6 @@ groves  alder-dev (3 procs · 2.5G) · work-wsl (1 proc · 164M)
 | `Enter` (when signal bar closed) | Toggle **Process Inspector** drawer for selected `ProcessRef` (or expand/collapse selected group in `G` mode) |
 | `Space` | Freeze / unfreeze live display updates (`[FROZEN]` badge in header; navigation, `/`, sort, and `Enter` inspector remain 100% interactive on the frozen snapshot!) |
 | `+` / `-` | Adjust sample interval (`250 ms`, `500 ms`, `1000 ms` default, `2000 ms`, `5000 ms`) |
-| `C` / `1` | Expand / collapse full per-core CPU bars vs compact aggregate summary |
 | `I` (Shift+I) | Toggle Irix (`100% = 1 core`, default) vs Solaris (`100% = all cores`) CPU% scaling |
 | `?` / `F1`, `q` / `F10` / `Ctrl-C` | Toggle compact keybind help overlay / clean exit restoring `termios` via `TtyGuard` |
 

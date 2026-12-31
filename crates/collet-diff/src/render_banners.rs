@@ -15,7 +15,13 @@ use crate::syntax_contrast::clamp_fg_for_bg;
 
 /// Paint a two-ink file path banner on `planes.surface` (`dir/` muted, `basename` bold ink,
 /// 2-col left padding matching hunk headers, and semantic `ok`/`danger` `+A` `−D` stats).
-pub(crate) fn paint_file_header(grid: &mut CellGrid, row: u16, file: &FileDiff, ctx: PaintCtx<'_>) {
+pub(crate) fn paint_file_header(
+    grid: &mut CellGrid,
+    row: u16,
+    file: &FileDiff,
+    closed: bool,
+    ctx: PaintCtx<'_>,
+) {
     let bg = ctx.tokens.planes.surface;
     fill_span(
         grid,
@@ -71,6 +77,11 @@ pub(crate) fn paint_file_header(grid: &mut CellGrid, row: u16, file: &FileDiff, 
         );
     }
 
+    if closed {
+        // The mark sits left of the path, so the path keeps its column for the cursor.
+        paint_fold_mark(grid, row, path_avail, &clean, ctx);
+    }
+
     if stats_w.saturating_add(r_pad).saturating_add(2) < ctx.pane_cols {
         let right_excl = ctx
             .base_col
@@ -109,6 +120,26 @@ pub(crate) fn paint_file_header(grid: &mut CellGrid, row: u16, file: &FileDiff, 
             &del_s,
             SgrStyle::fg(del_fg).with_bg(bg).with_bold(),
         );
+    }
+}
+
+/// `▸` before a closed file's path, and how to open it when there is room after the path.
+fn paint_fold_mark(grid: &mut CellGrid, row: u16, path_avail: u16, path: &str, ctx: PaintCtx<'_>) {
+    let bg = ctx.tokens.planes.surface;
+    let fg = clamp_fg_for_bg(
+        ctx.tokens.inks.muted,
+        bg,
+        ctx.tokens,
+        MIN_MUTED_CONTRAST_X100,
+    );
+    let st = SgrStyle::fg(fg).with_bg(bg);
+    grid.set(ctx.base_col, row, "▸", st);
+    let used = u16::try_from(display_width_sanitized(path)).unwrap_or(u16::MAX);
+    let note = "folded · za to open";
+    let note_w = u16::try_from(display_width_sanitized(note)).unwrap_or(u16::MAX);
+    if used.saturating_add(note_w).saturating_add(3) <= path_avail {
+        let x = ctx.base_col.saturating_add(used).saturating_add(5);
+        grid.put_str(x, row, note_w, note, st);
     }
 }
 

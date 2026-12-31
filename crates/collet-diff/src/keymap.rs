@@ -158,7 +158,9 @@ const fn search(modes: u8, footer: FooterHint) -> BindingEntry {
 }
 
 const fn fold(modes: u8, footer: FooterHint) -> BindingEntry {
-    pair(modes, ['z', 'a'], FOLD, "za", "fold / gap").with_footer(footer)
+    pair(modes, ['z', 'a'], FOLD, "za", "fold / gap")
+        .with_next("fold / unfold")
+        .with_footer(footer)
 }
 
 const fn split(modes: u8, footer: FooterHint) -> BindingEntry {
@@ -214,8 +216,8 @@ const SEAM_ENTRIES: &[BindingEntry] =
             "word end",
         ),
         act('E', ACT_WORD_END_BIG, "", ""),
-        chord(['g', 'e'], ACT_WORD_BACK_END, "", ""),
-        chord(['g', 'E'], ACT_WORD_BACK_END_BIG, "", ""),
+        chord(['g', 'e'], ACT_WORD_BACK_END, "", "").with_next("back to a word end"),
+        chord(['g', 'E'], ACT_WORD_BACK_END_BIG, "", "").with_next("back to a WORD end"),
         act('f', ACT_CHAR_FIND, "f F t T", "find char"),
         act('F', ACT_CHAR_FIND, "", ""),
         act('t', ACT_CHAR_FIND, "", ""),
@@ -230,13 +232,15 @@ const SEAM_ENTRIES: &[BindingEntry] =
         act('M', ACT_SCREEN_MIDDLE, "", ""),
         act('L', ACT_SCREEN_BOTTOM, "", ""),
         pair(M_ALL, ['g', 'g'], Intent::Top, "gg G 9G", "top/end/line")
+            .with_next("top")
             .with_footer(hint("gg", "top", None, 2, M_HEX)),
         alias(KeyPress::char('G'), Intent::Bottom),
         alias(KeyPress::plain(KeyCode::Home), Intent::Top),
         alias(KeyPress::plain(KeyCode::End), Intent::Bottom),
-        chord(['z', 'z'], ACT_ALIGN_CENTER, "zz zt zb", "align view"),
-        chord(['z', 't'], ACT_ALIGN_TOP, "", ""),
-        chord(['z', 'b'], ACT_ALIGN_BOTTOM, "", ""),
+        chord(['z', 'z'], ACT_ALIGN_CENTER, "zz zt zb", "align view")
+            .with_next("line to the middle"),
+        chord(['z', 't'], ACT_ALIGN_TOP, "", "").with_next("line to the top"),
+        chord(['z', 'b'], ACT_ALIGN_BOTTOM, "", "").with_next("line to the bottom"),
         all(
             KeyPress::ctrl('d'),
             Intent::Local(CANON_HALF_PAGE_DOWN),
@@ -282,12 +286,12 @@ const SEAM_ENTRIES: &[BindingEntry] =
         )
         .with_footer(hint("n/N", "next/prev", Some("hunk"), 0, M_PICK)),
         alias(KeyPress::char('N'), Intent::PrevMatch),
-        chord([']', 'c'], CANON_NEXT_CHANGE, "]c [c", "hunk"),
-        chord(['[', 'c'], CANON_PREV_CHANGE, "", ""),
-        chord([']', 'f'], CANON_NEXT_FILE, "]f [f", "file"),
-        chord(['[', 'f'], CANON_PREV_FILE, "", ""),
-        chord([']', ']'], CANON_NEXT_CHANGE, "]] [[", "landmark"),
-        chord(['[', '['], CANON_PREV_CHANGE, "", ""),
+        chord([']', 'c'], CANON_NEXT_CHANGE, "]c [c", "hunk").with_next("next hunk"),
+        chord(['[', 'c'], CANON_PREV_CHANGE, "", "").with_next("previous hunk"),
+        chord([']', 'f'], CANON_NEXT_FILE, "]f [f", "file").with_next("next file"),
+        chord(['[', 'f'], CANON_PREV_FILE, "", "").with_next("previous file"),
+        chord([']', ']'], CANON_NEXT_CHANGE, "]] [[", "landmark").with_next("next landmark"),
+        chord(['[', '['], CANON_PREV_CHANGE, "", "").with_next("previous landmark"),
         search(M_REVIEW, hint("/", "find", None, 1, M_REVIEW)),
         search(M_PICK, hint("/", "search", Some("find"), 1, M_PICK)),
         search(M_HEX, hint("/", "hex / ascii find", Some("find"), 0, M_HEX)),
@@ -305,9 +309,9 @@ const SEAM_ENTRIES: &[BindingEntry] =
         ),
         fold(M_HEX, hint("za", "fold zero-runs", Some("fold"), 0, M_HEX)),
         fold(M_JSON, hint("za/↵", "fold/unfold", Some("fold"), 0, M_JSON)),
-        window('h', ACT_PANE_LEFT),
-        window('l', ACT_PANE_RIGHT),
-        window('w', ACT_PANE_OTHER),
+        window('h', ACT_PANE_LEFT).with_next("files"),
+        window('l', ACT_PANE_RIGHT).with_next("diff"),
+        window('w', ACT_PANE_OTHER).with_next("other pane"),
         all(
             KeyPress::plain(KeyCode::Tab),
             Intent::Local(CANON_FOCUS_NEXT),
@@ -366,7 +370,13 @@ const SEAM_ENTRIES: &[BindingEntry] =
             "Esc",
             "back",
         ),
-        all(KeyPress::char('?'), Intent::Help, "? F1", "help"),
+        all(KeyPress::char('?'), Intent::Help, "? F1", "help").with_footer(hint(
+            "?",
+            "all keys",
+            Some("keys"),
+            1,
+            M_ALL,
+        )),
         alias(KeyPress::plain(KeyCode::F(1)), Intent::Help),
         BindingEntry::canon(
             M_ALL & !M_PICK,
@@ -386,16 +396,17 @@ const SEAM_ENTRIES: &[BindingEntry] =
             hint("s", "split", None, 0, M_UNIFIED),
         ),
         split(M_PICK, hint("s", "split", None, 2, M_PICK)),
-        chord(['g', 'b'], ACT_TOGGLE_SIDEBAR, "gb", "file rail")
-            .with_footer(hint("gb", "files", None, 1, M_REVIEW)),
-        chord(['g', 't'], ACT_TOGGLE_TABLE, "gt", "json table").with_footer(hint(
-            "gt",
-            "auto-table",
-            Some("tbl"),
-            0,
+        chord(['g', 'b'], ACT_TOGGLE_SIDEBAR, "gb", "file rail").with_next("show / hide files"),
+        pair(
             M_JSON,
-        )),
-        chord(['g', 'f'], ACT_EDIT_LOC, "gf", "edit / loc"),
+            ['g', 't'],
+            Intent::Local(ACT_TOGGLE_TABLE),
+            "gt",
+            "json table",
+        )
+        .with_next("JSON table")
+        .with_footer(hint("gt", "auto-table", Some("tbl"), 0, M_JSON)),
+        chord(['g', 'f'], ACT_EDIT_LOC, "gf", "edit / loc").with_next("open in $EDITOR"),
         BindingEntry::local(M_LOC, KeyPress::char('e'), EDIT, "", "")
             .with_footer(hint("e/↵", "edit", None, 0, M_LOC)),
         BindingEntry::local(
@@ -458,6 +469,16 @@ mod tests {
                     }
                 };
                 assert_eq!(resolved, Resolution::Intent(entry.intent), "{footer:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_chord_names_itself_in_the_next_key_panel() {
+        for entry in SEAM_KEYMAP.entries {
+            if entry.chord.second.is_some() {
+                let label = [entry.next_label, entry.help_label].concat();
+                assert!(!label.is_empty(), "{:?}", entry.chord);
             }
         }
     }

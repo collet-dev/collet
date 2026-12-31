@@ -90,52 +90,137 @@ pub fn format_block_output(raw: &[u8], mode: OutputMode) -> Vec<u8> {
     }
 }
 
+/// One `reel list` row as text.
+struct TableRow {
+    /// `-n` value selecting this block in `reel last` / `reel locs`.
+    nth: String,
+    seq: String,
+    exit: String,
+    time: String,
+    output: String,
+}
+
+const TABLE_HEADER: [&str; 5] = ["-n", "SEQ", "EXIT", "TIME", "OUTPUT"];
+
+impl TableRow {
+    fn cells(&self) -> [&str; 5] {
+        [&self.nth, &self.seq, &self.exit, &self.time, &self.output]
+    }
+}
+
+fn table_row(nth: usize, b: &ReelBlockV1) -> TableRow {
+    TableRow {
+        nth: nth.to_string(),
+        seq: b.seq.to_string(),
+        // The mark, not only the colour, says the command failed.
+        exit: if b.exit == 0 {
+            "0".to_string()
+        } else {
+            format!("✗ {}", b.exit)
+        },
+        time: format_duration_ms(b.t1_ms.saturating_sub(b.t0_ms)),
+        output: if b.bytes == 0 {
+            "none".to_string()
+        } else {
+            format_byte_size(b.bytes)
+        },
+    }
+}
+
 /// Format a Carbon Canon TTY table for `reel list`, honoring `ColorTier::NoColor`.
+///
+/// `blocks` must be the newest blocks of the ring, oldest first, so that the `-n` column counts
+/// back from the last one exactly as [`resolve_blocks`] does, however many older ones are left
+/// out. `hint` appends the next commands to try, for a terminal.
 #[must_use]
 pub fn format_block_table(
     blocks: &[ReelBlockV1],
     max_cols: usize,
     tokens: &SemanticTokens,
     tier: ColorTier,
+    hint: bool,
 ) -> String {
     let cols = max_cols.max(40);
+    let rows: Vec<TableRow> = blocks
+        .iter()
+        .enumerate()
+        .map(|(i, b)| table_row(blocks.len().saturating_sub(i), b))
+        .collect();
+    let mut widths = TABLE_HEADER.map(display_width);
+    for row in &rows {
+        for (width, cell) in widths.iter_mut().zip(row.cells()) {
+            *width = (*width).max(display_width(cell));
+        }
+    }
+    let prefix_w: usize = widths.iter().map(|w| w.saturating_add(2)).sum();
+    let cmd_budget = cols.saturating_sub(prefix_w).max(8);
+
     let mut out = String::new();
-    let header = format!(
-        "{:>5}  {:>4}  {:>7}  {:>8}  {}",
-        "SEQ", "EXIT", "DUR", "BYTES", "COMMAND"
-    );
+    let mut header = String::new();
+    for (width, title) in widths.iter().zip(TABLE_HEADER) {
+        header.push_str(&right_align(title, *width));
+        header.push_str("  ");
+    }
+    header.push_str("COMMAND");
     push_styled(&mut out, &header, tier, tokens.inks.muted, true);
     out.push('\n');
 
-    let prefix_w: usize = 32;
-    let cmd_budget = cols.saturating_sub(prefix_w).max(8);
-
-    for b in blocks {
-        let dur = format_duration_ms(b.t1_ms.saturating_sub(b.t0_ms));
-        let sz = format_byte_size(b.bytes);
-        let safe_cmd = truncate_display(&sanitize(&b.cmd), cmd_budget);
-        let exit_str = format!("{:>4}", b.exit);
-        let seq_str = format!("{:>5}", b.seq);
-        let dur_str = format!("{dur:>7}");
-        let sz_str = format!("{sz:>8}");
-
-        push_styled(&mut out, &seq_str, tier, tokens.inks.secondary, false);
-        out.push_str("  ");
-        let exit_color = if b.exit == 0 {
-            tokens.accents.ok
+    for (row, b) in rows.iter().zip(blocks) {
+        let (exit_color, failed) = if b.exit == 0 {
+            (tokens.inks.muted, false)
         } else {
-            tokens.accents.danger
+            (tokens.accents.danger, true)
         };
-        push_styled(&mut out, &exit_str, tier, exit_color, false);
-        out.push_str("  ");
-        push_styled(&mut out, &dur_str, tier, tokens.inks.muted, false);
-        out.push_str("  ");
-        push_styled(&mut out, &sz_str, tier, tokens.inks.muted, false);
-        out.push_str("  ");
+        let styles = [
+            (tokens.inks.ink, true),
+            (tokens.inks.muted, false),
+            (exit_color, failed),
+            (tokens.inks.secondary, false),
+            (tokens.inks.secondary, false),
+        ];
+        for ((cell, width), (color, bold)) in row.cells().into_iter().zip(widths).zip(styles) {
+            push_styled(&mut out, &right_align(cell, width), tier, color, bold);
+            out.push_str("  ");
+        }
+        let safe_cmd = truncate_display(&sanitize(&b.cmd), cmd_budget);
         push_styled(&mut out, &safe_cmd, tier, tokens.inks.ink, false);
         out.push('\n');
     }
+    if hint && !blocks.is_empty() {
+        push_next_steps(&mut out, cols, tokens, tier);
+    }
     out
+}
+
+fn right_align(text: &str, width: usize) -> String {
+    let pad = width.saturating_sub(display_width(text));
+    format!("{}{text}", " ".repeat(pad))
+}
+
+/// The two commands that lead on from the list, side by side when they fit.
+fn push_next_steps(out: &mut String, cols: usize, tokens: &SemanticTokens, tier: ColorTier) {
+    const STEPS: [(&str, &str); 2] = [
+        ("reel last -n 1 | seam", "read that output again"),
+        ("reel locs -n 1", "list the file:line places in it"),
+    ];
+    let one_line: usize = STEPS
+        .iter()
+        .map(|(cmd, what)| cmd.len().saturating_add(what.len()).saturating_add(5))
+        .sum();
+    for (i, (cmd, what)) in STEPS.into_iter().enumerate() {
+        let last = i.saturating_add(1) == STEPS.len();
+        out.push_str(if i == 0 || one_line > cols {
+            "  "
+        } else {
+            "    "
+        });
+        push_styled(out, cmd, tier, tokens.inks.ink, false);
+        out.push_str("  ");
+        push_styled(out, what, tier, tokens.inks.muted, false);
+        if last || one_line > cols {
+            out.push('\n');
+        }
+    }
 }
 
 fn push_styled(
@@ -169,7 +254,7 @@ fn format_duration_ms(ms: u64) -> String {
     } else {
         let mins = ms / 60_000;
         let secs = (ms % 60_000) / 1000;
-        format!("{mins}m{secs:02}s")
+        format!("{mins}m {secs:02}s")
     }
 }
 
@@ -280,10 +365,62 @@ mod tests {
 
         let blocks = vec![mk_block(7, 0, "cargo test --workspace")];
         let tokens = SemanticTokens::for_palette(PaletteId::StropCopper);
-        let plain = format_block_table(&blocks, 80, &tokens, ColorTier::NoColor);
+        let plain = format_block_table(&blocks, 80, &tokens, ColorTier::NoColor, false);
         assert!(!plain.contains('\x1b'));
         assert!(plain.contains("cargo test --workspace"));
         assert!(plain.contains("1.3s"));
         assert!(plain.contains("2.0K"));
+    }
+
+    #[test]
+    fn table_numbers_count_back_from_the_newest_block_even_when_older_ones_are_left_out() {
+        let blocks: Vec<ReelBlockV1> = (41..=44)
+            .map(|seq| mk_block(seq, i32::from(seq == 44) * 101, &format!("cmd{seq}")))
+            .collect();
+        let tokens = SemanticTokens::for_palette(PaletteId::StropCopper);
+        for shown in 1..=blocks.len() {
+            let tail = &blocks[blocks.len() - shown..];
+            let table = format_block_table(tail, 80, &tokens, ColorTier::NoColor, false);
+            for line in table.lines().skip(1) {
+                let mut words = line.split_whitespace();
+                let nth: u16 = words.next().expect("nth").parse().expect("number");
+                let seq: u64 = words.next().expect("seq").parse().expect("number");
+                let picked = resolve_blocks(
+                    &blocks,
+                    &BlockSelector::LastNth(BlockQueryNth::clamped(nth)),
+                    None,
+                );
+                assert_eq!(picked[0].seq, seq, "{line}");
+            }
+        }
+    }
+
+    #[test]
+    fn table_marks_failures_in_text_aligns_columns_and_hints_only_when_asked() {
+        let mut empty = mk_block(9, 1, "false");
+        empty.bytes = 0;
+        let mut slow = mk_block(1000, 0, "cargo build");
+        slow.t1_ms = slow.t0_ms + 72_000;
+        let blocks = vec![slow, empty];
+        let tokens = SemanticTokens::for_palette(PaletteId::StropCopper);
+        let table = format_block_table(&blocks, 120, &tokens, ColorTier::NoColor, false);
+        let lines: Vec<&str> = table.lines().collect();
+        assert_eq!(
+            lines,
+            [
+                "-n   SEQ  EXIT    TIME  OUTPUT  COMMAND",
+                " 2  1000     0  1m 12s    2.0K  cargo build",
+                " 1     9   ✗ 1    1.3s    none  false",
+            ]
+        );
+
+        let wide = format_block_table(&blocks, 120, &tokens, ColorTier::NoColor, true);
+        assert_eq!(wide.lines().count(), 4);
+        assert!(wide.contains("reel last -n 1 | seam  read that output again    reel locs -n 1"));
+        let narrow = format_block_table(&blocks, 60, &tokens, ColorTier::NoColor, true);
+        assert_eq!(narrow.lines().count(), 5);
+        assert!(narrow.lines().all(|l| display_width(l) <= 60), "{narrow}");
+        let none = format_block_table(&[], 80, &tokens, ColorTier::NoColor, true);
+        assert_eq!(none.lines().count(), 1);
     }
 }

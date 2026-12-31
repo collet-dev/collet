@@ -3,6 +3,8 @@
 //!
 //! Pure (`effects = []`), `#![forbid(unsafe_code)]`, zero panics, zero unchecked indexing.
 
+use core::fmt::Write as _;
+
 use collet_term::{
     MIN_MUTED_CONTRAST_X100, MIN_WCAG_CONTRAST_X100, SemanticTokens, SgrStyle, TermColor,
     display_width_sanitized, sanitize,
@@ -82,10 +84,17 @@ fn diff_masthead_summary(
         return (s, tokens.accents.ok);
     }
     let noun = if file_count == 1 { "file" } else { "files" };
-    let s = format!(
+    let mut s = format!(
         "{file_count} {noun} · +{} −{}",
         state.vidx.total_adds, state.vidx.total_dels
     );
+    // With the rail docked the folded files are listed there; without it, say they exist.
+    if let DocumentKind::Diff(ref d) = state.doc
+        && !d.folds.closed.is_empty()
+        && !state.sidebar_visible()
+    {
+        let _ = write!(s, " · {} folded", d.folds.closed.len());
+    }
     (s, tokens.inks.secondary)
 }
 
@@ -123,7 +132,10 @@ fn masthead_summary(state: &SeamState, tokens: &SemanticTokens) -> (String, Term
         return ("cap 256 MiB".to_string(), tokens.accents.warn);
     }
     match &state.doc {
-        DocumentKind::Diff(d) => diff_masthead_summary(state, d.files.len(), tokens),
+        DocumentKind::Diff(d) => {
+            let review = d.files.len().saturating_sub(d.folds.generated.len());
+            diff_masthead_summary(state, review, tokens)
+        }
         DocumentKind::Hex(h) => hex_masthead_summary(state, h, tokens),
         DocumentKind::JsonStream(j) => (
             format!(

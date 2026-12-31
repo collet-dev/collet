@@ -693,6 +693,26 @@ fn seam_in_process_git_worktree_staged_range_and_json_contracts() {
         .expect("seam clean");
     assert!(clean_rc.status.success());
 
+    // Same size, and the same mtime as the index: only the content shows the change.
+    let beta = root.join("beta.rs");
+    let now = std::time::SystemTime::now();
+    let stamp = |path: &std::path::Path| {
+        let file = std::fs::File::options().write(true).open(path);
+        file.and_then(|f| f.set_modified(now)).expect("set mtime");
+    };
+    stamp(&beta);
+    git_cmd(root, &["add", "--refresh", "."]);
+    std::fs::write(&beta, "fn beta() -> u32 { 11 }\n").expect("same-size edit");
+    stamp(&beta);
+    stamp(&root.join(".git/index"));
+    let racy = std::process::Command::new(&bin)
+        .args(["--json", "--exit-code"])
+        .current_dir(root)
+        .output()
+        .expect("seam racy edit");
+    assert_eq!(racy.status.code(), Some(1), "same-second edit must show");
+    std::fs::write(&beta, "fn beta() -> u32 { 10 }\n").expect("restore beta");
+
     // Commit 2: modify alpha.rs.
     std::fs::write(
         root.join("alpha.rs"),
@@ -4010,6 +4030,34 @@ fn reel_pty_relay_captures_blocks_diffs_runs_extracts_locs_redacts_and_cleans_up
         &mut cursor,
     );
 
+    // 6b. reel's own queries, typed by name, are not recorded: `-n 1` stays the last real command.
+    send_and_wait_prompt(
+        &mut writer,
+        r#"printf 'KEEP_OWN\n'"#,
+        "M9_S6Q",
+        &mut pty_bytes,
+        &mut cursor,
+    );
+    for query in [
+        "reel list",
+        "reel list",
+        "reel last -n 1 | cat",
+        "reel status",
+        r#"reel last > "$OUT/own.txt""#,
+    ] {
+        writer
+            .write_all(format!("{query}\r").as_bytes())
+            .expect("write query");
+        writer.flush().expect("flush");
+        cursor = wait_for_pty_marker_from(
+            &rx,
+            &mut pty_bytes,
+            cursor,
+            b"\x1b]133;B\x1b\\",
+            Duration::from_secs(10),
+        );
+    }
+
     // 7. reel status --json + stride doctor --json + clean exit
     send_and_wait_prompt(
         &mut writer,
@@ -4081,6 +4129,12 @@ fn reel_pty_relay_captures_blocks_diffs_runs_extracts_locs_redacts_and_cleans_up
     assert!(
         !redacted.contains("ghp_1234567890"),
         "raw secret leaked: {redacted:?}"
+    );
+
+    let own = std::fs::read_to_string(out_dir.join("own.txt")).expect("own.txt");
+    assert!(
+        own.contains("KEEP_OWN"),
+        "a reel query was recorded: {own:?}"
     );
 
     // Assert Step 4 ignorespace drop

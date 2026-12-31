@@ -7,6 +7,8 @@
 pub mod cursor;
 mod cursor_nav;
 mod cursor_render;
+mod folding;
+mod generated;
 pub mod hex;
 mod hex_decode_dock;
 mod hex_render;
@@ -53,6 +55,8 @@ pub mod virtual_index;
 mod virtual_nav;
 
 pub use cursor::{CharFindKind, CursorState, DiffPane, Pos};
+pub use folding::{FileFolds, ReviewFolding};
+pub use generated::is_generated_lockfile;
 pub use hex::{
     HEX_BYTES_PER_ROW, HexByteDecode, HexDisplayRow, HexDocument, MIN_ZERO_FOLD_ROWS,
     ascii_preview_char, hex_byte_style, hex_offset_to_row_col, hex_row_col_to_offset,

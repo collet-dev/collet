@@ -29,7 +29,7 @@ use rustix::fs::{Mode, OFlags, fchmod, mkdir, open};
 use rustix::io::{Errno, dup};
 use rustix::process::getuid;
 use rustix::stdio::{stdin, stdout};
-use rustix::termios::isatty;
+use rustix::termios::{isatty, tcgetwinsize};
 use rustix::time::{ClockId, clock_gettime};
 
 use crate::guards::{RawTermiosGuard, RingDirGuard};
@@ -38,7 +38,7 @@ use crate::pty_spawn::{
     spawn_pty_child,
 };
 use crate::queries::{
-    QueryEnv, cmd_last, cmd_list, cmd_locs, cmd_out, cmd_status, resolve_theme,
+    QueryEnv, cmd_last, cmd_list, cmd_locs, cmd_out, cmd_status, fail_no_session, resolve_theme,
     write_stdout_epipe_safe,
 };
 use crate::relay::{RelayContext, run_relay_loop};
@@ -63,9 +63,12 @@ fn clock_now_unix_ms() -> u64 {
 fn capture_startup() -> StartupCaps {
     let no_reel = env::var("COLLET_NO_REEL").ok().as_deref() == Some("1");
     let reel_key = env::var("COLLET_REEL_KEY").ok().filter(|s| !s.is_empty());
+    // Bash does not export `COLUMNS`, so ask the terminal before assuming 80.
     let cols = env::var("COLUMNS")
         .ok()
         .and_then(|s| s.parse::<u16>().ok())
+        .or_else(|| tcgetwinsize(stdout()).ok().map(|ws| ws.ws_col))
+        .filter(|&cols| cols > 0)
         .unwrap_or(80);
     let tool_theme = env::var("REEL_THEME").ok();
     let collet_theme = env::var("COLLET_THEME").ok();
@@ -282,10 +285,7 @@ fn run_query_entry(sub: &str, parsed: &Parsed, caps: &StartupCaps) -> ExitCode {
     };
     let parent_fd = match open_runtime_parent_cap(&caps.runtime_dir_path, false) {
         Ok(fd) => fd,
-        Err(_) => {
-            let _ = writeln!(io::stderr(), "reel: no active reel session");
-            return exit_from(EXIT_FAILURE);
-        }
+        Err(_) => return exit_from(fail_no_session("no active reel session")),
     };
     let code = match sub {
         "last" => cmd_last(parsed, parent_fd.as_fd(), proc_fd.as_fd(), &caps.query_env),

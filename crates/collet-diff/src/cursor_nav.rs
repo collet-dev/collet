@@ -6,6 +6,7 @@
 use collet_tui::{ScreenAnchor, align_scroll, screen_anchor_row};
 
 use crate::cursor::{DiffPane, Pos, clamp_col};
+use crate::folding::{cursor_fold, toggle_file_fold};
 use crate::json_doc::JsonViewMode;
 use crate::reducer::SeamState;
 use crate::reducer_keys::refresh_search;
@@ -83,6 +84,9 @@ pub(crate) fn cursor_file(state: &SeamState) -> Option<usize> {
 /// `None` in files without hunks, so marks and yanks never hit a neighbouring file.
 pub(crate) fn cursor_hunk(state: &SeamState) -> Option<usize> {
     let file = cursor_file(state)?;
+    if cursor_fold(state).is_some() {
+        return None;
+    }
     let mode = state.effective_mode();
     let table = &state.vidx.hunk_table;
     let after = table.partition_point(|entry| {
@@ -228,12 +232,24 @@ pub(crate) fn step_file(state: &mut SeamState, forward: bool) {
         return;
     }
     let cur = state.nav.sidebar_cursor;
-    let next = if forward {
-        cur.saturating_add(1) % count
-    } else {
-        cur.checked_sub(1).unwrap_or(count.saturating_sub(1))
+    let step = |i: usize| {
+        if forward {
+            i.saturating_add(1) % count
+        } else {
+            i.checked_sub(1).unwrap_or(count.saturating_sub(1))
+        }
     };
-    jump_to_file(state, next);
+    let closed = |i: usize| match &state.doc {
+        DocumentKind::Diff(d) => d.folds.closed.contains(&i),
+        _ => false,
+    };
+    // Closed files are skipped, like any closed fold.
+    let next = std::iter::successors(Some(step(cur)), |&i| Some(step(i)))
+        .take(count)
+        .find(|&i| !closed(i));
+    if let Some(next) = next {
+        jump_to_file(state, next);
+    }
 }
 
 /// Mode-independent place of a row: its block, and its offset within one side of that block.
@@ -351,7 +367,8 @@ fn toggle_nearest_gap(state: &mut SeamState) {
     }
 }
 
-/// `za`: fold the JSON node, hex zero-runs, or the diff gap at (or nearest to) the cursor.
+/// `za`: fold the JSON node, hex zero-runs, generated file, or the diff gap at (or nearest to)
+/// the cursor.
 pub(crate) fn toggle_fold(state: &mut SeamState) {
     let row = state.cursor.row as usize;
     match &mut state.doc {
@@ -372,7 +389,11 @@ pub(crate) fn toggle_fold(state: &mut SeamState) {
                 settle(state);
             }
         }
-        _ => toggle_nearest_gap(state),
+        _ => {
+            if !toggle_file_fold(state) {
+                toggle_nearest_gap(state);
+            }
+        }
     }
     if state.search.active {
         refresh_search(state);

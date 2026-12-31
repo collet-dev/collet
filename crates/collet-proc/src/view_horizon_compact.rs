@@ -3,19 +3,17 @@
 //!
 //! Pure `effects = []`, `#![forbid(unsafe_code)]`, zero panics, zero indexing.
 
-use collet_term::{SemanticTokens, SgrStyle};
-use collet_tui::{
-    CellGrid, FractionalBar, Sparkline, StackedBar, StackedSegment, ViewportGeom, cut, spark_glyph,
-    spark_level,
-};
+use collet_term::{SemanticTokens, SgrStyle, display_width_sanitized};
+use collet_tui::{CellGrid, FractionalBar, StackedBar, StackedSegment, ViewportGeom, cut};
 
+use crate::nav::CoreBandState;
 use crate::rates::ratio_bps;
 use crate::schema::SystemSnapshot;
 use crate::state::GaugeState;
 use crate::view_horizon::{
     active_groves, format_zram_ratio, grove_rss_total, paint_hline, put_right,
 };
-use crate::view_horizon_eq::{downsample_cores_32, equalizer_fg};
+use crate::view_horizon_cpu::paint_busy_cores;
 use crate::view_horizon_wide::WIDE_BROADSHEET_MIN_COLS;
 use crate::view_summary::{format_bps_1dp, format_bytes_compact};
 
@@ -67,7 +65,6 @@ fn paint_aligned_col1_groves(
 
 fn paint_aligned_col1(
     state: &GaugeState,
-    snap: &SystemSnapshot,
     c1: u16,
     cols: u16,
     tokens: &SemanticTokens,
@@ -76,59 +73,17 @@ fn paint_aligned_col1(
     let bg = tokens.planes.surface;
     let lbl_st = SgrStyle::fg(tokens.inks.muted).with_bg(bg).with_bold();
     let ink_b = SgrStyle::fg(tokens.inks.ink).with_bg(bg).with_bold();
-    let muted_st = SgrStyle::fg(tokens.inks.muted).with_bg(bg);
     let r_edge = c1.saturating_sub(2);
     let is_wide = cols >= WIDE_BROADSHEET_MIN_COLS;
 
     let cpu_tot = state.computed.cpu_total_bps.map_or(0, |b| b.as_u64());
     grid.put_str(2, 3, 3, "CPU", lbl_st);
     let pct_s = format!("{}%", format_bps_1dp(cpu_tot));
-    let mut x = 7u16
+    let x = 7u16
         .saturating_add(grid.put_str(7, 3, 6, &pct_s, ink_b))
         .saturating_add(2);
 
-    let buckets = downsample_cores_32(&state.computed.per_core_bps);
-    let eq_limit: usize = if is_wide { 32 } else { 16 };
-    let step = if buckets.len() > eq_limit {
-        (buckets.len() / eq_limit).max(1)
-    } else {
-        1
-    };
-    let mut shown = 0usize;
-    let mut idx = 0usize;
-    while idx < buckets.len() && shown < eq_limit {
-        if is_wide && shown > 0 && shown.is_multiple_of(8) {
-            x = x.saturating_add(1);
-        }
-        if x >= r_edge {
-            break;
-        }
-        let bps = buckets.get(idx).copied().unwrap_or(0);
-        let fg = equalizer_fg(bps, tokens);
-        grid.set(
-            x,
-            3,
-            spark_glyph(spark_level(bps)),
-            SgrStyle::fg(fg).with_bg(bg),
-        );
-        x = x.saturating_add(1);
-        idx = idx.saturating_add(step);
-        shown = shown.saturating_add(1);
-    }
-    if is_wide && r_edge.saturating_sub(x) >= 12 {
-        let total = state
-            .computed
-            .per_core_bps
-            .len()
-            .max(usize::try_from(snap.host.logical_cpus).unwrap_or(1));
-        let busy = state
-            .computed
-            .per_core_bps
-            .iter()
-            .filter(|c| c.is_some_and(|b| b.as_u64() >= 5_000))
-            .count();
-        put_right(grid, r_edge, 3, &format!("{busy}/{total} busy"), muted_st);
-    }
+    paint_busy_cores(&state.computed.per_core_bps, (x, r_edge), 3, tokens, grid);
 
     paint_aligned_col1_groves(state, r_edge, is_wide, tokens, grid);
 }
@@ -284,148 +239,64 @@ fn paint_aligned_col2_and_col3(
     }
 }
 
-fn paint_compact_narrow_mem_and_psi(
+/// Second narrow row: memory, pressure, and disk throughput, dropped from the right as space runs
+/// out, with the key that opens the core band.
+fn paint_narrow_memory_row(
     state: &GaugeState,
     snap: &SystemSnapshot,
-    mut x: u16,
-    cols: u16,
+    band: CoreBandState,
     tokens: &SemanticTokens,
     grid: &mut CellGrid,
 ) {
     let bg = tokens.planes.surface;
-    let surf_st = SgrStyle::fg(tokens.inks.ink).with_bg(bg);
-    let border_surf = SgrStyle::fg(tokens.inks.border).with_bg(bg);
-    let lbl_st = SgrStyle::fg(tokens.inks.muted).with_bg(bg).with_bold();
-    let sec_st = SgrStyle::fg(tokens.inks.secondary).with_bg(bg);
-
-    if x.saturating_add(16) <= cols {
-        grid.set(x, 2, "│", border_surf);
-        x = x.saturating_add(3);
-        x = x.saturating_add(grid.put_str(x, 2, 3, "MEM", lbl_st));
-        x = x.saturating_add(1);
-        let bar_w: u16 = if cols >= 72 { 10 } else { 6 };
-        if x.saturating_add(bar_w).saturating_add(10) <= cols {
-            let g_rss = grove_rss_total(state).min(snap.mem.used_bytes);
-            let apps = snap.mem.used_bytes.saturating_sub(g_rss);
-            let segs = [
-                StackedSegment {
-                    bps: ratio_bps(g_rss, snap.mem.total_bytes).as_u64(),
-                    style: SgrStyle::fg(tokens.accents.ok).with_bg(bg),
-                },
-                StackedSegment {
-                    bps: ratio_bps(apps, snap.mem.total_bytes).as_u64(),
-                    style: SgrStyle::fg(tokens.accents.info).with_bg(bg),
-                },
-                StackedSegment {
-                    bps: ratio_bps(snap.mem.cache_bytes, snap.mem.total_bytes).as_u64(),
-                    style: SgrStyle::fg(tokens.syntax.string).with_bg(bg),
-                },
-            ];
-            StackedBar::new(bar_w, &segs, border_surf).paint(grid, x, 2);
-            x = x.saturating_add(bar_w).saturating_add(1);
-        }
-        let mem_txt = format!(
-            "{}/{}",
-            format_bytes_compact(snap.mem.used_bytes),
-            format_bytes_compact(snap.mem.total_bytes)
-        );
-        x = x.saturating_add(grid.put_str(x, 2, cols.saturating_sub(x), &mem_txt, surf_st));
-        x = x.saturating_add(2);
+    let ink = SgrStyle::fg(tokens.inks.ink).with_bg(bg);
+    let label = SgrStyle::fg(tokens.inks.muted).with_bg(bg);
+    let mut right = grid.cols().saturating_sub(2);
+    if band == CoreBandState::Hidden {
+        put_right(grid, right, 3, "C cores", label);
+        right = right.saturating_sub(9);
     }
-
-    if !snap.psi.is_unsupported() && x.saturating_add(20) <= cols {
-        grid.set(x, 2, "│", border_surf);
-        x = x.saturating_add(3);
-        x = x.saturating_add(grid.put_str(x, 2, 3, "PSI", lbl_st));
-        let c = snap.psi.cpu.map_or(0, |r| r.some.avg10_bps.as_u64());
-        let io = snap.psi.io.map_or(0, |r| r.some.avg10_bps.as_u64());
-        let psi_s = format!(" {} · {}%", format_bps_1dp(c), format_bps_1dp(io));
-        grid.put_str(x, 2, cols.saturating_sub(x), &psi_s, sec_st);
-    }
-}
-
-fn paint_compact_narrow_row3(
-    state: &GaugeState,
-    snap: &SystemSnapshot,
-    div_col: u16,
-    cols: u16,
-    tokens: &SemanticTokens,
-    grid: &mut CellGrid,
-) {
-    let bg = tokens.planes.surface;
-    let muted_st = SgrStyle::fg(tokens.inks.muted).with_bg(bg);
-    let border_surf = SgrStyle::fg(tokens.inks.border).with_bg(bg);
-    grid.put_str(2, 3, 6, "GROVES", muted_st);
-    let groves = active_groves(state);
-    let mut gx: u16 = 10;
-    let g_limit = div_col.saturating_sub(2);
-    if groves.is_empty() {
-        grid.put_str(gx, 3, g_limit.saturating_sub(gx), "host only", muted_st);
-    } else {
-        for (idx, g) in groves.iter().take(2).enumerate() {
-            if gx.saturating_add(12) >= g_limit {
-                break;
-            }
-            let fg = if idx == 0 {
-                tokens.accents.ok
-            } else {
-                tokens.accents.info
-            };
-            let entry = format!(
-                "● {} {}",
-                g.key.display_name(),
-                format_bytes_compact(g.rss_sum)
-            );
-            let avail = g_limit.saturating_sub(gx).min(24);
-            gx = gx.saturating_add(grid.put_str(
-                gx,
-                3,
-                avail,
-                &cut::fit_back(usize::from(avail), &entry),
-                SgrStyle::fg(fg).with_bg(bg),
-            ));
-            gx = gx.saturating_add(2);
-        }
-    }
-
-    if div_col.saturating_add(18) <= cols {
-        grid.set(div_col, 3, "│", border_surf);
-        let io_txt = match (
-            state.computed.disk_read_bps_sec,
-            state.computed.disk_write_bps_sec,
-            snap.mounts.first(),
-        ) {
-            (Some(r), Some(w), Some(m)) => format!(
-                "IO R {}/s · W {}/s · {} {}%",
-                format_bytes_compact(r),
-                format_bytes_compact(w),
-                collet_term::sanitize(&m.mount_point),
-                m.used_bps.as_u64() / 100
-            ),
-            (Some(r), Some(w), None) => format!(
-                "IO R {}/s · W {}/s",
-                format_bytes_compact(r),
-                format_bytes_compact(w)
-            ),
-            _ => format!("{} tasks", snap.tasks.processes.len()),
+    grid.put_str(2, 3, 3, "MEM", label.with_bold());
+    let used = format!(
+        "{}/{}",
+        format_bytes_compact(snap.mem.used_bytes),
+        format_bytes_compact(snap.mem.total_bytes)
+    );
+    let mut x = 6u16.saturating_add(grid.put_str(6, 3, 16, &used, ink));
+    let mut extras = Vec::new();
+    if !snap.psi.is_unsupported() {
+        let avg = |r: Option<crate::types::PsiResource>| {
+            format_bps_1dp(r.map_or(0, |r| r.some.avg10_bps.as_u64()))
         };
-        let ix = div_col.saturating_add(3);
-        let avail = cols.saturating_sub(ix).saturating_sub(1);
-        grid.put_str(
-            ix,
-            3,
-            avail,
-            &cut::fit_back(usize::from(avail), &io_txt),
-            muted_st,
-        );
+        extras.push(format!("PSI {} · {}%", avg(snap.psi.cpu), avg(snap.psi.io)));
+    }
+    if let (Some(r), Some(w)) = (
+        state.computed.disk_read_bps_sec,
+        state.computed.disk_write_bps_sec,
+    ) {
+        extras.push(format!(
+            "IO R {} · W {}/s",
+            format_bytes_compact(r),
+            format_bytes_compact(w)
+        ));
+    }
+    for text in extras {
+        let w = u16::try_from(display_width_sanitized(&text)).unwrap_or(u16::MAX);
+        if x.saturating_add(3).saturating_add(w) > right {
+            break;
+        }
+        x = x.saturating_add(3);
+        x = x.saturating_add(grid.put_str(x, 3, w, &text, label));
     }
 }
 
 /// Paint the compact telemetry ribbon on `planes.surface` (`G2` docked or narrow viewports).
+/// Returns the row after it.
 pub(crate) fn paint_compact_ribbon(
     state: &GaugeState,
     snap: &SystemSnapshot,
     geom: ViewportGeom,
+    band: CoreBandState,
     tokens: &SemanticTokens,
     grid: &mut CellGrid,
 ) -> u16 {
@@ -445,64 +316,29 @@ pub(crate) fn paint_compact_ribbon(
         grid.set(c2, 3, "│", border_surf);
         grid.set(c2, 4, "│", border_surf);
 
-        paint_aligned_col1(state, snap, c1, geom.cols, tokens, grid);
+        paint_aligned_col1(state, c1, geom.cols, tokens, grid);
         paint_aligned_col2_and_col3(state, snap, c1, c2, geom.cols, tokens, grid);
-        paint_hline(
-            grid,
-            0,
-            geom.cols,
-            6,
-            SgrStyle::fg(tokens.inks.border).with_bg(tokens.planes.ground),
-        );
-        return 7;
+        return if band == CoreBandState::Shown { 5 } else { 6 };
     }
 
-    let lbl_st = SgrStyle::fg(tokens.inks.muted).with_bg(bg).with_bold();
+    let label = SgrStyle::fg(tokens.inks.muted).with_bg(bg).with_bold();
     let ink_b = SgrStyle::fg(tokens.inks.ink).with_bg(bg).with_bold();
     let two_rows = geom.rows >= 18;
-    let surf_end: u16 = if two_rows { 4 } else { 3 };
-    for r in 1..surf_end {
+    let end: u16 = if two_rows { 4 } else { 3 };
+    for r in 1..end {
         grid.fill_row(r, surf_st);
     }
     paint_hline(grid, 0, geom.cols, 1, border_surf);
-
-    let cpu_tot = state.computed.cpu_total_bps.map_or(0, |b| b.as_u64());
-    grid.put_str(2, 2, 3, "CPU", lbl_st);
-    let pct_s = format!("{}%", format_bps_1dp(cpu_tot));
-    let mut x = 6u16
-        .saturating_add(grid.put_str(6, 2, 6, &pct_s, ink_b))
-        .saturating_add(1);
-
-    let core_samples: Vec<u64> = state
-        .computed
-        .per_core_bps
-        .iter()
-        .map(|c| c.map_or(0, |b| b.as_u64()))
-        .collect();
-    let spark_w = u16::try_from(core_samples.len()).unwrap_or(8).min(8);
-    if spark_w > 0 && x.saturating_add(spark_w).saturating_add(2) < geom.cols {
-        Sparkline::new(
-            &core_samples,
-            SgrStyle::fg(tokens.accents.ok).with_bg(bg),
-            SgrStyle::fg(tokens.accents.warn).with_bg(bg),
-            SgrStyle::fg(tokens.accents.focus).with_bg(bg),
-        )
-        .paint(grid, x, 2, spark_w);
-        x = x.saturating_add(spark_w).saturating_add(2);
-    }
-
-    let aligned_div = x;
-    paint_compact_narrow_mem_and_psi(state, snap, aligned_div, geom.cols, tokens, grid);
+    grid.put_str(2, 2, 3, "CPU", label);
+    let total = state.computed.cpu_total_bps.map_or(0, |b| b.as_u64());
+    let pct = format!("{}%", format_bps_1dp(total));
+    let x = 6u16
+        .saturating_add(grid.put_str(6, 2, 6, &pct, ink_b))
+        .saturating_add(2);
+    let right = geom.cols.saturating_sub(2);
+    paint_busy_cores(&state.computed.per_core_bps, (x, right), 2, tokens, grid);
     if two_rows {
-        let row3_div = aligned_div.max(geom.cols / 2);
-        paint_compact_narrow_row3(state, snap, row3_div, geom.cols, tokens, grid);
+        paint_narrow_memory_row(state, snap, band, tokens, grid);
     }
-    paint_hline(
-        grid,
-        0,
-        geom.cols,
-        surf_end,
-        SgrStyle::fg(tokens.inks.border).with_bg(tokens.planes.ground),
-    );
-    surf_end.saturating_add(1)
+    end
 }

@@ -27,7 +27,7 @@
 |                                                                                                                        |
 |                                                                                                                        |
 |                                                                                                                        |
-|  /  filter key   za/↵  fold/unfold   yh  yank path   q  quit   gt  auto-table   V-LINE · 2 lines · y copy · Esc cancel |
+|  /  find   za/↵  fold   yh  yank   ?  keys   q  quit   gt  tbl                  V-LINE · 2 lines · y copy · Esc cancel |
 
 00: 1:-/focus 4:on_focus/focus+b 1:-/focus 2:-/surface 5:ink/surface+b 1:-/surface 7:ink/surface+b 1:-/surface 7:ink/surface+b 2:-/surface 1:info/surface 1:-/surface 34:info/surface 12:-/surface 1:-/raised 4:focus/raised+b 1:-/raised 3:-/surface 5:muted/surface 4:-/surface 1:ok/surface 1:-/surface 9:ok/surface 1:-/surface 1:ok/surface 1:-/surface 1:ok/surface 1:-/surface 5:ok/surface 2:-/surface
 01: 120:border/ground
@@ -57,4 +57,4 @@
 25: 120:-/ground
 26: 120:-/ground
 27: 120:-/ground
-28: 1:-/surface 1:-/raised 1:focus/raised+b 1:-/raised 1:-/surface 6:muted/surface 1:-/surface 3:muted/surface 2:-/surface 1:-/raised 4:focus/raised+b 1:-/raised 1:-/surface 11:muted/surface 2:-/surface 1:-/raised 2:focus/raised+b 1:-/raised 1:-/surface 4:muted/surface 1:-/surface 4:muted/surface 2:-/surface 1:-/raised 1:focus/raised+b 1:-/raised 1:-/surface 4:muted/surface 2:-/surface 1:-/raised 2:focus/raised+b 1:-/raised 1:-/surface 10:muted/surface 3:-/surface 6:muted/surface 1:-/surface 1:muted/surface 1:-/surface 1:muted/surface 1:-/surface 5:muted/surface 1:-/surface 1:muted/surface 1:-/surface 1:muted/surface 1:-/surface 4:muted/surface 1:-/surface 1:muted/surface 1:-/surface 3:muted/surface 1:-/surface 6:muted/surface 1:-/surface
+28: 1:-/surface 1:-/raised 1:focus/raised+b 1:-/raised 1:-/surface 4:muted/surface 2:-/surface 1:-/raised 4:focus/raised+b 1:-/raised 1:-/surface 4:muted/surface 2:-/surface 1:-/raised 2:focus/raised+b 1:-/raised 1:-/surface 4:muted/surface 2:-/surface 1:-/raised 1:focus/raised+b 1:-/raised 1:-/surface 4:muted/surface 2:-/surface 1:-/raised 1:focus/raised+b 1:-/raised 1:-/surface 4:muted/surface 2:-/surface 1:-/raised 2:focus/raised+b 1:-/raised 1:-/surface 3:muted/surface 18:-/surface 6:muted/surface 1:-/surface 1:muted/surface 1:-/surface 1:muted/surface 1:-/surface 5:muted/surface 1:-/surface 1:muted/surface 1:-/surface 1:muted/surface 1:-/surface 4:muted/surface 1:-/surface 1:muted/surface 1:-/surface 3:muted/surface 1:-/surface 6:muted/surface 1:-/surface

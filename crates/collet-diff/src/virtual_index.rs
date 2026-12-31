@@ -5,6 +5,7 @@
 
 use collet_term::{StyleRun, has_man_overstrike, parse_man_overstrike, parse_safe_sgr};
 
+use crate::folding::{FileFolds, append_folded_hunks};
 use crate::hex::HexDocument;
 use crate::json_doc::JsonStreamDoc;
 use crate::locations::LocationDoc;
@@ -102,6 +103,7 @@ pub struct DiffDocument {
     pub source_label: String,
     pub files: Vec<FileDiff>,
     pub langs: Vec<LangId>,
+    pub folds: FileFolds,
 }
 
 impl DiffDocument {
@@ -113,6 +115,7 @@ impl DiffDocument {
             source_label: source_label.into(),
             files,
             langs,
+            folds: FileFolds::default(),
         }
     }
 
@@ -271,7 +274,7 @@ impl VirtualDocIndex {
     #[must_use]
     pub fn build(doc: &DocumentKind) -> Self {
         match doc {
-            DocumentKind::Diff(d) => Self::build_diff(&d.files),
+            DocumentKind::Diff(d) => Self::build_diff(&d.files, &d.folds),
             DocumentKind::PlainText(p) => Self::build_plain(p.lines.len()),
             DocumentKind::Hex(h) => Self::build_hex(h.visible_row_count()),
             DocumentKind::JsonStream(j) => Self::build_json(j.visible_row_count()),
@@ -315,18 +318,26 @@ impl VirtualDocIndex {
         idx
     }
 
-    /// Build a prefix-sum virtual index over multi-file diffs.
+    /// Build a prefix-sum virtual index over multi-file diffs. A closed file is its header row
+    /// alone; its hunks keep their `hunk_table` slots, pointing at that header, so hunk
+    /// positions (and marks) survive folding.
     #[must_use]
-    pub fn build_diff(files: &[FileDiff]) -> Self {
+    pub fn build_diff(files: &[FileDiff], folds: &FileFolds) -> Self {
         let mut idx = Self::default();
         for (f_i, file) in files.iter().enumerate() {
             let file_idx = u32::try_from(f_i).unwrap_or(u32::MAX);
             idx.file_start_blocks
                 .push(u32::try_from(idx.blocks.len()).unwrap_or(u32::MAX));
-            idx.total_adds = idx.total_adds.saturating_add(u64::from(file.lines_added));
-            idx.total_dels = idx.total_dels.saturating_add(u64::from(file.lines_deleted));
+            if !folds.generated.contains(&f_i) {
+                idx.total_adds = idx.total_adds.saturating_add(u64::from(file.lines_added));
+                idx.total_dels = idx.total_dels.saturating_add(u64::from(file.lines_deleted));
+            }
             idx.push_block(file_idx, BlockKind::FileHeader, 1, 1);
-            idx.append_file_blocks(file_idx, file);
+            if folds.closed.contains(&f_i) {
+                append_folded_hunks(&mut idx, file_idx, file);
+            } else {
+                idx.append_file_blocks(file_idx, file);
+            }
         }
         idx
     }

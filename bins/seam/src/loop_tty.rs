@@ -137,6 +137,8 @@ fn run_interactive_session(
     let geom = guard.size()?;
     state.nav.viewport_cols = geom.cols.max(1);
     state.nav.viewport_rows = geom.rows.max(1);
+    // After the `-F` check above, which measures the whole diff.
+    state.start_review();
     run_tty_loop(guard, state, stream, ctx)
 }
 

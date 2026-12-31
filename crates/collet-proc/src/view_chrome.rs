@@ -27,50 +27,84 @@ fn format_compact_uptime(uptime_ms: u64) -> String {
     }
 }
 
+/// Key and name of each view, in [`GaugeTab::ALL`] order.
+const TAB_LABELS: [(&str, &str); 4] = [
+    ("p", "Procs"),
+    ("t", "Tree"),
+    ("F", "Groves"),
+    ("o", "Ports"),
+];
+
+/// Tab columns ending at `right`, or `None` when they do not fit right of `left`.
+/// `full` spells out every name; otherwise only the open tab keeps its name.
+fn tab_spans(active: GaugeTab, left: u16, right: u16, full: bool) -> Option<[(u16, u16); 4]> {
+    let mut end = right;
+    let mut spans = [(0u16, 0u16); 4];
+    for (idx, slot) in spans.iter_mut().enumerate().rev() {
+        let named = full || GaugeTab::ALL.get(idx) == Some(&active);
+        let name = TAB_LABELS.get(idx).map_or("", |(_, name)| *name);
+        let name_w = u16::try_from(name.len()).unwrap_or(0).saturating_add(1);
+        let w = if named { name_w.saturating_add(3) } else { 3 };
+        let start = end.checked_sub(w).filter(|&s| s >= left)?;
+        *slot = (start, end);
+        end = start.saturating_sub(1);
+    }
+    Some(spans)
+}
+
 fn paint_masthead_tabs(
     active_tab: GaugeTab,
-    host_x: u16,
-    right_bound: u16,
+    spans: &[(u16, u16); 4],
     tokens: &SemanticTokens,
     grid: &mut CellGrid,
-) -> u16 {
-    const TABS: [(GaugeTab, &str); 4] = [
-        (GaugeTab::Flat, "Procs"),
-        (GaugeTab::Tree, "Tree"),
-        (GaugeTab::Groups, "Groves"),
-        (GaugeTab::Ports, "Ports"),
-    ];
-    let mut tabs_total_w: u16 = 0;
-    for (idx, (_, label)) in TABS.iter().enumerate() {
-        if idx > 0 {
-            tabs_total_w = tabs_total_w.saturating_add(1);
-        }
-        let w = u16::try_from(display_width_sanitized(label)).unwrap_or(0);
-        tabs_total_w = tabs_total_w.saturating_add(w).saturating_add(2);
-    }
-    if right_bound < host_x.saturating_add(tabs_total_w).saturating_add(14) {
-        return right_bound;
-    }
-    let mut tx = right_bound.saturating_sub(tabs_total_w);
-    let new_bound = tx.saturating_sub(2);
+) {
     let bg = tokens.planes.surface;
-    for (idx, (tab_id, label)) in TABS.iter().enumerate() {
-        if idx > 0 {
-            tx = tx.saturating_add(1);
-        }
-        let active = active_tab == *tab_id;
-        let txt = format!(" {label} ");
-        let st = if active {
-            SgrStyle::fg(tokens.accents.focus)
+    let labels = GaugeTab::ALL.into_iter().zip(TAB_LABELS);
+    for ((tab, (key, name)), &(start, end)) in labels.zip(spans) {
+        let active = active_tab == tab;
+        let (key_st, name_st) = if active {
+            let st = SgrStyle::fg(tokens.accents.focus)
                 .with_bg(tokens.planes.raised)
-                .with_bold()
+                .with_bold();
+            (st, st)
         } else {
-            SgrStyle::fg(tokens.inks.muted).with_bg(bg)
+            (
+                SgrStyle::fg(tokens.inks.ink).with_bg(bg).with_bold(),
+                SgrStyle::fg(tokens.inks.muted).with_bg(bg),
+            )
         };
-        let w = u16::try_from(display_width_sanitized(&txt)).unwrap_or(0);
-        tx = tx.saturating_add(grid.put_str(tx, 0, w, &txt, st));
+        let w = end.saturating_sub(start);
+        let named = w > 3;
+        grid.put_str(start, 0, 3, &format!(" {key} "), key_st);
+        if named {
+            let text = format!("{name} ");
+            grid.put_str(
+                start.saturating_add(3),
+                0,
+                w.saturating_sub(3),
+                &text,
+                name_st,
+            );
+        }
     }
-    new_bound
+}
+
+/// Underline the open tab on the rule below the masthead, so it shows without colour.
+pub(crate) fn paint_tab_underline(
+    active_tab: GaugeTab,
+    spans: &[(u16, u16); 4],
+    tokens: &SemanticTokens,
+    grid: &mut CellGrid,
+) {
+    let open = GaugeTab::ALL.into_iter().zip(spans);
+    for (_, &(start, end)) in open.filter(|(tab, _)| *tab == active_tab) {
+        for col in start..end {
+            if let Some(bg) = grid.get(col, 1).map(|cell| cell.style.bg) {
+                let st = SgrStyle::fg(tokens.accents.focus).with_bg(bg);
+                grid.set(col, 1, "━", st);
+            }
+        }
+    }
 }
 
 fn paint_masthead_host(
@@ -135,6 +169,7 @@ fn paint_masthead_host(
 }
 
 /// Paint Row `0` masthead (` GAUGE ` hanko stamp, host/uptime/load, tab pills, live/frozen badge).
+/// Returns the columns of each tab.
 pub(crate) fn paint_masthead(
     state: &GaugeState,
     snap: &SystemSnapshot,
@@ -142,7 +177,7 @@ pub(crate) fn paint_masthead(
     tokens: &SemanticTokens,
     hanko_spans: &mut Vec<GaugeHankoSpan>,
     grid: &mut CellGrid,
-) {
+) -> [(u16, u16); 4] {
     let bg = tokens.planes.surface;
     grid.fill_row(0, SgrStyle::fg(tokens.inks.ink).with_bg(bg));
 
@@ -172,16 +207,26 @@ pub(crate) fn paint_masthead(
     } else {
         geom.cols.saturating_sub(1)
     };
-    let mut right_bound = right_edge;
-    if geom.cols >= 32 {
+    let gap: u16 = if geom.cols >= 100 { 3 } else { 1 };
+    let beside_pulse = right_edge.saturating_sub(pulse_w).saturating_sub(gap);
+    // The host name gives way first, then the refresh time, then the names of closed tabs.
+    let fit = |right, full| tab_spans(state.view.tab, stamp_w, right, full).map(|s| (s, right));
+    let fitted = fit(beside_pulse, true)
+        .or_else(|| fit(right_edge, true))
+        .or_else(|| fit(beside_pulse, false))
+        .or_else(|| fit(right_edge, false));
+    let (spans, tabs_right) = fitted.unwrap_or(([(0, 0); 4], beside_pulse));
+    if tabs_right == beside_pulse {
         put_right(grid, right_edge, 0, &pulse_txt, pulse_st);
-        let gap: u16 = if geom.cols >= 100 { 3 } else { 2 };
-        right_bound = right_edge.saturating_sub(pulse_w).saturating_sub(gap);
     }
-
+    let mut right_bound = beside_pulse;
+    if fitted.is_some() {
+        paint_masthead_tabs(state.view.tab, &spans, tokens, grid);
+        right_bound = spans.first().map_or(0, |s| s.0).saturating_sub(2);
+    }
     let host_x = stamp_w.saturating_add(2);
-    right_bound = paint_masthead_tabs(state.view.tab, host_x, right_bound, tokens, grid);
     paint_masthead_host(snap, host_x, right_bound, tokens, grid);
+    spans
 }
 
 fn paint_signal_footer(
@@ -300,19 +345,15 @@ fn footer_right_telemetry(state: &GaugeState, snap: &SystemSnapshot) -> String {
             scan_tenths / 10,
             scan_tenths % 10
         ),
-        GaugeTab::Flat | GaugeTab::Tree => {
+        GaugeTab::Tree => format!("{} tasks", snap.tasks.processes.len()),
+        GaugeTab::Flat => {
             let groves_n = state
                 .computed
                 .groups
                 .iter()
                 .filter(|g| matches!(g.key, GroupKey::Grove(_) | GroupKey::Container { .. }))
                 .count();
-            format!(
-                "{} tasks · {groves_n} groves · {}.{} ms",
-                snap.tasks.processes.len(),
-                scan_tenths / 10,
-                scan_tenths % 10
-            )
+            format!("{} tasks · {groves_n} groves", snap.tasks.processes.len())
         }
     }
 }

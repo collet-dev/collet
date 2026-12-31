@@ -2,18 +2,18 @@
 //! (RFC-0009 §4.3–§4.4, Issue #41).
 
 use collet_tui::{
-    CountPrefix, FieldKeyOutcome, Intent, KeyCode, KeyPress, Modifiers, Resolution,
-    handle_field_key,
+    CANON_FOCUS_NEXT, CANON_FOCUS_PREV, CountPrefix, FieldKeyOutcome, Intent, KeyCode, KeyPress,
+    Modifiers, Resolution, handle_field_key,
 };
 
 use crate::attribute::GroupKey;
 use crate::keymap::{
     ACT_CORES, ACT_FASTER, ACT_FREEZE, ACT_GROVE_FOCUS, ACT_GROVE_FOLD, ACT_KERNEL_THREADS,
-    ACT_PORTS, ACT_SIGNAL, ACT_SLOWER, ACT_SOLARIS, ACT_SORT_CPU, ACT_SORT_IO, ACT_SORT_MEM,
-    ACT_SORT_NEXT, ACT_SORT_PREV, ACT_SORT_REVERSE, ACT_SORT_TIME, ACT_THREADS, ACT_TREE,
-    GAUGE_KEYMAP, gauge_mode_for,
+    ACT_PORTS, ACT_PROCS, ACT_SIGNAL, ACT_SLOWER, ACT_SOLARIS, ACT_SORT_CPU, ACT_SORT_IO,
+    ACT_SORT_MEM, ACT_SORT_NEXT, ACT_SORT_PREV, ACT_SORT_REVERSE, ACT_SORT_TIME, ACT_THREADS,
+    ACT_TREE, GAUGE_KEYMAP, gauge_mode_for,
 };
-use crate::nav::dispatch_nav;
+use crate::nav::{CoreBandState, dispatch_nav};
 use crate::signal::{SignalBarMode, SignalBarState, SignalKind, SignalScope, validate_cgroup_kill};
 use crate::state::{GaugeEffect, GaugeState, GaugeTab, SortColumn, VisibleRow};
 
@@ -216,6 +216,9 @@ fn handle_back(state: &mut GaugeState) {
     } else if !state.ui.filter_field.text().is_empty() {
         state.ui.filter_field.clear();
         state.sync_selection();
+    } else if state.view.tab != GaugeTab::Flat {
+        state.view.tab = GaugeTab::Flat;
+        state.sync_selection();
     }
 }
 
@@ -228,27 +231,43 @@ fn toggle_mark_current(state: &mut GaugeState, effects: &mut Vec<GaugeEffect>) {
     }
 }
 
-fn toggle_tab(state: &mut GaugeState, tab: GaugeTab) {
-    state.view.tab = if state.view.tab == tab {
-        GaugeTab::Flat
-    } else {
-        tab
-    };
+/// Open `tab`. Opening the open view again keeps it, so a view key never surprises.
+pub(crate) fn open_view(state: &mut GaugeState, tab: GaugeTab, effects: &mut Vec<GaugeEffect>) {
+    if state.view.tab == tab {
+        return;
+    }
+    state.view.tab = tab;
     state.sync_selection();
+    if tab == GaugeTab::Ports {
+        effects.push(GaugeEffect::RequestRescan);
+    }
+}
+
+fn toggle_core_band(state: &mut GaugeState) {
+    match state.ui.nav.layout.map(|l| l.cores).unwrap_or_default() {
+        CoreBandState::Shown => state.view.core_band = Some(false),
+        CoreBandState::Hidden => state.view.core_band = Some(true),
+        CoreBandState::Unavailable => {
+            let why = if matches!(state.view.tab, GaugeTab::Flat | GaugeTab::Tree) {
+                "no room for the core band; it needs 48 columns and 20 rows"
+            } else {
+                "the core band shows in Procs and Tree"
+            };
+            state.ui.nav.toast = Some(why.to_string());
+        }
+    }
 }
 
 fn apply_local_intent(state: &mut GaugeState, id: u8, effects: &mut Vec<GaugeEffect>) {
     match id {
         ACT_SIGNAL => open_signal_bar(state),
         ACT_GROVE_FOCUS => toggle_current_grove_filter(state),
-        ACT_GROVE_FOLD => toggle_tab(state, GaugeTab::Groups),
-        ACT_TREE => toggle_tab(state, GaugeTab::Tree),
-        ACT_PORTS => {
-            toggle_tab(state, GaugeTab::Ports);
-            if state.view.tab == GaugeTab::Ports {
-                effects.push(GaugeEffect::RequestRescan);
-            }
-        }
+        ACT_PROCS => open_view(state, GaugeTab::Flat, effects),
+        ACT_TREE => open_view(state, GaugeTab::Tree, effects),
+        ACT_GROVE_FOLD => open_view(state, GaugeTab::Groups, effects),
+        ACT_PORTS => open_view(state, GaugeTab::Ports, effects),
+        CANON_FOCUS_NEXT => open_view(state, state.view.tab.step(true), effects),
+        CANON_FOCUS_PREV => open_view(state, state.view.tab.step(false), effects),
         ACT_FREEZE => state.view.frozen = !state.view.frozen,
         ACT_SORT_CPU => set_sort(state, SortColumn::Cpu),
         ACT_SORT_MEM => set_sort(state, SortColumn::Mem),
@@ -269,7 +288,7 @@ fn apply_local_intent(state: &mut GaugeState, id: u8, effects: &mut Vec<GaugeEff
             state.sync_selection();
         }
         ACT_SOLARIS => state.view.solaris_mode = !state.view.solaris_mode,
-        ACT_CORES => state.view.expand_cores = !state.view.expand_cores,
+        ACT_CORES => toggle_core_band(state),
         ACT_FASTER | ACT_SLOWER => {
             let next = step_interval_ms(state.view.sample_interval_ms, id == ACT_FASTER);
             state.view.sample_interval_ms = next;
@@ -333,6 +352,12 @@ fn resolve_key(state: &mut GaugeState, key: KeyPress, effects: &mut Vec<GaugeEff
     let count = core::mem::take(&mut state.ui.nav.count);
     if dispatch_nav(state, intent, count, effects) {
         return;
+    }
+    if matches!(
+        intent,
+        Intent::Mark | Intent::Confirm | Intent::Local(ACT_SIGNAL)
+    ) {
+        state.ui.nav.row_chosen = true;
     }
     match intent {
         Intent::Search => state.ui.filter_editing = true,
