@@ -1,5 +1,5 @@
 //! Pure completion ranking: prefix matches first, fuzzy matches as the fallback
-//! (RFC-0004 §2.3.2, ADR-0004, ADR-0006).
+//! (RFC-0004 §2.3.2, ADR-0004, ADR-0009).
 //!
 //! Locked at `effects = []`, `#![forbid(unsafe_code)]`, zero panics or slice indexing.
 
@@ -47,7 +47,7 @@ pub fn rank_completions(
     }
 
     // Fuzzy matches are a fallback: what the user typed is first read as a prefix, so
-    // `gau` lists `gauge` and not also `gnusha1sum` (ADR-0006).
+    // `gau` lists `gauge` and not also `gnusha1sum` (ADR-0009).
     if any_prefix {
         ranked.retain(|item| item.display.starts_with(needle));
     }

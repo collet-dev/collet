@@ -73,7 +73,9 @@ pub use fuzzy::{
 };
 pub use gitdir::{commondir_target, gitfile_target};
 pub use hash::{blake3_128_bytes, blake3_128_pair};
-pub use mounts::{V9FS_MAGIC, is_slow_fs_magic, parse_slow_mounts, path_on_slow_mount};
+pub use mounts::{
+    V9FS_MAGIC, is_slow_fs_magic, parse_slow_mounts, path_on_slow_mount, slow_mount_admits,
+};
 pub use pick_record::{
     PickInputMode, PickRecord, build_pick_records, emit_selected_records, format_emitted_record,
     parse_col_list, parse_emit_cols, parse_show_fields, project_cols, project_record,

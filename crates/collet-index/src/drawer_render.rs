@@ -1,5 +1,5 @@
 //! Sanzo Wada `R1d` `CellGrid` renderer for [`DrawerState`] (RFC-0006 §3.3, Issue #30, #37,
-//! ADR-0007).
+//! ADR-0010).
 //!
 //! Applies the shared readable typographic measure `min(cols - 1, 124)` on ultrawide monitors.
 //! Rows, top to bottom: the query header, the candidates and the `KeycapRail`. History adds

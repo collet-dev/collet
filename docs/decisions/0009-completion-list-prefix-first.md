@@ -1,4 +1,4 @@
-# ADR-0006: Completion List: Prefix Matches First, and Commands Say Where They Live
+# ADR-0009: Completion List: Prefix Matches First, and Commands Say Where They Live
 
 - **Status:** Accepted
 - **Date:** 2026-12-31
@@ -19,7 +19,7 @@ The list itself said little about commands. Every row read `cmd   command`: a ki
 3. A single remaining candidate is inserted directly by `Tab`, without opening the list. This rule already existed; decision 1 is what lets it apply.
 4. The rule lives in the pure ranker, so `libstride.so` (`Tab` in the line editor) and `stride complete` (Stage A) behave the same for commands, paths, flags, git refs and `COMPREPLY` results.
 5. In `libstride.so` a command row shows two columns in place of the tag and description: the first `$PATH` directory that holds the command (the one Bash runs it from, `~` for the home directory, `builtin` for builtins), and its history, as `ran 3 times, 2 weeks ago` or `not run yet`.
-6. Both come from memory: the per-directory `$PATH` cache (ADR-0005) and the loaded `stride-index.bin`. Nothing is read or `stat()`-ed on `Tab`. A run is a recorded command line whose first word is the command, also behind `sudo`. `not run yet` is shown only when the snapshot holds the whole history (fewer than its 8,192-entry cap); otherwise, and when no snapshot is loaded, the column stays empty.
+6. Both come from memory: the per-directory `$PATH` cache (ADR-0008) and the loaded `stride-index.bin`. Nothing is read or `stat()`-ed on `Tab`. A run is a recorded command line whose first word is the command, also behind `sudo`. `not run yet` is shown only when the snapshot holds the whole history (fewer than its 8,192-entry cap); otherwise, and when no snapshot is loaded, the column stays empty.
 7. The card title names what is listed (`commands matching gau`, or `completions · cargo` for arguments), the first candidate sits directly under it, and the typed letters are bold and underlined wherever they match, so they also read without colour. The footer reads `Tab next`, `S-Tab previous`, `↵ insert`, `Esc close`, and no longer shows a source or a timing.
 
 ## Explored & Rejected Alternatives

@@ -1,6 +1,6 @@
 //! Pure classification of slow mounts (9p/DrvFS, CIFS, NFS) from `/proc/self/mountinfo`
 //! text, so a caller can tell a `/mnt/c/...` directory is slow without touching it
-//! (RFC-0004 §2.3.1, ADR-0005).
+//! (RFC-0004 §2.3.1, ADR-0008).
 
 /// Filesystem types on which a single `open`/`readdir` costs milliseconds.
 const SLOW_FS_TYPES: &[&str] = &["9p", "drvfs", "cifs", "smb3", "nfs", "nfs4"];
@@ -49,6 +49,21 @@ pub fn path_on_slow_mount(mounts: &[(&str, bool)], path: &str) -> bool {
         .is_some_and(|(_, slow)| *slow)
 }
 
+/// Whether `name`, found in a `$PATH` directory on the filesystem `f_type`, is a command,
+/// when that can be said without asking the filesystem. `None` on a native filesystem,
+/// where the caller asks `access(X_OK)`.
+///
+/// A slow mount is never `stat()`-ed. DrvFS marks every file executable, so there the name
+/// decides (`.exe` or extension-less, ADR-0004); on CIFS, SMB and NFS every entry counts.
+#[must_use]
+pub fn slow_mount_admits(f_type: i64, name: &str) -> Option<bool> {
+    if f_type == V9FS_MAGIC {
+        Some(crate::prefix::is_drvfs_command_name(name))
+    } else {
+        is_slow_fs_magic(f_type).then_some(true)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -75,5 +90,26 @@ garbage line without separator
         // A native filesystem mounted below a slow one wins.
         assert!(!path_on_slow_mount(&mounts, "/mnt/c/linux\\040disk/bin"));
         assert!(!path_on_slow_mount(&[], "/mnt/c/WINDOWS"));
+    }
+
+    #[test]
+    fn drvfs_admits_by_name_other_slow_mounts_admit_all_and_native_asks_the_filesystem() {
+        for (name, runnable) in [
+            ("notepad.exe", true),
+            ("code", true),
+            ("kernel32.dll", false),
+            ("desktop.ini", false),
+            ("README.txt", false),
+        ] {
+            assert_eq!(
+                slow_mount_admits(V9FS_MAGIC, name),
+                Some(runnable),
+                "{name}"
+            );
+        }
+        assert_eq!(slow_mount_admits(NFS_MAGIC, "notes.txt"), Some(true));
+        assert_eq!(slow_mount_admits(CIFS_MAGIC, "tool"), Some(true));
+        // ext4: the name says nothing, the caller checks the execute bit.
+        assert_eq!(slow_mount_admits(0xEF53, "kernel32.dll"), None);
     }
 }

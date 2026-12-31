@@ -1,8 +1,8 @@
-# ADR-0008: Aliases and Functions Are Known Commands, Read From Bash's Own Tables
+# ADR-0011: Aliases and Functions Are Known Commands, Read From Bash's Own Tables
 
 - **Status:** Accepted
 - **Date:** 2026-12-31
-- **Amends / Refs:** RFC-0004 §2.3.1 (`KnownCommands`), §2.5.2 (clean-room C-ABI boundary), ADR-0004, ADR-0005, GitHub Issue #21
+- **Amends / Refs:** RFC-0004 §2.3.1 (`KnownCommands`), §2.5.2 (clean-room C-ABI boundary), ADR-0004, ADR-0008, GitHub Issue #21
 
 ## Context
 `libstride.so` knew two kinds of command: files on `$PATH` and Bash builtins. Bash itself looks a command word up as an alias first, then as a function, then as a builtin, and only then on `$PATH`.
@@ -35,6 +35,6 @@ Measured on the real shell in a private tmux session, with temporary `HOME`, `ST
 - `libstride.so` grows by 2,128 bytes to 521,376 (limit 524,288). It makes no new system call and declares no new foreign function: the tables are found with the `dlsym` lookup already used for Readline's variables.
 - This adds two structs to the clean-room ABI: `HASH_TABLE` and `BUCKET_CONTENTS`. They were checked against Bash 5.3.9 at run time (the PTY test below); for 5.1 and 5.2 they were not run, and the claim rests on Bash's `hashlib.h` alone.
 - `libstride.so` attaches to Bash 5.1 and later, including a future major version. A Bash that changed these structs would need the same care as one that changed `struct builtin`. As a guard, a table that reports more than 2^20 buckets is not walked.
-- Function names that begin with `_` (completion helpers) are offered only when the typed word begins with `_`, since `Tab` lists prefix matches first (ADR-0006).
+- Function names that begin with `_` (completion helpers) are offered only when the typed word begins with `_`, since `Tab` lists prefix matches first (ADR-0009).
 - `stride complete` (Stage A) runs as a separate process and cannot see the shell's aliases or functions.
 - Tests: `aliases_and_functions_are_known_proposed_and_listed_ahead_of_path` (`session.rs`) covers the cache; `stride_libstride_ghost_and_tab_propose_never_run_path_executable_pty` defines an alias and a function in a real Bash and requires ghost text for one and `Tab` completion for the other.

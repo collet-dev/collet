@@ -312,7 +312,7 @@ fn split_dir_leaf(s: &str) -> (&str, &str) {
 }
 
 fn complete_git_refs(cwd: &Path, out: &mut Vec<CompletionItem>) {
-    let Some(git_dir) = find_git_common_dir(cwd) else {
+    let Some(git_dir) = find_git_dir(cwd) else {
         return;
     };
     let mut seen = BTreeSet::new();
@@ -324,7 +324,7 @@ fn complete_git_refs(cwd: &Path, out: &mut Vec<CompletionItem>) {
 /// The directory holding the repository's branches and tags. In a linked worktree `.git`
 /// is a file naming the worktree's own git directory, whose `commondir` file leads on to
 /// the main repository, where the refs are.
-fn find_git_common_dir(start: &Path) -> Option<PathBuf> {
+fn find_git_dir(start: &Path) -> Option<PathBuf> {
     let mut cur = start;
     for _ in 0..16 {
         let dot_git = cur.join(".git");

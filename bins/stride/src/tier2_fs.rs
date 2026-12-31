@@ -9,9 +9,9 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use collet_index::{
-    BASH_BUILTINS, CompletionContext, CompletionItem, CompletionKind, UserCommandSpec, V9FS_MAGIC,
-    blake3_128_pair, collect_spec_candidates, is_drvfs_command_name, is_slow_fs_magic,
-    parse_completion_context, parse_user_spec_toml, quote_shell_candidate, rank_completions,
+    BASH_BUILTINS, CompletionContext, CompletionItem, CompletionKind, UserCommandSpec,
+    blake3_128_pair, collect_spec_candidates, is_slow_fs_magic, parse_completion_context,
+    parse_user_spec_toml, quote_shell_candidate, rank_completions, slow_mount_admits,
 };
 use rustix::fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags, accessat, fstatfs, open, statat};
 
@@ -406,9 +406,8 @@ fn load_user_specs(specs_dir: &Path) -> Vec<UserCommandSpec> {
 /// mount (9p/DrvFS, CIFS, SMB, NFS).
 ///
 /// The directory is opened once: the same descriptor says which filesystem it is on and
-/// lists it. A slow mount is never `stat()`-ed, and DrvFS marks every file executable, so
-/// there only names that can run (`.exe` or extension-less) are admitted, as in
-/// `libstride.so` (ADR-0004).
+/// lists it. Which entries count is `collet_index::slow_mount_admits`, the rule
+/// `libstride.so` applies too: on DrvFS only `.exe` and extension-less names (ADR-0004).
 fn scan_exec_dir(dir_path: &Path, out: &mut BTreeSet<String>) -> bool {
     let Ok(fd) = open(
         dir_path,
@@ -435,26 +434,18 @@ fn scan_exec_dir(dir_path: &Path, out: &mut BTreeSet<String>) -> bool {
         {
             continue;
         }
-        if runs_as_command(dir_path, name, magic) {
+        let runnable = match slow_mount_admits(magic, name) {
+            Some(known) => known,
+            None => {
+                let path = dir_path.join(name);
+                accessat(CWD, path, rustix::fs::Access::EXEC_OK, AtFlags::empty()).is_ok()
+            }
+        };
+        if runnable {
             out.insert(name.to_string());
         }
     }
     is_slow
-}
-
-/// Whether `name` in a `$PATH` directory on the filesystem `magic` can be run.
-fn runs_as_command(dir_path: &Path, name: &str, magic: i64) -> bool {
-    if magic == V9FS_MAGIC {
-        return is_drvfs_command_name(name);
-    }
-    is_slow_fs_magic(magic)
-        || accessat(
-            CWD,
-            dir_path.join(name),
-            rustix::fs::Access::EXEC_OK,
-            AtFlags::empty(),
-        )
-        .is_ok()
 }
 
 #[cfg(test)]
@@ -534,22 +525,5 @@ mod tests {
         let mut names: Vec<&str> = out.iter().map(|c| c.display.as_str()).collect();
         names.sort_unstable();
         assert_eq!(names, ["feat/list", "main", "v1.0"]);
-    }
-
-    #[test]
-    fn drvfs_path_directory_admits_only_names_that_can_run() {
-        let dir = Path::new("/nonexistent");
-        for (name, runnable) in [
-            ("notepad.exe", true),
-            ("code", true),
-            ("kernel32.dll", false),
-            ("desktop.ini", false),
-            ("README.txt", false),
-        ] {
-            assert_eq!(runs_as_command(dir, name, V9FS_MAGIC), runnable, "{name}");
-        }
-        // A native directory is asked whether the file is executable, whatever its name.
-        assert!(runs_as_command(Path::new("/bin"), "sh", 0));
-        assert!(!runs_as_command(dir, "sh", 0));
     }
 }

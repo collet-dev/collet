@@ -1,4 +1,4 @@
-# ADR-0007: History Drawer: Ten Results, Marked Failures, and a Detail Row That Adds Facts
+# ADR-0010: History Drawer: Ten Results, Marked Failures, and a Detail Row That Adds Facts
 
 - **Status:** Accepted
 - **Date:** 2026-12-31

@@ -1,4 +1,4 @@
-# ADR-0005: Refresh the `$PATH` Cache by Directory and Read Slow Mounts While Idle
+# ADR-0008: Refresh the `$PATH` Cache by Directory and Read Slow Mounts While Idle
 
 - **Status:** Accepted
 - **Date:** 2026-12-31

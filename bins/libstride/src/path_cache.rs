@@ -1,5 +1,5 @@
 //! Pure-safe (`#![forbid(unsafe_code)]`) mount-aware `$PATH` executable cache for
-//! `libstride.so` (RFC-0004 §2.3.1, ADR-0005).
+//! `libstride.so` (RFC-0004 §2.3.1, ADR-0008).
 //!
 //! A prompt never waits for a slow mount: native directories are rescanned only when
 //! their mtime changes, and 9p/DrvFS, CIFS and NFS directories are read once per
@@ -11,10 +11,11 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use collet_index::{
-    V9FS_MAGIC, blake3_128_pair, is_drvfs_command_name, is_slow_fs_magic, parse_slow_mounts,
-    path_on_slow_mount,
+    blake3_128_pair, is_slow_fs_magic, parse_slow_mounts, path_on_slow_mount, slow_mount_admits,
 };
-use rustix::fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags, accessat, fstatfs, open, statat};
+use rustix::fs::{
+    AtFlags, CWD, Dir, DirEntry, FileType, Mode, OFlags, accessat, fstatfs, open, statat,
+};
 
 use crate::complete_fs::read_text_bounded;
 
@@ -75,17 +76,20 @@ impl PathCache {
             let id = (stamp.2, stamp.3);
             let repeat = seen.contains(&id);
             seen.push(id);
+            if repeat {
+                // No stamp is kept: once the other entry leaves `$PATH`, this one is read.
+                dirty |= !dir.names.is_empty();
+                dir.names = Vec::new();
+                dir.stamp = DirStamp::default();
+                dir.scanned = true;
+                continue;
+            }
             let woke = dir.pending.iter().any(|name| is_exec(&dir.path, name));
             if dir.scanned && stamp == dir.stamp && !woke {
                 continue;
             }
             dir.stamp = stamp;
-            if repeat {
-                dir.names = Vec::new();
-                dir.scanned = true;
-            } else {
-                dir.scan();
-            }
+            dir.scan();
             dirty = true;
         }
         if dirty {
@@ -197,41 +201,39 @@ impl PathDir {
             Mode::empty(),
         ) {
             let magic = fstatfs(&fd).map_or(0, |st| st.f_type);
-            let is_drvfs = magic == V9FS_MAGIC;
-            let is_slow = is_slow_fs_magic(magic);
             // A symlinked `$PATH` entry can lead to a slow mount `mountinfo` did not show.
-            self.slow |= is_slow;
-            if let Ok(dir) = Dir::new(fd) {
-                for entry in dir.take(DRVFS_CAP).flatten() {
-                    let Ok(name) = entry.file_name().to_str() else {
-                        continue;
-                    };
-                    if name == "."
-                        || name == ".."
-                        || !matches!(
-                            entry.file_type(),
-                            FileType::RegularFile | FileType::Symlink | FileType::Unknown
-                        )
-                    {
-                        continue;
-                    }
-                    // Slow mounts are never `stat()`-ed; DrvFS marks every file executable,
-                    // so only names that can run (`.exe` or extension-less) are admitted.
-                    let runnable = if is_slow {
-                        !is_drvfs || is_drvfs_command_name(name)
-                    } else {
-                        is_exec(&self.path, name)
-                    };
-                    if runnable {
-                        found.insert(name.to_string());
-                    } else if !is_slow && self.pending.len() < MAX_PENDING {
-                        self.pending.push(name.to_string());
-                    }
+            self.slow |= is_slow_fs_magic(magic);
+            let entries = Dir::new(fd).into_iter().flatten();
+            for entry in entries.take(DRVFS_CAP).flatten() {
+                if let Some(name) = candidate_name(&entry) {
+                    self.admit(name, magic, &mut found);
                 }
             }
         }
         self.names = found.into_iter().collect();
     }
+
+    /// Keep `name` when it can be run. On a native filesystem a file that is not
+    /// executable yet is remembered, so a later `chmod +x` is noticed.
+    fn admit(&mut self, name: &str, magic: i64, found: &mut BTreeSet<String>) {
+        let runnable = slow_mount_admits(magic, name);
+        if runnable.unwrap_or_else(|| is_exec(&self.path, name)) {
+            found.insert(name.to_string());
+        } else if runnable.is_none() && self.pending.len() < MAX_PENDING {
+            self.pending.push(name.to_string());
+        }
+    }
+}
+
+/// The entry's name when it could be a command: a regular file, a link, or an entry whose
+/// type the filesystem does not report.
+fn candidate_name(entry: &DirEntry) -> Option<&str> {
+    let name = entry.file_name().to_str().ok()?;
+    let is_file = matches!(
+        entry.file_type(),
+        FileType::RegularFile | FileType::Symlink | FileType::Unknown
+    );
+    (is_file && name != "." && name != "..").then_some(name)
 }
 
 fn is_exec(dir: &str, name: &str) -> bool {
@@ -317,6 +319,24 @@ mod tests {
         cache.refresh(&path_env);
         assert!(cache.contains("zq-notes"));
         assert!(cache.dirs.iter().all(|d| d.pending.is_empty()));
+    }
+
+    #[test]
+    fn linked_directory_is_read_once_its_target_leaves_the_path() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bin = tmp.path().join("usr-bin");
+        let link = tmp.path().join("bin");
+        fs::create_dir(&bin).expect("mkdir");
+        std::os::unix::fs::symlink(&bin, &link).expect("symlink");
+        write_file(&bin, "zq-tool", 0o755);
+
+        let mut cache = PathCache::default();
+        cache.refresh(&format!("{}:{}", bin.display(), link.display()));
+        assert_eq!(cache.cmds, ["zq-tool"]);
+        assert!(cache.dirs.last().is_some_and(|d| d.names.is_empty()));
+
+        cache.refresh(&link.display().to_string());
+        assert_eq!(cache.cmds, ["zq-tool"]);
     }
 
     #[test]

@@ -245,7 +245,7 @@ fn stride_getc_inner(stream: *mut c_void) -> c_int {
             return rl_ch;
         }
         // Slow `$PATH` mounts are read here, one directory per pass and only while no key
-        // is waiting, so neither the prompt nor typing waits for `/mnt/c` (ADR-0005). A
+        // is waiting, so neither the prompt nor typing waits for `/mnt/c` (ADR-0008). A
         // signal caught meanwhile is delivered before the next blocking read.
         loop {
             deliver_pending_signal();
