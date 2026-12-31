@@ -5570,6 +5570,164 @@
         }
       }
     },
+    "collet_reel::schema::BlockQueryNth": {
+      "sha256": "dcf57719b2f24db7b73a22a3a4a01b482248706b94e32f19b16260082b733f90",
+      "covered_adts": {
+        "collet_reel::schema::BlockQueryNth": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "BlockQueryNth",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "u16"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "collet_reel::schema::ReelBlockV1": {
+      "sha256": "e911ddff4e5411eee011799f2e834b319ecdb06bb4eb410d052305e7ce5055bc",
+      "covered_adts": {
+        "collet_reel::schema::ReelBlockV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "ReelBlockV1",
+              "fields": [
+                {
+                  "name": "schema",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "seq",
+                  "ty": "u64"
+                },
+                {
+                  "name": "rdev",
+                  "ty": "u32"
+                },
+                {
+                  "name": "cmd",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "cwd",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "exit",
+                  "ty": "i32"
+                },
+                {
+                  "name": "t0_ms",
+                  "ty": "u64"
+                },
+                {
+                  "name": "t1_ms",
+                  "ty": "u64"
+                },
+                {
+                  "name": "bytes",
+                  "ty": "u64"
+                },
+                {
+                  "name": "truncated",
+                  "ty": "bool"
+                },
+                {
+                  "name": "alt_screen_skipped",
+                  "ty": "bool"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::string::String"
+      ]
+    },
+    "collet_reel::schema::ReelSessionV1": {
+      "sha256": "d61256d4b4f7dcecf2322a52e5863d85b5b60ba08e9734aa8649c3b2249c6671",
+      "covered_adts": {
+        "collet_reel::schema::ReelSessionV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "ReelSessionV1",
+              "fields": [
+                {
+                  "name": "relay_pid",
+                  "ty": "u32"
+                },
+                {
+                  "name": "tty_nr",
+                  "ty": "u32"
+                },
+                {
+                  "name": "start_ticks",
+                  "ty": "u64"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "collet_reel::schema::ReelStatsV1": {
+      "sha256": "38439eb9ee08c09c669583c01716c9bb52e8c1c6649b23c446532528ab57a57a",
+      "covered_adts": {
+        "collet_reel::schema::ReelStatsV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "ReelStatsV1",
+              "fields": [
+                {
+                  "name": "schema",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "tty_nr",
+                  "ty": "u32"
+                },
+                {
+                  "name": "blocks_recorded",
+                  "ty": "u64"
+                },
+                {
+                  "name": "queries_served",
+                  "ty": "u64"
+                },
+                {
+                  "name": "total_bytes",
+                  "ty": "u64"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::string::String"
+      ]
+    },
     "collet_schema::envelope::ErrorEnvelope": {
       "sha256": "fc062a64e9da296792c0472a2a3cda650dd1c3d1e300e28b3d04ebcec1f33e6a",
       "covered_adts": {

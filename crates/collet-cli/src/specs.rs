@@ -3,11 +3,12 @@
 use crate::model::CommandSpec;
 
 pub use crate::spec_gauge::{GAUGE_SPEC, gauge_flags};
+pub use crate::spec_reel::{REEL_SPEC, reel_flags};
 pub use crate::spec_seam::{SEAM_SPEC, seam_flags};
 pub use crate::spec_stride::{STRIDE_SPEC, stride_flags};
 
 /// All declarative Tier 1 Collet specifications shipped in `collet-cli`.
-pub const ALL_SPECS: &[&CommandSpec] = &[&GAUGE_SPEC, &SEAM_SPEC, &STRIDE_SPEC];
+pub const ALL_SPECS: &[&CommandSpec] = &[&GAUGE_SPEC, &SEAM_SPEC, &STRIDE_SPEC, &REEL_SPEC];
 
 /// One generated completion candidate label and description.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,6 +33,7 @@ pub fn lookup_command_spec(name: &str) -> Option<&'static CommandSpec> {
         "gauge" => Some(&GAUGE_SPEC),
         "seam" => Some(&SEAM_SPEC),
         "stride" => Some(&STRIDE_SPEC),
+        "reel" => Some(&REEL_SPEC),
         _ => None,
     }
 }
@@ -73,6 +75,12 @@ pub fn completion_for_command(name: &str) -> Option<GeneratedCompletionSpec> {
             crate::spec_stride::STRIDE_COMPLETION_SUBS,
             STRIDE_SPEC.flags,
             STRIDE_SPEC.completes_git_refs,
+        )),
+        "reel" => Some(build_completion_lite(
+            "reel",
+            crate::spec_reel::REEL_COMPLETION_SUBS,
+            REEL_SPEC.flags,
+            REEL_SPEC.completes_git_refs,
         )),
         _ => None,
     }

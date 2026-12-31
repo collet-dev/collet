@@ -41,6 +41,11 @@ match = ["collet_index", "collet_index::**"]
 effects = []
 allowed_deps = ["collet_term", "collet_schema", "collet_cli", "collet_tui"]
 
+[components.collet_reel]
+match = ["collet_reel", "collet_reel::**"]
+effects = []
+allowed_deps = ["collet_term", "collet_schema"]
+
 # --- Tier 3: Shared Synchronous TTY Edge Adapter ---
 
 [components.collet_tty]
@@ -87,6 +92,7 @@ allowed_deps = [
     "collet_proc",
     "collet_diff",
     "collet_index",
+    "collet_reel",
 ]
 
 [protocol]

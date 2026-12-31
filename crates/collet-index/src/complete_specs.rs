@@ -258,7 +258,7 @@ pub fn lookup_collet_completion_spec(cmd: &str) -> Option<GeneratedCompletionSpe
 /// Return `true` when `cmd` has either a generated Collet spec or a static Borrowed Giant spec.
 #[must_use]
 pub fn has_builtin_spec(cmd: &str) -> bool {
-    matches!(cmd, "gauge" | "seam" | "stride") || lookup_static_spec(cmd).is_some()
+    matches!(cmd, "gauge" | "seam" | "stride" | "reel") || lookup_static_spec(cmd).is_some()
 }
 
 /// Parse a simple user `.stride-spec` TOML file (`name = "..."`, `[subcommands]`, `[flags]`).
@@ -389,6 +389,7 @@ mod tests {
         assert!(has_builtin_spec("gauge"));
         assert!(has_builtin_spec("seam"));
         assert!(has_builtin_spec("stride"));
+        assert!(has_builtin_spec("reel"));
         assert!(has_builtin_spec("git"));
         assert!(!has_builtin_spec("nonexistent_tool_xyz"));
     }

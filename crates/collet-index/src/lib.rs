@@ -27,9 +27,10 @@ pub mod prompt;
 pub mod prompt_grid;
 mod prompt_path;
 mod prompt_spans;
-pub mod redact;
 pub mod schema;
 pub mod types;
+
+pub use collet_term::redact;
 
 pub use bash_highlight::{HighlightRole, HighlightSpan, tokenize_for_highlight};
 pub use bash_lex::{Completeness, IncompleteReason, check_completeness, compute_auto_indent};

@@ -1,4 +1,4 @@
-//! Linear-time $O(n)$ pre-persistence secret redaction pipeline (RFC-0004 §2.2.2, Law II).
+//! Linear-time $O(n)$ pre-persistence secret redaction pipeline (RFC-0004 §2.2.2, RFC-0013 §2.3).
 //!
 //! Pure, zero-regex, single-pass lexical scrubber:
 //! - Drops empty, whitespace-only, `ignorespace` (leading space/tab), or `env_skip` commands.
@@ -8,6 +8,8 @@
 //!   auth CLI flags (`--token`, `--api-key`, `--password`, `--secret`, `--passwd`, `--bearer`,
 //!   `-u user:pass`), URL userinfo (`scheme://user:pass@host`), and PEM private key blocks.
 //! - Strictly idempotent: `redact_command(&redact_command(s).sanitized).sanitized == redact_command(s).sanitized`.
+
+pub use crate::redact_ansi::redact_ansi_bytes;
 
 /// Canonical replacement marker emitted for every scrubbed secret value.
 pub const REDACTED_MARKER: &str = "<REDACTED>";
@@ -33,7 +35,7 @@ pub struct RedactOutcome {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PrevTokenCtx {
+pub(crate) enum PrevTokenCtx {
     None,
     AuthHeader,
     AuthScheme,
@@ -103,7 +105,7 @@ pub fn redact_command(raw_cmd: &str) -> RedactOutcome {
     }
 }
 
-fn scrub_pem_blocks(input: &str, count: &mut u32) -> String {
+pub(crate) fn scrub_pem_blocks(input: &str, count: &mut u32) -> String {
     let Some(first_begin) = input.find("-----BEGIN ") else {
         return input.to_string();
     };
@@ -152,7 +154,12 @@ fn skip_past_pem_end(after_begin: &str) -> &str {
     }
 }
 
-fn redact_token(tok: &str, prev: PrevTokenCtx, out: &mut String, count: &mut u32) -> PrevTokenCtx {
+pub(crate) fn redact_token(
+    tok: &str,
+    prev: PrevTokenCtx,
+    out: &mut String,
+    count: &mut u32,
+) -> PrevTokenCtx {
     if prev == PrevTokenCtx::AuthScheme || prev == PrevTokenCtx::AuthFlag {
         if is_redactable_value(tok) {
             emit_redacted_preserving_quotes(tok, out);

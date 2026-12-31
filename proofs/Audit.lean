@@ -140,6 +140,15 @@ private def auditedTheorems : List Name := [
   `Collet.Lens.selectRecords_membership,
   `Collet.Lens.projectCols_sound,
   `Collet.Lens.selectProjected_sound,
+  -- Collet.Reel (RFC-0013 Laws R-I..R-IV + clamp & capHeadTail: 8 domain theorems)
+  `Collet.Reel.clampBlockQueryNth_bounds,
+  `Collet.Reel.capHeadTail_sound,
+  `Collet.Reel.reel_chunk_split_homomorphism,
+  `Collet.Reel.reel_bounded_and_nonce_isolated,
+  `Collet.Reel.reel_alt_screen_exclusion,
+  `Collet.Reel.reel_alt_subspan_excluded,
+  `Collet.Reel.reel_span_conservation_and_redaction,
+  `Collet.Reel.reel_dual_cap_budget_and_flood_isolation,
 ]
 
 private def refinementTheorems : List Name := [
@@ -160,6 +169,7 @@ private def refinementTheorems : List Name := [
   ``ColletAudit.promptBudgetCols_accepted,
   ``ColletAudit.nestingDepth_accepted,
   ``ColletAudit.undoCapacity_accepted,
+  ``ColletAudit.blockQueryNth_accepted,
   ``ColletAudit.first_invalid_rejected,
 ]
 
@@ -437,6 +447,29 @@ private def colletSpecs : List ClaimSpec := [
   { fn := `Collet.Lens.selectProjected,
     theorems := [`Collet.Lens.selectProjected_sound],
     mutants := ["lens-select-projected"] },
+  -- Collet.Reel (RFC-0013 Laws R-I..R-IV calibration)
+  { fn := `Collet.Reel.stepByte,
+    theorems := [
+      `Collet.Reel.reel_chunk_split_homomorphism,
+      `Collet.Reel.reel_bounded_and_nonce_isolated,
+      `Collet.Reel.reel_alt_screen_exclusion,
+      `Collet.Reel.reel_alt_subspan_excluded,
+      `Collet.Reel.reel_span_conservation_and_redaction,
+    ],
+    mutants := ["reel-stepByte"] },
+  { fn := `Collet.Reel.capHeadTail,
+    theorems := [
+      `Collet.Reel.capHeadTail_sound,
+      `Collet.Reel.reel_alt_subspan_excluded,
+      `Collet.Reel.reel_dual_cap_budget_and_flood_isolation,
+    ],
+    mutants := ["reel-capHeadTail"] },
+  { fn := `Collet.Reel.pushRing,
+    theorems := [
+      `Collet.Reel.reel_span_conservation_and_redaction,
+      `Collet.Reel.reel_dual_cap_budget_and_flood_isolation,
+    ],
+    mutants := ["reel-pushRing"] },
 ]
 
 run_cmd runCalibration `Collet `Collet colletSpecs

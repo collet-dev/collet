@@ -8,6 +8,7 @@ members = [
     "crates/collet-proc",
     "crates/collet-diff",
     "crates/collet-index",
+    "crates/collet-reel",
     "io/collet-tty",
     "bins/gauge",
     "bins/seam",
@@ -45,6 +46,7 @@ collet-tui = { path = "crates/collet-tui" }
 collet-proc = { path = "crates/collet-proc" }
 collet-diff = { path = "crates/collet-diff" }
 collet-index = { path = "crates/collet-index" }
+collet-reel = { path = "crates/collet-reel" }
 collet-tty = { path = "io/collet-tty" }
 
 gix-discover = { version = "0.58.0", default-features = false, features = ["sha1"] }

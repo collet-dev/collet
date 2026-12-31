@@ -1,0 +1,19 @@
+[package]
+name = "collet-reel"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Pure zero-emulation OSC 133 transcript segmenter, dual-capped ring, and location extractor for reel (RFC-0013)."
+
+[lints]
+workspace = true
+
+[dependencies]
+collet-schema.workspace = true
+collet-term.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tauten.workspace = true

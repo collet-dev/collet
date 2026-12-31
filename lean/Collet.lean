@@ -6,3 +6,4 @@ import Collet.Proc
 import Collet.Diff
 import Collet.Index
 import Collet.Lens
+import Collet.Reel

@@ -7,7 +7,7 @@ predicates, and `first_invalid_rejected` ensures no emitted predicate is trivial
 -/
 
 namespace ColletAudit
-open Collet ColletTerm ColletSchema ColletTui ColletProc ColletDiff ColletIndex
+open Collet ColletTerm ColletSchema ColletTui ColletProc ColletDiff ColletIndex ColletReel
 
 theorem tabWidth_accepted (raw : Nat) :
     width_TabWidth_check (Term.clampTabWidth raw) = true := by
@@ -111,6 +111,12 @@ theorem undoCapacity_accepted (raw : Nat) :
   unfold types_UndoCapacity_check
   simp [h.1, h.2]
 
+theorem blockQueryNth_accepted (raw : Nat) :
+    schema_BlockQueryNth_check (Reel.clampBlockQueryNth raw) = true := by
+  have h := Reel.clampBlockQueryNth_bounds raw
+  unfold schema_BlockQueryNth_check
+  simp [h.1, h.2]
+
 -- Non-vacuity check: concrete out-of-range values must be rejected (`false`).
 theorem first_invalid_rejected :
     width_TabWidth_check 0 = false ∧
@@ -135,6 +141,8 @@ theorem first_invalid_rejected :
     types_PromptBudgetCols_check 2049 = false ∧
     types_NestingDepth_check 65 = false ∧
     types_UndoCapacity_check 0 = false ∧
-    types_UndoCapacity_check 129 = false := by decide
+    types_UndoCapacity_check 129 = false ∧
+    schema_BlockQueryNth_check 0 = false ∧
+    schema_BlockQueryNth_check 257 = false := by decide
 
 end ColletAudit

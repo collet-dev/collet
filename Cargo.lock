@@ -191,6 +191,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "collet-reel"
+version = "0.4.0"
+dependencies = [
+ "collet-schema",
+ "collet-term",
+ "serde",
+ "serde_json",
+ "tauten",
+]
+
+[[package]]
 name = "collet-schema"
 version = "0.4.0"
 dependencies = [
@@ -218,6 +229,7 @@ dependencies = [
  "collet-diff",
  "collet-index",
  "collet-proc",
+ "collet-reel",
  "collet-schema",
  "collet-term",
  "collet-tty",

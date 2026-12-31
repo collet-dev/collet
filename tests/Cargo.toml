@@ -21,6 +21,7 @@ collet-cli.workspace = true
 collet-diff.workspace = true
 collet-index.workspace = true
 collet-proc.workspace = true
+collet-reel.workspace = true
 collet-schema.workspace = true
 collet-tty.workspace = true
 portable-pty.workspace = true

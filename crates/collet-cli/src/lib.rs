@@ -10,6 +10,7 @@ pub mod help;
 pub mod model;
 pub mod parse;
 pub mod spec_gauge;
+pub mod spec_reel;
 pub mod spec_seam;
 pub mod spec_stride;
 pub mod specs;
@@ -23,6 +24,7 @@ pub use model::{
 };
 pub use parse::{ParseAction, Parsed, parse};
 pub use specs::{
-    ALL_SPECS, CompletionEntry, GAUGE_SPEC, GeneratedCompletionSpec, SEAM_SPEC, STRIDE_SPEC,
-    gauge_flags, lookup_command_spec, seam_flags, stride_flags, to_completion_specs,
+    ALL_SPECS, CompletionEntry, GAUGE_SPEC, GeneratedCompletionSpec, REEL_SPEC, SEAM_SPEC,
+    STRIDE_SPEC, gauge_flags, lookup_command_spec, reel_flags, seam_flags, stride_flags,
+    to_completion_specs,
 };

@@ -335,6 +335,29 @@ def formatLensKind : Collet.Lens.LensKind → String
   | .styled => "styled"
   | .plain => "plain"
 
+def formatReelSpan (sp : Collet.Reel.SealedSpan) : String :=
+  let tr := if sp.truncated then "1" else "0"
+  let al := if sp.altScreenSkipped then "1" else "0"
+  s!"{formatCodepoints sp.cmd.toList}:{formatCodepoints sp.cwd.toList}:{sp.exitCode}:{tr}:{al}:{formatNatCsv sp.bytes}"
+
+def parseReelSpanSpec (s : String) : Option Collet.Reel.SealedSpan :=
+  match s.splitOn "|" with
+  | [cmdCsv, cwdCsv, exitS, truncS, altS, bytesCsv] =>
+    some {
+      cmd := String.ofList (parseCodepoints cmdCsv),
+      cwd := String.ofList (parseCodepoints cwdCsv),
+      exitCode := parseNat exitS,
+      bytes := parseNatCsv bytesCsv,
+      truncated := parseBool01 truncS,
+      altScreenSkipped := parseBool01 altS,
+    }
+  | _ => none
+
+def formatRingBlock (b : Collet.Reel.RingBlock) : String :=
+  let tr := if b.truncated then "1" else "0"
+  let al := if b.altScreenSkipped then "1" else "0"
+  s!"{b.seq}:{formatCodepoints b.cmd.toList}:{b.exitCode}:{tr}:{al}:{formatNatCsv b.bytes}"
+
 def main (args : List String) : IO UInt32 := do
   match args with
   | ["ping"] =>
@@ -698,6 +721,28 @@ def main (args : List String) : IO UInt32 := do
     let encoded := out.map fun s => formatCodepoints s.toList
     IO.println (if encoded.isEmpty then "-" else String.intercalate ";" encoded)
     return 0
+  | ["reel", "segment", nonceCsv, maxEscS, maxBlockS, bytesCsv] =>
+    let st0 := Collet.Reel.SegmenterState.init (parseNatCsv nonceCsv) (parseNat maxEscS) (parseNat maxBlockS)
+    let st1 := Collet.Reel.feedBytes (parseNatCsv bytesCsv) st0
+    let alt := if st1.altScreen then "1" else "0"
+    let spans := Collet.Reel.sealedSpans st1
+    let spansStr := if spans.isEmpty then "-" else String.intercalate ";" (spans.map formatReelSpan)
+    IO.println s!"{alt}|{st1.escBufRev.length}|{spansStr}"
+    return 0
+  | "reel" :: "ring" :: maxBlockS :: maxTotalS :: maxBlocksS :: degradedS :: spanArgs =>
+    let r0 : Collet.Reel.RingState := {
+      Collet.Reel.RingState.init (parseNat maxBlockS) (parseNat maxTotalS) (parseNat maxBlocksS) with
+      degraded := parseBool01 degradedS
+    }
+    let spans := spanArgs.filterMap parseReelSpanSpec
+    let (rEnd, evSeqsRev) := spans.foldl (fun (r, evAcc) sp =>
+      let (r', ev) := Collet.Reel.pushRing r sp
+      (r', (ev.map (·.seq)).reverse ++ evAcc)) (r0, [])
+    let evCsv := formatNatCsv evSeqsRev.reverse
+    let blksStr := if rEnd.blocks.isEmpty then "-"
+      else String.intercalate ";" (rEnd.blocks.map formatRingBlock)
+    IO.println s!"{rEnd.totalBytes}|{rEnd.nextSeq}|{evCsv}|{blksStr}"
+    return 0
   | _ =>
-    IO.eprintln "usage: collet-calc <ping|term|tui|draw|canon|proc|diff|index|lens> ..."
+    IO.eprintln "usage: collet-calc <ping|term|tui|draw|canon|proc|diff|index|lens|reel> ..."
     return 2

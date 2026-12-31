@@ -25,6 +25,7 @@ use collet_proc::{
     attribute_attr_procs, build_forest, cpu_unit_bps, flatten_forest, process_tick_rates_sorted,
     tri_segment_bps, validate_cgroup_kill, verify_signal_target,
 };
+use collet_reel::{Osc133Segmenter, ReelRing, ReelRingLimits, SealedSpan};
 use collet_term::{
     PaletteId, PromptBuilder, Rgb, SemanticTokens, SgrStyle, StyleRun, TabWidth, TermColor,
     ansi16_palette_contrast_ok, is_forbidden_control, next_tab_stop, parse_man_overstrike,
@@ -2389,4 +2390,327 @@ fn diff_lens_safe_sgr_man_overstrike_and_sniff_match_lean_oracle() {
         ]),
         "collet-loc"
     );
+}
+
+fn encode_bytes_csv(bs: &[u8]) -> String {
+    if bs.is_empty() {
+        "-".to_string()
+    } else {
+        bs.iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+}
+
+fn format_rust_reel_span(sp: &SealedSpan) -> String {
+    let tr = if sp.truncated { "1" } else { "0" };
+    let al = if sp.alt_screen_skipped { "1" } else { "0" };
+    format!(
+        "{}:{}:{}:{tr}:{al}:{}",
+        encode_codepoints(&sp.cmd),
+        encode_codepoints(&sp.cwd),
+        sp.exit.max(0),
+        encode_bytes_csv(&sp.bytes)
+    )
+}
+
+fn encode_u64_csv(xs: &[u64]) -> String {
+    if xs.is_empty() {
+        "-".to_string()
+    } else {
+        xs.iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+}
+
+#[test]
+fn diff_reel_segmenter_and_ring_corpus_match_lean_oracle() {
+    let cases: &[(&str, usize, usize, &[u8])] = &[
+        (
+            "n1",
+            256,
+            16,
+            b"\x1b]133;C;nonce=bad;cmd=ZWNobw==\x07forged\x1b]133;D;9;nonce=bad\x07\
+              \x1b]133;C;nonce=n1;cmd=Y2FyZ28gdGVzdA==;cwd=L3RtcA==\x07\
+              \x1b[32mok\x1b[0m\n\
+              \x1b]133;D;0;nonce=n1\x07",
+        ),
+        (
+            "sec",
+            256,
+            8,
+            b"\x1b]133;C;nonce=sec;cmd=aHg=\x07pre\
+              \x1b[?1;1049hFULLSCREEN\x1b[?1049l\
+              post0123456789\x1b]133;D;42;nonce=sec\x1b\\",
+        ),
+        (
+            "k9",
+            20,
+            64,
+            b"\x1b]133;C;nonce=k9;cmd=Y21kMTIzNDU2Nzg5MDEyMzQ1Njc4OTA=\x07dropped_on_overflow\x1b]133;D;1;nonce=k9\x07",
+        ),
+    ];
+
+    for &(nonce, max_esc, max_block, stream) in cases {
+        let mut seg = Osc133Segmenter::with_limits(nonce, max_esc, max_block);
+        let spans = seg.feed_bytes(stream, 100);
+        let rust_spans = if spans.is_empty() {
+            "-".to_string()
+        } else {
+            spans
+                .iter()
+                .map(format_rust_reel_span)
+                .collect::<Vec<_>>()
+                .join(";")
+        };
+        let rust_out = format!(
+            "{}|{}|{rust_spans}",
+            u8::from(seg.in_alt_screen()),
+            seg.esc_buf_len()
+        );
+        let lean_out = run_oracle(&[
+            "reel".into(),
+            "segment".into(),
+            encode_bytes_csv(nonce.as_bytes()),
+            max_esc.to_string(),
+            max_block.to_string(),
+            encode_bytes_csv(stream),
+        ]);
+        assert_eq!(
+            rust_out, lean_out,
+            "reel segment mismatch for nonce={nonce}"
+        );
+    }
+
+    // Ring dual-cap, ignorespace, redaction, degraded, and flood isolation corpus.
+    type ReelRingFixture<'a> = (&'a str, &'a str, i32, bool, bool, &'a [u8]);
+    let ring_spans: &[ReelRingFixture<'_>] = &[
+        (" secret", "/tmp", 0, false, false, b"must_not_store"),
+        (
+            "export TOKEN=ghp_1234567890abcdef",
+            "/w",
+            0,
+            false,
+            false,
+            b"123456",
+        ),
+        ("cargo check", "/w", 0, false, false, b"abcdef"),
+        ("flood", "/w", 1, false, true, b"0123456789abcdef0123456789"),
+    ];
+    for degraded in [false, true] {
+        let mut ring = ReelRing::with_limits(ReelRingLimits {
+            max_block_bytes: 8,
+            max_total_bytes: 16,
+            max_blocks: 3,
+        });
+        if degraded {
+            ring.mark_degraded();
+        }
+        let mut all_evicted = Vec::new();
+        let mut next_seq = 0u64;
+        let mut args = vec![
+            "reel".into(),
+            "ring".into(),
+            "8".into(),
+            "16".into(),
+            "3".into(),
+            if degraded { "1" } else { "0" }.into(),
+        ];
+        for &(cmd, cwd, exit, trunc, alt, body) in ring_spans {
+            args.push(format!(
+                "{}|{}|{exit}|{}|{}|{}",
+                encode_codepoints(cmd),
+                encode_codepoints(cwd),
+                u8::from(trunc),
+                u8::from(alt),
+                encode_bytes_csv(body)
+            ));
+            let sp = SealedSpan {
+                cmd: cmd.to_string(),
+                cwd: cwd.to_string(),
+                exit,
+                t0_ms: 1,
+                t1_ms: 2,
+                bytes: body.to_vec(),
+                truncated: trunc,
+                alt_screen_skipped: alt,
+            };
+            if let Some((entry, ev)) = ring.push_sealed_evicting(sp, 34819) {
+                next_seq = entry.meta.seq;
+                all_evicted.extend(ev);
+            }
+        }
+        let rust_blks = if ring.is_empty() {
+            "-".to_string()
+        } else {
+            ring.iter()
+                .map(|b| {
+                    format!(
+                        "{}:{}:{}:{}:{}:{}",
+                        b.meta.seq,
+                        encode_codepoints(&b.meta.cmd),
+                        b.meta.exit.max(0),
+                        u8::from(b.meta.truncated),
+                        u8::from(b.meta.alt_screen_skipped),
+                        encode_bytes_csv(&b.raw_bytes)
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(";")
+        };
+        let rust_out = format!(
+            "{}|{next_seq}|{}|{rust_blks}",
+            ring.total_bytes(),
+            encode_u64_csv(&all_evicted)
+        );
+        let lean_out = run_oracle(&args);
+        assert_eq!(rust_out, lean_out, "reel ring mismatch degraded={degraded}");
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(256))]
+
+    #[test]
+    fn proptest_reel_segmenter_chunk_split_and_alt_screen_match_lean(
+        p1 in prop::collection::vec(b'a'..=b'z', 0..16),
+        tui in prop::collection::vec(b'A'..=b'Z', 0..16),
+        p2 in prop::collection::vec(b'0'..=b'9', 0..16),
+        split_at in 0usize..120,
+        max_block in 1usize..24,
+        exit_code in 0u8..128,
+        use_alt in any::<bool>(),
+    ) {
+        let mut stream = Vec::new();
+        stream.extend_from_slice(b"\x1b]133;C;nonce=ab12;cmd=ZWNobw==;cwd=Lw==\x07");
+        stream.extend_from_slice(&p1);
+        if use_alt {
+            stream.extend_from_slice(b"\x1b[?1049h");
+            stream.extend_from_slice(&tui);
+            stream.extend_from_slice(b"\x1b[?1049l");
+        }
+        stream.extend_from_slice(&p2);
+        stream.extend_from_slice(format!("\x1b]133;D;{exit_code};nonce=ab12\x07").as_bytes());
+
+        let mut seg_full = Osc133Segmenter::with_limits("ab12", 256, max_block);
+        let full_spans = seg_full.feed_bytes(&stream, 50);
+
+        let cut = split_at.min(stream.len());
+        let mut seg_split = Osc133Segmenter::with_limits("ab12", 256, max_block);
+        let mut split_spans = seg_split.feed_bytes(&stream[..cut], 50);
+        split_spans.extend(seg_split.feed_bytes(&stream[cut..], 50));
+        prop_assert_eq!(&full_spans, &split_spans);
+
+        let rust_spans = if full_spans.is_empty() {
+            "-".to_string()
+        } else {
+            full_spans
+                .iter()
+                .map(format_rust_reel_span)
+                .collect::<Vec<_>>()
+                .join(";")
+        };
+        let rust_out = format!(
+            "{}|{}|{rust_spans}",
+            u8::from(seg_full.in_alt_screen()),
+            seg_full.esc_buf_len()
+        );
+        let lean_out = run_oracle(&[
+            "reel".into(),
+            "segment".into(),
+            encode_bytes_csv(b"ab12"),
+            "256".into(),
+            max_block.to_string(),
+            encode_bytes_csv(&stream),
+        ]);
+        prop_assert_eq!(rust_out, lean_out);
+    }
+
+    #[test]
+    fn proptest_reel_ring_dual_cap_matches_lean(
+        max_block in 2usize..12,
+        extra_total in 0usize..24,
+        max_blocks in 1usize..6,
+        degraded in any::<bool>(),
+        raw_spans in prop::collection::vec(
+            (any::<bool>(), prop::collection::vec(b'a'..=b'z', 0..20)),
+            1..8
+        ),
+    ) {
+        let max_total = max_block + extra_total;
+        let mut ring = ReelRing::with_limits(ReelRingLimits {
+            max_block_bytes: max_block,
+            max_total_bytes: max_total,
+            max_blocks,
+        });
+        if degraded {
+            ring.mark_degraded();
+        }
+        let mut all_evicted = Vec::new();
+        let mut next_seq = 0u64;
+        let mut args = vec![
+            "reel".into(),
+            "ring".into(),
+            max_block.to_string(),
+            max_total.to_string(),
+            max_blocks.to_string(),
+            if degraded { "1" } else { "0" }.into(),
+        ];
+        for (i, (ign, body)) in raw_spans.into_iter().enumerate() {
+            let cmd = if ign { format!(" ign{i}") } else { format!("cmd{i}") };
+            args.push(format!(
+                "{}|{}|0|0|0|{}",
+                encode_codepoints(&cmd),
+                encode_codepoints("/w"),
+                encode_bytes_csv(&body)
+            ));
+            let sp = SealedSpan {
+                cmd,
+                cwd: "/w".to_string(),
+                exit: 0,
+                t0_ms: 1,
+                t1_ms: 2,
+                bytes: body,
+                truncated: false,
+                alt_screen_skipped: false,
+            };
+            if let Some((entry, ev)) = ring.push_sealed_evicting(sp, 1) {
+                next_seq = entry.meta.seq;
+                all_evicted.extend(ev);
+            }
+            prop_assert!(ring.total_bytes() <= max_total);
+            prop_assert!(ring.len() <= max_blocks);
+            for b in ring.iter() {
+                prop_assert!(b.raw_bytes.len() <= max_block);
+            }
+        }
+        let rust_blks = if ring.is_empty() {
+            "-".to_string()
+        } else {
+            ring.iter()
+                .map(|b| {
+                    format!(
+                        "{}:{}:{}:{}:{}:{}",
+                        b.meta.seq,
+                        encode_codepoints(&b.meta.cmd),
+                        b.meta.exit.max(0),
+                        u8::from(b.meta.truncated),
+                        u8::from(b.meta.alt_screen_skipped),
+                        encode_bytes_csv(&b.raw_bytes)
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(";")
+        };
+        let rust_out = format!(
+            "{}|{next_seq}|{}|{rust_blks}",
+            ring.total_bytes(),
+            encode_u64_csv(&all_evicted)
+        );
+        let lean_out = run_oracle(&args);
+        prop_assert_eq!(rust_out, lean_out);
+    }
 }
