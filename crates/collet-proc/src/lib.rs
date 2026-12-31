@@ -55,9 +55,10 @@ pub use schema::{
     build_snapshot_envelope, build_summary_envelope,
 };
 pub use schema_ports::{
-    BoundPortWireV1, GaugePortsV1, GaugeSignalV1, KIND_PORTS_V1, KIND_SIGNAL_V1,
-    SignalResultItemV1, SignalTargetWireV1, SocketProtoWireV1, build_ports_envelope,
-    build_signal_envelope, format_ports_plain,
+    BoundPortJsonlV1, BoundPortWireV1, GaugePortsV1, GaugeSignalV1, KIND_PORT_RECORD_V1,
+    KIND_PORTS_V1, KIND_PROC_RECORD_V1, KIND_SIGNAL_V1, ProcessJsonlV1, SignalResultItemV1,
+    SignalTargetWireV1, SocketProtoWireV1, build_ports_envelope, build_ports_jsonl_records,
+    build_procs_jsonl_records, build_signal_envelope, format_ports_plain,
 };
 pub use signal::{
     SignalBarMode, SignalBarState, SignalDecision, SignalKind, SignalOutcome, SignalScope,

@@ -12,12 +12,19 @@ use serde::{Deserialize, Serialize};
 use crate::attribute::assign_group;
 use crate::net::{BoundPortRow, SocketProto};
 use crate::schema::{
-    GroupKindWireV1, HostWireV1, SystemSnapshot, project_group_kind, project_host,
+    ComputedFrame, GroupKindWireV1, HostWireV1, SystemSnapshot, TaskStateWireV1,
+    project_group_kind, project_host, project_task_state,
 };
 use crate::types::{ProcessRecord, ProcessRef};
 
 /// Wire kind discriminator for listening/bound ports (`gauge --ports --json`).
 pub const KIND_PORTS_V1: &str = "gauge.ports.v1";
+
+/// Wire kind discriminator for single-port JSONL records (`gauge --ports --jsonl`).
+pub const KIND_PORT_RECORD_V1: &str = "gauge.port.v1";
+
+/// Wire kind discriminator for single-process JSONL records (`gauge --procs --jsonl`).
+pub const KIND_PROC_RECORD_V1: &str = "gauge.proc.v1";
 
 /// Wire kind discriminator for verified `pidfd` signal results (`gauge signal --json`).
 pub const KIND_SIGNAL_V1: &str = "gauge.signal.v1";
@@ -66,6 +73,48 @@ pub struct BoundPortWireV1 {
 pub struct GaugePortsV1 {
     pub host: HostWireV1,
     pub ports: Vec<BoundPortWireV1>,
+}
+
+/// Flat per-port JSONL record for `gauge --ports --jsonl` (`12` fields <= 12).
+///
+/// Carries top-level `pid`, `start_ticks`, `local_port`, `comm`, `grove`, and `command`
+/// so `gauge --ports --jsonl | stride pick --jsonl --show local_port,comm,grove | gauge signal --stdin-jsonl`
+/// composes with zero reshaping (RFC-0010 §5, Issue #44).
+#[tauten::persisted]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BoundPortJsonlV1 {
+    pub kind: String,
+    pub proto: SocketProtoWireV1,
+    pub local_addr: String,
+    pub local_port: u16,
+    pub pid: Option<u32>,
+    pub start_ticks: Option<u64>,
+    pub user: Option<String>,
+    pub comm: Option<String>,
+    pub grove: Option<String>,
+    pub command: Option<String>,
+    pub uid: u32,
+    pub inode: u64,
+}
+
+/// Flat per-process JSONL record for `gauge --procs --jsonl` (`12` fields <= 12).
+///
+/// Carries top-level `pid` and `start_ticks` compatible with `gauge signal --stdin-jsonl`.
+#[tauten::persisted]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProcessJsonlV1 {
+    pub kind: String,
+    pub pid: u32,
+    pub start_ticks: u64,
+    pub ppid: Option<u32>,
+    pub user: String,
+    pub state: TaskStateWireV1,
+    pub comm: String,
+    pub grove: String,
+    pub cpu_bps: Option<u64>,
+    pub rss_kib: u64,
+    pub threads: u32,
+    pub command: String,
 }
 
 /// Input JSONL target record for `gauge signal --stdin-jsonl` (`3` fields <= 12).
@@ -142,6 +191,83 @@ pub fn build_ports_envelope(snap: &SystemSnapshot) -> JsonEnvelope<GaugePortsV1>
         Millis::new(snap.captured_at_unix_ms),
         payload,
     )
+}
+
+/// Build deterministic per-port JSONL records (`gauge --ports --jsonl`).
+#[must_use]
+pub fn build_ports_jsonl_records(snap: &SystemSnapshot) -> Vec<BoundPortJsonlV1> {
+    let by_ref: BTreeMap<ProcessRef, &ProcessRecord> =
+        snap.tasks.processes.iter().map(|r| (r.id, r)).collect();
+    let mut rows: Vec<BoundPortJsonlV1> = snap
+        .tasks
+        .ports
+        .iter()
+        .map(|row| {
+            let owner_rec = row.owner.and_then(|id| by_ref.get(&id).copied());
+            let grove = owner_rec.map(|rec| {
+                sanitize(&assign_group(&rec.cgroup, &snap.tasks.grove_hints).display_name())
+            });
+            BoundPortJsonlV1 {
+                kind: KIND_PORT_RECORD_V1.to_string(),
+                proto: SocketProtoWireV1::from(row.proto),
+                local_addr: sanitize(&row.local_addr),
+                local_port: row.local_port,
+                pid: row.owner.map(|o| o.pid.as_u32()),
+                start_ticks: row.owner.map(|o| o.start_ticks.as_u64()),
+                user: owner_rec.map(|r| sanitize(&r.user)),
+                comm: owner_rec.map(|r| sanitize(&r.comm)),
+                grove,
+                command: owner_rec.map(|r| sanitize(&r.command)),
+                uid: row.uid,
+                inode: row.inode,
+            }
+        })
+        .collect();
+    rows.sort_by(|a, b| {
+        a.local_port
+            .cmp(&b.local_port)
+            .then_with(|| a.proto.cmp(&b.proto))
+            .then_with(|| a.local_addr.cmp(&b.local_addr))
+            .then_with(|| a.inode.cmp(&b.inode))
+    });
+    rows
+}
+
+/// Build deterministic per-process JSONL records (`gauge --procs --jsonl`).
+#[must_use]
+pub fn build_procs_jsonl_records(
+    snap: &SystemSnapshot,
+    computed: &ComputedFrame,
+) -> Vec<ProcessJsonlV1> {
+    let mut rows: Vec<ProcessJsonlV1> = snap
+        .tasks
+        .processes
+        .iter()
+        .map(|p| {
+            let gk = assign_group(&p.cgroup, &snap.tasks.grove_hints);
+            let pr = computed.proc_rates.get(&p.id).copied().unwrap_or_default();
+            ProcessJsonlV1 {
+                kind: KIND_PROC_RECORD_V1.to_string(),
+                pid: p.id.pid.as_u32(),
+                start_ticks: p.id.start_ticks.as_u64(),
+                ppid: p.ppid.map(|v| v.as_u32()),
+                user: sanitize(&p.user),
+                state: project_task_state(p.state),
+                comm: sanitize(&p.comm),
+                grove: sanitize(&gk.display_name()),
+                cpu_bps: pr.cpu_bps,
+                rss_kib: p.mem.rss_bytes / 1024,
+                threads: p.timing.threads,
+                command: sanitize(&p.command),
+            }
+        })
+        .collect();
+    rows.sort_by(|a, b| {
+        a.pid
+            .cmp(&b.pid)
+            .then_with(|| a.start_ticks.cmp(&b.start_ticks))
+    });
+    rows
 }
 
 /// Build the canonical `gauge.signal.v1` JSON envelope from per-target delivery results.

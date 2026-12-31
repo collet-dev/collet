@@ -47,6 +47,11 @@ pub mod stride_flags {
     pub const SELECT_ONE: FlagId = FlagId(38);
     pub const LINE: FlagId = FlagId(39);
     pub const CURSOR: FlagId = FlagId(40);
+    pub const DELIMITER: FlagId = FlagId(41);
+    pub const SHOW: FlagId = FlagId(42);
+    pub const EMIT: FlagId = FlagId(43);
+    pub const READ0: FlagId = FlagId(44);
+    pub const PRINT0: FlagId = FlagId(45);
 
     // init / import / theme
     pub const WITH_Z: FlagId = FlagId(50);
@@ -567,8 +572,8 @@ const PICK_FLAGS: &[FlagSpec] = &[
         "filter",
         None,
         &[],
-        ValueSpec::None,
-        "",
+        ValueSpec::Optional(ValueKind::Text),
+        "QUERY",
         "Non-interactive batch filter mode (no /dev/tty)",
         HelpGroup::Mode,
     ),
@@ -591,6 +596,66 @@ const PICK_FLAGS: &[FlagSpec] = &[
         "<TEXT>",
         "Initial fuzzy filter query",
         HelpGroup::Option,
+    ),
+    fl(
+        stride_flags::JSONL,
+        "jsonl",
+        None,
+        &[],
+        ValueSpec::None,
+        "",
+        "Parse stdin as JSONL records, emitting byte-exact original lines",
+        HelpGroup::Mode,
+    ),
+    fl(
+        stride_flags::DELIMITER,
+        "delimiter",
+        Some('d'),
+        &[],
+        ValueSpec::Required(ValueKind::Text),
+        "<STR>",
+        "Split delimited stdin records by delimiter string",
+        HelpGroup::Mode,
+    ),
+    fl(
+        stride_flags::SHOW,
+        "show",
+        None,
+        &[],
+        ValueSpec::Required(ValueKind::Text),
+        "<FIELDS>",
+        "Comma-separated JSONL field paths or 1-based delimited columns to display/match",
+        HelpGroup::Option,
+    ),
+    fl(
+        stride_flags::EMIT,
+        "emit",
+        None,
+        &[],
+        ValueSpec::Required(ValueKind::Text),
+        "<COLS>",
+        "Comma-separated 1-based delimited columns to emit (or 'all' for full line)",
+        HelpGroup::Option,
+    ),
+    fl(
+        stride_flags::READ0,
+        "read0",
+        None,
+        &[],
+        ValueSpec::None,
+        "",
+        "Split stdin records on NUL (\\0) bytes instead of newlines",
+        HelpGroup::Option,
+    ),
+    fl(
+        stride_flags::PRINT0,
+        "print0",
+        None,
+        &[],
+        ValueSpec::None,
+        "",
+        "Terminate emitted records with NUL (\\0) bytes instead of newlines",
+        HelpGroup::Output,
     ),
     fl(
         stride_flags::HEIGHT,
@@ -1028,10 +1093,10 @@ const STRIDE_SUBCOMMANDS: &[CommandSpec] = &[
     },
     CommandSpec {
         name: "pick",
-        about: "Generic stdin fuzzy choice drawer",
-        usage: &["<cmd> | stride pick [OPTIONS]"],
+        about: "Generic stdin fuzzy choice drawer (lines, JSONL & delimited records)",
+        usage: &["<cmd> | stride pick [OPTIONS] [QUERY...]"],
         flags: PICK_FLAGS,
-        args: &[],
+        args: QUERY_ARGS,
         subcommands: &[],
         examples: &[ExampleSpec {
             cmd: "fd --type f | stride pick --multi",
@@ -1223,7 +1288,7 @@ pub(crate) const STRIDE_COMPLETION_SUBS: &[crate::specs::LiteSub] = &[
     },
     crate::specs::LiteSub {
         name: "pick",
-        about: "Generic stdin fuzzy choice drawer",
+        about: "Generic stdin fuzzy choice drawer (lines, JSONL & delimited records)",
         flag_groups: &[PICK_FLAGS],
     },
     crate::specs::LiteSub {

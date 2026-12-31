@@ -5,3 +5,4 @@ import Collet.Canon
 import Collet.Proc
 import Collet.Diff
 import Collet.Index
+import Collet.Lens

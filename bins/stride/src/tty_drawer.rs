@@ -2,8 +2,8 @@
 //! for `Ctrl-R` history, `zi` jump, and `stride pick` (RFC-0004 §2.2, Issues #20 & #25).
 
 use collet_index::{
-    DrawerAction, DrawerCandidate, DrawerKind, DrawerState, HistoryScopeWire, eval_query,
-    format_duration_ms, render_drawer_grid,
+    DrawerAction, DrawerCandidate, DrawerKind, DrawerState, HistoryScopeWire, PickRecord,
+    eval_query, format_duration_ms, render_drawer_grid,
 };
 use collet_term::{ColorTier, SemanticTokens};
 use collet_tty::TtyGuard;
@@ -70,30 +70,30 @@ pub fn run_jump_drawer(
 
 /// Run the `SurfaceMode::InlineDrawer` for `stride pick` over `/dev/tty`.
 pub fn run_pick_drawer(
-    lines: &[String],
+    records: &[PickRecord],
     initial_query: &str,
     multi: bool,
     opts: DrawerRenderOpts,
 ) -> Result<DrawerOutcome, String> {
     let mut state = DrawerState::new(DrawerKind::Pick { multi }, initial_query);
-    refilter_pick(lines, &mut state);
+    refilter_pick(records, &mut state);
     run_drawer_loop(&mut state, opts, &mut |st| {
-        refilter_pick(lines, st);
+        refilter_pick(records, st);
         Ok(())
     })
 }
 
 /// Pure fuzzy filter for `stride pick` (used interactively and in `--filter` mode).
-pub fn refilter_pick(lines: &[String], state: &mut DrawerState) {
+pub fn refilter_pick(records: &[PickRecord], state: &mut DrawerState) {
     let t0 = monotonic_us();
     let mut ranked: Vec<DrawerCandidate> = Vec::new();
-    for (idx, line) in lines.iter().enumerate() {
-        let Some(m) = eval_query(state.query(), line) else {
+    for rec in records {
+        let Some(m) = eval_query(state.query(), &rec.display) else {
             continue;
         };
         ranked.push(DrawerCandidate {
-            id: u64::try_from(idx).unwrap_or(0),
-            label: line.clone(),
+            id: u64::try_from(rec.index).unwrap_or(0),
+            label: rec.display.clone(),
             meta: String::new(),
             score: m.score,
             positions: m
@@ -105,7 +105,7 @@ pub fn refilter_pick(lines: &[String], state: &mut DrawerState) {
     }
     ranked.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.id.cmp(&b.id)));
     let elapsed_us = monotonic_us().saturating_sub(t0);
-    state.set_items(ranked, lines.len(), elapsed_us);
+    state.set_items(ranked, records.len(), elapsed_us);
 }
 
 fn refilter_history(

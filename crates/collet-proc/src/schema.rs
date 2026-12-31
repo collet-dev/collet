@@ -346,7 +346,7 @@ pub(crate) fn project_group_kind(key: &GroupKey) -> GroupKindWireV1 {
     }
 }
 
-fn project_task_state(state: TaskState) -> TaskStateWireV1 {
+pub(crate) fn project_task_state(state: TaskState) -> TaskStateWireV1 {
     match state {
         TaskState::Running => TaskStateWireV1::Running,
         TaskState::Sleeping => TaskStateWireV1::Sleeping,

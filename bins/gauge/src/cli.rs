@@ -21,6 +21,8 @@ pub enum RunMode {
     SummaryJson,
     Ports,
     PortsJson,
+    PortsJsonl,
+    ProcsJsonl,
     Signal(SignalCliArgs),
     Json,
     Jsonl {
@@ -103,22 +105,30 @@ fn build_signal_config(parsed: &Parsed) -> Result<CliConfig, UsageError> {
 fn resolve_mode(parsed: &Parsed, stdout_is_tty: bool) -> Result<RunMode, UsageError> {
     let summary = parsed.has(gauge_flags::SUMMARY);
     let ports = parsed.has(gauge_flags::PORTS);
+    let procs = parsed.has(gauge_flags::PROCS);
     let json = parsed.has(gauge_flags::JSON);
     let jsonl = parsed.has(gauge_flags::JSONL);
 
-    if jsonl && (summary || ports || json) {
+    if jsonl && (summary || json) {
         return Err(UsageError::with_hint(
             "gauge",
-            "--jsonl cannot be combined with --summary, --ports, or --json",
+            "--jsonl cannot be combined with --summary or --json",
             "see 'gauge --help'.",
         ));
     }
-    if summary && ports {
+    let mode_count = u8::from(summary) + u8::from(ports) + u8::from(procs);
+    if mode_count > 1 {
         return Err(UsageError::with_hint(
             "gauge",
-            "--summary and --ports cannot be combined",
+            "--summary, --ports, and --procs cannot be combined",
             "see 'gauge --help'.",
         ));
+    }
+    if ports && jsonl {
+        return Ok(RunMode::PortsJsonl);
+    }
+    if procs && jsonl {
+        return Ok(RunMode::ProcsJsonl);
     }
     if jsonl {
         return Ok(RunMode::Jsonl {
@@ -141,7 +151,7 @@ fn resolve_mode(parsed: &Parsed, stdout_is_tty: bool) -> Result<RunMode, UsageEr
     if summary {
         return Ok(RunMode::Summary);
     }
-    if json || !stdout_is_tty {
+    if procs || json || !stdout_is_tty {
         return Ok(RunMode::Json);
     }
     Ok(RunMode::Interactive)
@@ -233,6 +243,14 @@ mod tests {
 
         let ports = parse_args(&["--ports".into(), "--json".into()], true).expect("ports json");
         assert_eq!(ports.mode, RunMode::PortsJson);
+
+        let ports_jl =
+            parse_args(&["--ports".into(), "--jsonl".into()], false).expect("ports jsonl");
+        assert_eq!(ports_jl.mode, RunMode::PortsJsonl);
+
+        let procs_jl =
+            parse_args(&["--procs".into(), "--jsonl".into()], false).expect("procs jsonl");
+        assert_eq!(procs_jl.mode, RunMode::ProcsJsonl);
 
         let sig = parse_args(
             &[

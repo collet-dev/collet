@@ -2703,3 +2703,158 @@ fn stride_doctor_json_skip_neutrality_and_theme_adopt_symlink_refusal() {
         serde_json::from_slice(&doc_fail.stdout).expect("valid doctor JSON fail");
     assert_eq!(env_fail["data"]["summary"]["fail"], 1);
 }
+
+#[test]
+fn m8_record_preserving_pick_and_gauge_ports_procs_jsonl_pipeline() {
+    use std::io::Write as _;
+    use std::net::TcpListener;
+    use std::process::{Command, Stdio};
+
+    let gauge = gauge_bin_path();
+    let stride = stride_bin_path();
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind ephemeral tcp port");
+    let local_port = listener.local_addr().expect("local_addr").port();
+    let my_pid = std::process::id();
+
+    // 1. gauge --ports --jsonl emits flat per-port JSONL carrying top-level pid/start_ticks/local_port/comm/grove
+    let ports_out = Command::new(&gauge)
+        .args(["--ports", "--jsonl"])
+        .output()
+        .expect("run gauge --ports --jsonl");
+    assert!(
+        ports_out.status.success(),
+        "gauge --ports --jsonl failed: {}",
+        String::from_utf8_lossy(&ports_out.stderr)
+    );
+    let ports_jsonl = String::from_utf8(ports_out.stdout).expect("utf8 ports jsonl");
+    assert!(
+        ports_jsonl.lines().any(|line| {
+            serde_json::from_str::<serde_json::Value>(line).is_ok_and(|v| {
+                v["kind"] == "gauge.port.v1"
+                    && v["local_port"] == u64::from(local_port)
+                    && v["pid"] == u64::from(my_pid)
+                    && v["start_ticks"].as_u64().is_some()
+            })
+        }),
+        "expected port {local_port} for pid {my_pid} in gauge --ports --jsonl: {ports_jsonl}"
+    );
+
+    // 2. Pipe gauge --ports --jsonl -> stride pick --jsonl --filter <port> --show local_port,comm,grove
+    let mut pick_ports = Command::new(&stride)
+        .args([
+            "pick",
+            "--jsonl",
+            "--show",
+            "local_port,comm,grove",
+            "--filter",
+            &local_port.to_string(),
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("spawn stride pick --jsonl");
+    pick_ports
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(ports_jsonl.as_bytes())
+        .expect("write ports jsonl");
+    let picked_ports_out = pick_ports.wait_with_output().expect("wait pick ports");
+    assert!(picked_ports_out.status.success());
+    let picked_line = String::from_utf8(picked_ports_out.stdout).expect("utf8 picked line");
+    let first_picked = picked_line
+        .lines()
+        .next()
+        .expect("at least one picked port");
+    // Byte-exact original record membership (L-IVa):
+    assert!(
+        ports_jsonl.lines().any(|orig| orig == first_picked),
+        "emitted record must be byte-exact original JSONL line: {first_picked:?}"
+    );
+
+    // 3. Verify gauge signal --stdin-jsonl accepts the picked JSONL record shape seamlessly
+    //    (use tampered start_ticks so 0 signals hit our own test process!).
+    let mut tampered: serde_json::Value =
+        serde_json::from_str(first_picked).expect("valid picked jsonl");
+    tampered["start_ticks"] = serde_json::json!(1u64);
+    let mut sig_child = Command::new(&gauge)
+        .args(["signal", "--stdin-jsonl", "--sig", "TERM", "--json"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("spawn gauge signal --stdin-jsonl");
+    writeln!(sig_child.stdin.take().expect("stdin"), "{tampered}").expect("write target");
+    let sig_out = sig_child.wait_with_output().expect("wait signal");
+    let sig_val: serde_json::Value =
+        serde_json::from_slice(&sig_out.stdout).expect("valid gauge.signal.v1");
+    assert_eq!(sig_val["kind"], "gauge.signal.v1");
+    assert_eq!(sig_val["data"]["results"][0]["pid"], u64::from(my_pid));
+    assert_eq!(sig_val["data"]["results"][0]["status"], "gone");
+    drop(listener);
+
+    // 4. gauge --procs --jsonl emits per-process JSONL with top-level pid & start_ticks
+    let procs_out = Command::new(&gauge)
+        .args(["--procs", "--jsonl"])
+        .output()
+        .expect("run gauge --procs --jsonl");
+    assert!(procs_out.status.success());
+    let procs_jsonl = String::from_utf8(procs_out.stdout).expect("utf8 procs jsonl");
+    assert!(
+        procs_jsonl.lines().any(|line| {
+            serde_json::from_str::<serde_json::Value>(line).is_ok_and(|v| {
+                v["kind"] == "gauge.proc.v1"
+                    && v["pid"] == u64::from(my_pid)
+                    && v["start_ticks"].as_u64().is_some()
+                    && v["comm"].as_str().is_some()
+            })
+        }),
+        "expected self pid {my_pid} in gauge --procs --jsonl"
+    );
+
+    // 5. stride pick --delimiter=$'\t' --show 1,2 --emit 1 (L-IVb)
+    let mut delim_pick = Command::new(&stride)
+        .args([
+            "pick",
+            "--delimiter",
+            "\t",
+            "--show",
+            "1,2",
+            "--emit",
+            "1",
+            "--filter",
+            "feature",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("spawn delim pick");
+    delim_pick
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(b"abc111\tFix crash\textra\ndef222\tAdd feature\textra\n")
+        .expect("write delim");
+    let delim_out = delim_pick.wait_with_output().expect("wait delim pick");
+    assert!(delim_out.status.success());
+    assert_eq!(
+        String::from_utf8(delim_out.stdout).expect("utf8"),
+        "def222\n"
+    );
+
+    // 6. stride pick --read0 --print0 preserves records containing embedded newlines
+    let mut nul_pick = Command::new(&stride)
+        .args(["pick", "--read0", "--print0", "--filter", "weird"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("spawn read0/print0 pick");
+    nul_pick
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(b"normal.txt\0weird\nname.txt\0other.rs\0")
+        .expect("write read0");
+    let nul_out = nul_pick.wait_with_output().expect("wait nul pick");
+    assert!(nul_out.status.success());
+    assert_eq!(nul_out.stdout, b"weird\nname.txt\0");
+}

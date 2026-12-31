@@ -21,6 +21,7 @@ pub mod editor_view;
 pub mod frecency;
 pub mod fuzzy;
 pub mod hash;
+pub mod pick_record;
 pub mod prefix;
 pub mod prompt;
 pub mod prompt_grid;
@@ -62,6 +63,11 @@ pub use fuzzy::{
     score_single, smart_case_byte_eq, subsequence_window,
 };
 pub use hash::{blake3_128_bytes, blake3_128_pair};
+pub use pick_record::{
+    PickInputMode, PickRecord, build_pick_records, emit_selected_records, format_emitted_record,
+    parse_col_list, parse_emit_cols, parse_show_fields, project_cols, project_record,
+    resolve_json_field, select_projected, select_records, split_input_records,
+};
 pub use prefix::{
     IndexSnapshotView, PrefixEntry, PrefixEntryRef, SNAPSHOT_MAGIC, SNAPSHOT_VERSION, SnapshotIter,
     encode_snapshot, suggest_from_entries,

@@ -1,13 +1,14 @@
 //! Command execution handlers for `stride` subcommands (RFC-0004 §6, Issue #20).
 
-use std::io::{self, BufRead, Read, Write};
+use std::io::{self, Read, Write};
 
 use collet_cli::ColorChoice;
 use collet_index::{
-    DrawerKind, DrawerState, PickItemWire, PickReportWire, PromptBudgetCols, PromptContextWire,
-    PromptInputs, PromptLayout, PromptStyleOpts, PromptTelemetryWire, build_history_envelope,
-    build_history_item_envelope, build_jump_envelope, build_pick_envelope, build_prompt_envelope,
-    fit_prompt,
+    DrawerKind, DrawerState, PickItemWire, PickRecord, PickReportWire, PromptBudgetCols,
+    PromptContextWire, PromptInputs, PromptLayout, PromptStyleOpts, PromptTelemetryWire,
+    build_history_envelope, build_history_item_envelope, build_jump_envelope, build_pick_envelope,
+    build_pick_records, build_prompt_envelope, emit_selected_records, fit_prompt,
+    format_emitted_record, split_input_records,
 };
 use collet_schema::{EXIT_NEGATIVE, EXIT_OK, EXIT_SIGINT, to_canonical_json};
 use collet_term::{ColorTier, PaletteId, SemanticTokens, TermCaps, TermEnv};
@@ -324,13 +325,14 @@ pub fn run_import(
 const MAX_PICK_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_PICK_LINES: usize = 200_000;
 
-/// Execute `stride pick [--multi] [--json] [--query Q]` (choice morphism `χ`, Issue #25).
+/// Execute `stride pick [--multi] [--json] [--query Q]` (choice morphism `χ`, Issue #25 & #44).
 pub fn run_pick(env_snap: &StartupEnv, cfg: &PickArgs, clock: StrideClock) -> Result<i32, String> {
-    let lines = read_pick_stdin()?;
-    let total_input = u32::try_from(lines.len()).unwrap_or(u32::MAX);
+    let raw_lines = read_pick_stdin(cfg.record.read0)?;
+    let records = build_pick_records(raw_lines, &cfg.record.mode);
+    let total_input = u32::try_from(records.len()).unwrap_or(u32::MAX);
     let now_ms = clock.now_unix_ms();
 
-    let (outcome, user_cancelled) = if lines.is_empty() {
+    let (outcome, user_cancelled) = if records.is_empty() {
         (
             DrawerOutcome {
                 selected: Vec::new(),
@@ -342,7 +344,7 @@ pub fn run_pick(env_snap: &StartupEnv, cfg: &PickArgs, clock: StrideClock) -> Re
         )
     } else if cfg.filter_only {
         let mut st = DrawerState::new(DrawerKind::Pick { multi: cfg.multi }, &cfg.query);
-        refilter_pick(&lines, &mut st);
+        refilter_pick(&records, &mut st);
         let cancelled = st.items.is_empty();
         let final_query = st.query().to_string();
         (
@@ -356,7 +358,7 @@ pub fn run_pick(env_snap: &StartupEnv, cfg: &PickArgs, clock: StrideClock) -> Re
         )
     } else {
         let mut preview = DrawerState::new(DrawerKind::Pick { multi: cfg.multi }, &cfg.query);
-        refilter_pick(&lines, &mut preview);
+        refilter_pick(&records, &mut preview);
         if cfg.select_one && preview.items.len() == 1 {
             let final_query = preview.query().to_string();
             (
@@ -371,7 +373,7 @@ pub fn run_pick(env_snap: &StartupEnv, cfg: &PickArgs, clock: StrideClock) -> Re
         } else {
             let (tokens, tier) = resolve_theme(env_snap, cfg.palette, cfg.color, cfg.no_color);
             let out = run_pick_drawer(
-                &lines,
+                &records,
                 &cfg.query,
                 cfg.multi,
                 DrawerRenderOpts {
@@ -385,27 +387,22 @@ pub fn run_pick(env_snap: &StartupEnv, cfg: &PickArgs, clock: StrideClock) -> Re
         }
     };
 
-    emit_pick_output(cfg, total_input, &outcome, user_cancelled, now_ms)
+    emit_pick_output(cfg, &records, total_input, &outcome, user_cancelled, now_ms)
 }
 
-fn read_pick_stdin() -> Result<Vec<String>, String> {
+fn read_pick_stdin(read0: bool) -> Result<Vec<String>, String> {
     let stdin = io::stdin();
-    let limited = stdin.lock().take(MAX_PICK_BYTES);
-    let mut lines = Vec::new();
-    for line_res in limited.lines() {
-        if lines.len() >= MAX_PICK_LINES {
-            break;
-        }
-        let line = line_res.map_err(|e| format!("read stdin failed: {e}"))?;
-        if !line.is_empty() {
-            lines.push(line);
-        }
-    }
-    Ok(lines)
+    let mut limited = stdin.lock().take(MAX_PICK_BYTES);
+    let mut buf = Vec::new();
+    limited
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("read stdin failed: {e}"))?;
+    Ok(split_input_records(&buf, read0, MAX_PICK_LINES))
 }
 
 fn emit_pick_output(
     cfg: &PickArgs,
+    records: &[PickRecord],
     total_input: u32,
     outcome: &DrawerOutcome,
     user_cancelled: bool,
@@ -416,10 +413,17 @@ fn emit_pick_output(
         let selected: Vec<PickItemWire> = outcome
             .selected
             .iter()
-            .map(|c| PickItemWire {
-                index: u32::try_from(c.id).unwrap_or(0),
-                score: c.score,
-                line: c.label.clone(),
+            .map(|c| {
+                let idx = usize::try_from(c.id).unwrap_or(usize::MAX);
+                let line = records.get(idx).map_or_else(
+                    || c.label.clone(),
+                    |r| format_emitted_record(&r.raw, &cfg.record.mode),
+                );
+                PickItemWire {
+                    index: u32::try_from(c.id).unwrap_or(0),
+                    score: c.score,
+                    line,
+                }
             })
             .collect();
         let report = PickReportWire {
@@ -433,8 +437,15 @@ fn emit_pick_output(
         let text = to_canonical_json(&env_json).map_err(|e| e.to_string())?;
         writeln!(out, "{text}").map_err(|e| e.to_string())?;
     } else if !outcome.cancelled {
-        for item in &outcome.selected {
-            writeln!(out, "{}", item.label).map_err(|e| e.to_string())?;
+        let chosen: Vec<usize> = outcome
+            .selected
+            .iter()
+            .filter_map(|c| usize::try_from(c.id).ok())
+            .collect();
+        let emitted = emit_selected_records(records, &cfg.record.mode, &chosen);
+        let term = if cfg.record.print0 { "\0" } else { "\n" };
+        for item in emitted {
+            write!(out, "{item}{term}").map_err(|e| e.to_string())?;
         }
     }
     if user_cancelled {

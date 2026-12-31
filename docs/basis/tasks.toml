@@ -23,7 +23,7 @@ name = "Signal the process holding a port inside a pipeline"
 start_carrier = "KernelPort"
 goal_carrier = "PipelineSignalApplied"
 max_k = 3
-expected_m7_pass = false
+expected_m7_pass = true
 expected_m9_pass = true
 chain = ["gauge.ports_jsonl", "stride.pick_ports", "gauge.signal_stdin"]
 
@@ -145,7 +145,7 @@ name = "Pick a commit from history and view its diff"
 start_carrier = "GitHistory"
 goal_carrier = "CommitDiffView"
 max_k = 3
-expected_m7_pass = false
+expected_m7_pass = true
 expected_m9_pass = true
 chain = ["git.log_jsonl", "stride.pick_commit_record", "seam.show_commit_range"]
 

@@ -16,10 +16,11 @@ use std::process::ExitCode;
 
 use collet_cli::{GAUGE_SPEC, render_help_path, render_version, resolve_env_theme};
 use collet_proc::{
-    GaugeState, build_ports_envelope, build_snapshot_envelope, build_summary_envelope,
-    compute_frame, format_ports_plain, format_summary,
+    GaugeState, build_ports_envelope, build_ports_jsonl_records, build_procs_jsonl_records,
+    build_snapshot_envelope, build_summary_envelope, compute_frame, format_ports_plain,
+    format_summary,
 };
-use collet_schema::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE, to_canonical_json};
+use collet_schema::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE, to_canonical_json, to_jsonl_line};
 use collet_term::{ColorTier, SemanticTokens, TermCaps, TermEnv};
 use rustix::fs::{Mode, OFlags, open};
 
@@ -50,6 +51,63 @@ fn open_dir_cap(path: &str) -> io::Result<OwnedFd> {
     .map_err(io::Error::from)
 }
 
+fn format_one_shot_output(
+    cfg: &CliConfig,
+    curr: &collet_proc::SystemSnapshot,
+    computed: &collet_proc::ComputedFrame,
+    user_hz: u64,
+    color_tier: ColorTier,
+    tokens: &SemanticTokens,
+) -> io::Result<String> {
+    let map_err =
+        |e: collet_schema::SchemaError| io::Error::new(io::ErrorKind::InvalidData, e.to_string());
+    match cfg.mode {
+        RunMode::Summary => Ok(format_summary(
+            curr,
+            computed,
+            color_tier,
+            tokens,
+            cfg.verbose,
+        )),
+        RunMode::Ports => Ok(format_ports_plain(curr, color_tier, tokens)),
+        RunMode::PortsJson => {
+            let mut j = to_canonical_json(&build_ports_envelope(curr)).map_err(map_err)?;
+            j.push('\n');
+            Ok(j)
+        }
+        RunMode::PortsJsonl => {
+            let mut out = String::new();
+            for rec in build_ports_jsonl_records(curr) {
+                out.push_str(&to_jsonl_line(&rec).map_err(map_err)?);
+            }
+            Ok(out)
+        }
+        RunMode::ProcsJsonl => {
+            let grove_name = cfg.view.grove_filter.as_ref().map(|g| g.display_name());
+            let mut out = String::new();
+            for rec in build_procs_jsonl_records(curr, computed) {
+                if grove_name.as_deref().is_none_or(|w| rec.grove == w) {
+                    out.push_str(&to_jsonl_line(&rec).map_err(map_err)?);
+                }
+            }
+            Ok(out)
+        }
+        RunMode::SummaryJson => {
+            let mut j =
+                to_canonical_json(&build_summary_envelope(curr, computed)).map_err(map_err)?;
+            j.push('\n');
+            Ok(j)
+        }
+        RunMode::Json => {
+            let mut j = to_canonical_json(&build_snapshot_envelope(curr, computed, user_hz))
+                .map_err(map_err)?;
+            j.push('\n');
+            Ok(j)
+        }
+        _ => Ok(String::new()),
+    }
+}
+
 fn run_one_shot(
     cfg: &CliConfig,
     scanner: &mut ProcScanner,
@@ -57,9 +115,13 @@ fn run_one_shot(
     color_tier: ColorTier,
     tokens: &SemanticTokens,
 ) -> io::Result<()> {
-    let is_ports = matches!(cfg.mode, RunMode::Ports | RunMode::PortsJson);
+    let is_ports = matches!(
+        cfg.mode,
+        RunMode::Ports | RunMode::PortsJson | RunMode::PortsJsonl
+    );
+    let is_procs_jsonl = matches!(cfg.mode, RunMode::ProcsJsonl);
     let is_summary = matches!(cfg.mode, RunMode::Summary | RunMode::SummaryJson);
-    let default_ms = if is_ports {
+    let default_ms = if is_ports || is_procs_jsonl {
         0
     } else if is_summary {
         25
@@ -105,32 +167,8 @@ fn run_one_shot(
     };
 
     let computed = compute_frame(prev.as_ref(), &curr, scanner.user_hz());
-    let output = match cfg.mode {
-        RunMode::Summary => format_summary(&curr, &computed, color_tier, tokens, cfg.verbose),
-        RunMode::Ports => format_ports_plain(&curr, color_tier, tokens),
-        RunMode::PortsJson => {
-            let env = build_ports_envelope(&curr);
-            let mut j = to_canonical_json(&env)
-                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
-            j.push('\n');
-            j
-        }
-        RunMode::SummaryJson => {
-            let env = build_summary_envelope(&curr, &computed);
-            let mut j = to_canonical_json(&env)
-                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
-            j.push('\n');
-            j
-        }
-        RunMode::Json => {
-            let env = build_snapshot_envelope(&curr, &computed, scanner.user_hz());
-            let mut j = to_canonical_json(&env)
-                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
-            j.push('\n');
-            j
-        }
-        _ => String::new(),
-    };
+    let output =
+        format_one_shot_output(cfg, &curr, &computed, scanner.user_hz(), color_tier, tokens)?;
     let _ = write_stdout_epipe_safe(output.as_bytes())?;
     Ok(())
 }
@@ -256,6 +294,8 @@ fn main() -> ExitCode {
         | RunMode::SummaryJson
         | RunMode::Ports
         | RunMode::PortsJson
+        | RunMode::PortsJsonl
+        | RunMode::ProcsJsonl
         | RunMode::Json => run_one_shot(&cfg, &mut scanner, clock, color_tier, &tokens),
         RunMode::Jsonl { interval_ms, count } => run_jsonl(
             &mut scanner,

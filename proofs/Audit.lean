@@ -133,6 +133,10 @@ private def auditedTheorems : List Name := [
   `Collet.Index.editor_undo_restores_text_and_cursor,
   `Collet.Index.completeness_unclosed_quote_incomplete,
   `Collet.Index.completeness_compound_balance,
+  -- Collet.Lens (RFC-0010 Laws L-IVa, L-IVb)
+  `Collet.Lens.selectRecords_membership,
+  `Collet.Lens.projectCols_sound,
+  `Collet.Lens.selectProjected_sound,
 ]
 
 private def refinementTheorems : List Name := [
@@ -411,6 +415,16 @@ private def colletSpecs : List ClaimSpec := [
       `Collet.Index.completeness_compound_balance,
     ],
     mutants := ["M_IDX_06-single-quote-escape"] },
+  -- Collet.Lens (RFC-0010 Laws L-IVa, L-IVb calibration)
+  { fn := `Collet.Lens.selectRecordsAux,
+    theorems := [`Collet.Lens.selectRecords_membership],
+    mutants := ["lens-select-records"] },
+  { fn := `Collet.Lens.projectCols,
+    theorems := [`Collet.Lens.projectCols_sound],
+    mutants := ["lens-project-cols"] },
+  { fn := `Collet.Lens.selectProjected,
+    theorems := [`Collet.Lens.selectProjected_sound],
+    mutants := ["lens-select-projected"] },
 ]
 
 run_cmd runCalibration `Collet `Collet colletSpecs

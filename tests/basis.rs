@@ -446,10 +446,10 @@ fn basis_b2_tier1_cardinality_borrowed_giants_and_closure_audit() {
             &tools,
             &ops,
             MilestoneStatus::Shipped,
-            None,
+            Some("stride"),
         ),
         None,
-        "BFS must reject C1-violating cut.scrape_commit_hash at M7"
+        "BFS must reject C1-violating cut.scrape_commit_hash even when stride is excluded"
     );
     assert_eq!(
         bfs_shortest_path(
@@ -562,8 +562,8 @@ fn basis_b2_bfs_reachability_proves_18_at_m7_and_26_at_m9() {
     }
 
     assert_eq!(
-        m7_pass_count, 18,
-        "expected exactly 18 BFS-reachable tasks at M7"
+        m7_pass_count, 20,
+        "expected exactly 20 BFS-reachable shipped tasks (M8 Phase A #44)"
     );
     assert_eq!(
         m9_pass_count, 26,

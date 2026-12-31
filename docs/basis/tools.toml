@@ -283,7 +283,7 @@ tool = "gauge"
 command = "gauge --ports --jsonl"
 input = "KernelPort"
 output = "Jsonl<ports>"
-status = "planned_m8"
+status = "shipped"
 plane = "M"
 effect = "read_only"
 scrapes_structured_prose = false
@@ -580,10 +580,10 @@ audited_loc_extractor = false
 [[operator]]
 id = "stride.pick_ports"
 tool = "stride"
-command = "stride pick --record"
+command = "stride pick --jsonl --show local_port,comm,grove"
 input = "Jsonl<ports>"
 output = "SignalTarget"
-status = "planned_m8"
+status = "shipped"
 plane = "H"
 effect = "reified"
 scrapes_structured_prose = false
@@ -594,10 +594,10 @@ audited_loc_extractor = false
 [[operator]]
 id = "stride.pick_commit_record"
 tool = "stride"
-command = "stride pick --record --emit hash"
+command = "stride pick --delimiter=$'\\t' --show 1,2,3,4 --emit 1"
 input = "CommitList"
 output = "CommitRef"
-status = "planned_m8"
+status = "shipped"
 plane = "H"
 effect = "reified"
 scrapes_structured_prose = false

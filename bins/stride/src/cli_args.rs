@@ -4,7 +4,10 @@
 use std::path::PathBuf;
 
 use collet_cli::{ColorChoice, ParseAction, Parsed, STRIDE_SPEC, UsageError, parse, stride_flags};
-use collet_index::{HistoryScopeWire, PromptStyle};
+use collet_index::{
+    HistoryScopeWire, PickInputMode, PromptStyle, parse_col_list, parse_emit_cols,
+    parse_show_fields,
+};
 use collet_term::PaletteId;
 
 use crate::cmd_theme::ThemeCmd;
@@ -112,7 +115,15 @@ pub struct InitArgs {
     pub cd_cmd: Option<String>,
 }
 
-/// Generic fuzzy stdin picker options (`9` fields <= 12).
+/// Record-preserving input/output configuration for `stride pick` (`3` fields <= 12).
+#[derive(Debug, Clone, Default)]
+pub struct PickRecordArgs {
+    pub mode: PickInputMode,
+    pub read0: bool,
+    pub print0: bool,
+}
+
+/// Generic fuzzy stdin picker options (`10` fields <= 12).
 #[derive(Debug, Clone)]
 pub struct PickArgs {
     pub multi: bool,
@@ -121,6 +132,7 @@ pub struct PickArgs {
     pub height: u16,
     pub filter_only: bool,
     pub select_one: bool,
+    pub record: PickRecordArgs,
     pub palette: Option<PaletteId>,
     pub color: ColorChoice,
     pub no_color: bool,
@@ -191,7 +203,7 @@ pub fn parse_stride_args(args: &[String]) -> Result<StrideCmd, UsageError> {
         Some("record") => Ok(StrideCmd::Record(build_hook(&parsed)?)),
         Some("history" | "search") => Ok(StrideCmd::History(build_history(&parsed)?)),
         Some("jump") => Ok(StrideCmd::Jump(build_jump(&parsed)?)),
-        Some("pick") => Ok(StrideCmd::Pick(build_pick(&parsed))),
+        Some("pick") => Ok(StrideCmd::Pick(build_pick(&parsed)?)),
         Some("complete") => Ok(StrideCmd::Complete(build_complete(&parsed))),
         Some("theme") => Ok(StrideCmd::Theme(build_theme(&parsed)?)),
         Some("doctor") => Ok(StrideCmd::Doctor(build_doctor(&parsed))),
@@ -345,18 +357,80 @@ fn build_jump(parsed: &Parsed) -> Result<JumpCmd, UsageError> {
     }
 }
 
-fn build_pick(parsed: &Parsed) -> PickArgs {
-    PickArgs {
+fn pick_usage_err(msg: &str) -> UsageError {
+    UsageError::with_hint("stride", msg, "see 'stride pick --help'.")
+}
+
+fn build_pick_mode(parsed: &Parsed) -> Result<PickInputMode, UsageError> {
+    let is_jsonl = parsed.has(stride_flags::JSONL);
+    let delim_opt = parsed.value(stride_flags::DELIMITER);
+    let show_opt = parsed.value(stride_flags::SHOW);
+    let emit_opt = parsed.value(stride_flags::EMIT);
+
+    if is_jsonl && delim_opt.is_some() {
+        return Err(pick_usage_err("--jsonl and --delimiter cannot be combined"));
+    }
+    if is_jsonl {
+        if emit_opt.is_some() {
+            return Err(pick_usage_err(
+                "--emit is only valid with --delimiter (JSONL always preserves full records)",
+            ));
+        }
+        let show_fields = show_opt.map_or_else(Vec::new, parse_show_fields);
+        return Ok(PickInputMode::Jsonl { show_fields });
+    }
+    if let Some(delimiter) = delim_opt {
+        let show_cols = show_opt
+            .map(|s| parse_col_list(s).map_err(|e| UsageError::new("stride", e)))
+            .transpose()?
+            .unwrap_or_default();
+        let emit_cols = emit_opt
+            .map(|s| parse_emit_cols(s).map_err(|e| UsageError::new("stride", e)))
+            .transpose()?
+            .flatten();
+        return Ok(PickInputMode::Delimited {
+            delimiter: delimiter.to_string(),
+            show_cols,
+            emit_cols,
+        });
+    }
+    if emit_opt.is_some() || show_opt.is_some() {
+        return Err(pick_usage_err(
+            "--show and --emit require either --jsonl or --delimiter <STR>",
+        ));
+    }
+    Ok(PickInputMode::Lines)
+}
+
+fn build_pick(parsed: &Parsed) -> Result<PickArgs, UsageError> {
+    let mode = build_pick_mode(parsed)?;
+    let mut query = parsed
+        .value(stride_flags::QUERY)
+        .or_else(|| parsed.value(stride_flags::FILTER))
+        .unwrap_or("")
+        .to_string();
+    for pos in parsed.positionals() {
+        if !query.is_empty() {
+            query.push(' ');
+        }
+        query.push_str(pos);
+    }
+    Ok(PickArgs {
         multi: parsed.has(stride_flags::MULTI),
         json: parsed.has(stride_flags::JSON),
-        query: parsed.value(stride_flags::QUERY).unwrap_or("").to_string(),
+        query,
         height: parsed.u16_val(stride_flags::HEIGHT).unwrap_or(10),
         filter_only: parsed.has(stride_flags::FILTER),
         select_one: parsed.has(stride_flags::SELECT_ONE),
+        record: PickRecordArgs {
+            mode,
+            read0: parsed.has(stride_flags::READ0),
+            print0: parsed.has(stride_flags::PRINT0),
+        },
         palette: flag_palette(parsed),
         color: color_choice(parsed),
         no_color: parsed.has(stride_flags::NO_COLOR),
-    }
+    })
 }
 
 fn build_complete(parsed: &Parsed) -> CompleteArgs {

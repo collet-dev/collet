@@ -77,6 +77,35 @@ fn deliver_one(
     }
 }
 
+fn parse_signal_target_line(trimmed: &str) -> io::Result<SignalTargetWireV1> {
+    let val: serde_json::Value = serde_json::from_str(trimmed).map_err(|e| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("invalid JSONL signal target: {e}"),
+        )
+    })?;
+    if val.get("pid").is_some() {
+        return serde_json::from_value::<SignalTargetWireV1>(val).map_err(|e| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("invalid JSONL signal target: {e}"),
+            )
+        });
+    }
+    if let Some(inner) = val.get("data") {
+        return serde_json::from_value::<SignalTargetWireV1>(inner.clone()).map_err(|e| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("invalid envelope JSONL signal target: {e}"),
+            )
+        });
+    }
+    Err(io::Error::new(
+        io::ErrorKind::InvalidData,
+        "invalid JSONL signal target: missing pid/start_ticks",
+    ))
+}
+
 fn collect_targets(cfg: SignalCliArgs) -> io::Result<Vec<(u32, u64, SignalKind)>> {
     if !cfg.stdin_jsonl {
         let pid = cfg.pid.unwrap_or(0);
@@ -91,12 +120,7 @@ fn collect_targets(cfg: SignalCliArgs) -> io::Result<Vec<(u32, u64, SignalKind)>
         if trimmed.is_empty() {
             continue;
         }
-        let parsed: SignalTargetWireV1 = serde_json::from_str(trimmed).map_err(|e| {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("invalid JSONL signal target: {e}"),
-            )
-        })?;
+        let parsed = parse_signal_target_line(trimmed)?;
         let sig = match parsed.sig.as_deref() {
             Some(name) => SignalKind::from_name(name).ok_or_else(|| {
                 io::Error::new(
@@ -145,4 +169,24 @@ pub fn run_signal_cmd(
     };
     let _ = write_stdout_epipe_safe(output.as_bytes())?;
     Ok(if any_failed { EXIT_FAILURE } else { EXIT_OK })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_signal_target_accepts_flat_and_envelope_jsonl() {
+        let flat = r#"{"kind":"gauge.port.v1","local_port":8080,"pid":4242,"start_ticks":987654,"comm":"node","grove":"host"}"#;
+        let t1 = parse_signal_target_line(flat).expect("flat port jsonl");
+        assert_eq!(t1.pid, 4242);
+        assert_eq!(t1.start_ticks, 987654);
+        assert_eq!(t1.sig, None);
+
+        let wrapped = r#"{"schema_version":1,"tool":"gauge","kind":"gauge.port.v1","data":{"pid":5150,"start_ticks":112233,"sig":"INT"}}"#;
+        let t2 = parse_signal_target_line(wrapped).expect("envelope jsonl");
+        assert_eq!(t2.pid, 5150);
+        assert_eq!(t2.start_ticks, 112233);
+        assert_eq!(t2.sig.as_deref(), Some("INT"));
+    }
 }

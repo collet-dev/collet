@@ -635,6 +635,22 @@ def main (args : List String) : IO UInt32 := do
     let final := ops.foldl Collet.Canon.fieldStep init
     IO.println s!"{formatNatCsv final.chars}|{final.cursor}"
     return 0
+  | "lens" :: "select-records" :: chosenCsv :: inputArgs =>
+    let inputs := inputArgs.map fun s => String.ofList (parseCodepoints s)
+    let chosen := parseNatCsv chosenCsv
+    let out := Collet.Lens.selectRecords inputs chosen
+    let encoded := out.map fun s => formatCodepoints s.toList
+    IO.println (if encoded.isEmpty then "-" else String.intercalate ";" encoded)
+    return 0
+  | "lens" :: "select-projected" :: delimCsv :: colsCsv :: chosenCsv :: inputArgs =>
+    let delim := String.ofList (parseCodepoints delimCsv)
+    let cols := parseNatCsv colsCsv
+    let chosen := parseNatCsv chosenCsv
+    let inputs := inputArgs.map fun s => String.ofList (parseCodepoints s)
+    let out := Collet.Lens.selectProjected inputs delim cols chosen
+    let encoded := out.map fun s => formatCodepoints s.toList
+    IO.println (if encoded.isEmpty then "-" else String.intercalate ";" encoded)
+    return 0
   | _ =>
-    IO.eprintln "usage: collet-calc <ping|term|tui|draw|canon|proc|diff|index> ..."
+    IO.eprintln "usage: collet-calc <ping|term|tui|draw|canon|proc|diff|index|lens> ..."
     return 2

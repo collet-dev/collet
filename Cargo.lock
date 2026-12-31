@@ -172,6 +172,7 @@ dependencies = [
  "collet-term",
  "collet-tui",
  "serde",
+ "serde_json",
  "tauten",
  "unicode-segmentation",
 ]

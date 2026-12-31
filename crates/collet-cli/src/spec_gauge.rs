@@ -12,6 +12,7 @@ pub mod gauge_flags {
 
     pub const SUMMARY: FlagId = FlagId(1);
     pub const PORTS: FlagId = FlagId(2);
+    pub const PROCS: FlagId = FlagId(20);
     pub const JSON: FlagId = FlagId(3);
     pub const JSONL: FlagId = FlagId(4);
     pub const SAMPLE_MS: FlagId = FlagId(5);
@@ -195,6 +196,16 @@ const GAUGE_FLAGS: &[FlagSpec] = &[
         value: ValueSpec::None,
         value_name: "",
         help: "One-shot listening TCP / bound UDP port table with owning ProcessRef",
+        group: HelpGroup::Mode,
+    },
+    FlagSpec {
+        id: gauge_flags::PROCS,
+        long: "procs",
+        short: None,
+        aliases: &[],
+        value: ValueSpec::None,
+        value_name: "",
+        help: "One-shot process list (pair with --jsonl for per-process JSONL records)",
         group: HelpGroup::Mode,
     },
     FlagSpec {
@@ -391,7 +402,8 @@ pub const GAUGE_SPEC: CommandSpec = CommandSpec {
     usage: &[
         "gauge [OPTIONS]",
         "gauge --summary [--json] [--sample-ms <MS>]",
-        "gauge --ports [--json]",
+        "gauge --ports [--json | --jsonl]",
+        "gauge --procs --jsonl [--sample-ms <MS>]",
         "gauge signal --pid <PID> --start-ticks <TICKS> [--sig <SIGNAL>] [--json]",
     ],
     flags: GAUGE_FLAGS,

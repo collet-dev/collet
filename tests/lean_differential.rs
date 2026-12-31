@@ -16,7 +16,8 @@ use collet_index::{
     Completeness, F_MAX_Q16, GIT_STATUS_MODIFIED, GitPromptWire, HALF_LIFE_MS, IncompleteReason,
     KeymapMode, LineEditor, PersistDecision, PromptBudgetCols, PromptContextWire, PromptInputs,
     PromptLayout, PromptStyle, PromptStyleOpts, UndoCapacity, check_completeness, decay_frecency,
-    decay_q16, decide_persist, fit_prompt, score_single, step_frecency,
+    decay_q16, decide_persist, fit_prompt, score_single, select_projected, select_records,
+    step_frecency,
 };
 use collet_proc::{
     AttrProc, CgroupPath, ContainerRuntime, CoreCount, CoreTicks, GroupKey, GroveHint,
@@ -2125,4 +2126,65 @@ fn diff_canon_unwind_and_line_field_match_lean_oracle() {
         format!("{}|{rust_cursor_chars}", encode_nats(&rust_chars)),
         lean_field
     );
+}
+
+#[test]
+fn diff_lens_select_records_and_projected_match_lean_oracle() {
+    let inputs: Vec<String> = vec![
+        r#"{"local_port":8080,"comm":"node","pid":101,"start_ticks":1001}"#.to_string(),
+        r#"{"local_port":5432,"comm":"postgres","pid":202,"start_ticks":2002}"#.to_string(),
+        "a1b2c3\t2 days ago\tAlice\tFix parser".to_string(),
+        "d4e5f6\t1 hour ago\tBob\tAdd lenses".to_string(),
+    ];
+    let chosen_cases: &[&[usize]] = &[&[], &[0], &[3, 1], &[2, 2, 99, 0], &[0, 1, 2, 3]];
+
+    for &chosen in chosen_cases {
+        let rust_recs = select_records(&inputs, chosen);
+        let mut args = vec!["lens".into(), "select-records".into(), encode_nats(chosen)];
+        for rec in &inputs {
+            args.push(encode_codepoints(rec));
+        }
+        let lean_raw = run_oracle(&args);
+        let lean_recs: Vec<String> = if lean_raw == "-" {
+            Vec::new()
+        } else {
+            lean_raw.split(';').map(decode_codepoints).collect()
+        };
+        assert_eq!(rust_recs, lean_recs, "L-IVa mismatch for chosen={chosen:?}");
+        assert!(rust_recs.len() <= inputs.len());
+        for r in &rust_recs {
+            assert!(inputs.contains(r));
+        }
+    }
+
+    let delim_cases: &[(&str, &[usize], &[usize])] = &[
+        ("\t", &[1], &[3, 2]),
+        ("\t", &[1, 4], &[2, 3, 99]),
+        ("\t", &[0, 99, 1, 3], &[2]),
+        (",", &[2, 1], &[0, 1]),
+        ("", &[1], &[2]),
+    ];
+    for &(delim, cols, chosen) in delim_cases {
+        let rust_proj = select_projected(&inputs, delim, cols, chosen);
+        let mut args = vec![
+            "lens".into(),
+            "select-projected".into(),
+            encode_codepoints(delim),
+            encode_nats(cols),
+            encode_nats(chosen),
+        ];
+        for rec in &inputs {
+            args.push(encode_codepoints(rec));
+        }
+        let lean_raw = run_oracle(&args);
+        let lean_proj: Vec<String> = if lean_raw == "-" {
+            Vec::new()
+        } else {
+            lean_raw.split(';').map(decode_codepoints).collect()
+        };
+        assert_eq!(
+            rust_proj, lean_proj,
+            "L-IVb mismatch for delim={delim:?}, cols={cols:?}, chosen={chosen:?}"
+        );
+    }
 }
