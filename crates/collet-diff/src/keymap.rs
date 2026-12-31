@@ -19,6 +19,7 @@ pub const MODE_PICK_HUNK: u8 = 2;
 pub const MODE_HEX: u8 = 3;
 pub const MODE_JSON: u8 = 4;
 pub const MODE_PLAIN: u8 = 5;
+pub const MODE_LOCATIONS: u8 = 6;
 
 const M_SPLIT: u8 = mode_bit(MODE_DIFF_SPLIT);
 const M_UNIFIED: u8 = mode_bit(MODE_DIFF_UNIFIED);
@@ -26,7 +27,8 @@ const M_PICK: u8 = mode_bit(MODE_PICK_HUNK);
 const M_HEX: u8 = mode_bit(MODE_HEX);
 const M_JSON: u8 = mode_bit(MODE_JSON);
 const M_PLAIN: u8 = mode_bit(MODE_PLAIN);
-const M_ALL: u8 = M_SPLIT | M_UNIFIED | M_PICK | M_HEX | M_JSON | M_PLAIN;
+const M_LOC: u8 = mode_bit(MODE_LOCATIONS);
+const M_ALL: u8 = M_SPLIT | M_UNIFIED | M_PICK | M_HEX | M_JSON | M_PLAIN | M_LOC;
 
 /// Tool-local action IDs (`Intent::Local(id)`).
 pub const ACT_TOGGLE_SPLIT: u8 = 1;
@@ -35,6 +37,7 @@ pub const ACT_TOGGLE_WRAP: u8 = 3;
 pub const ACT_TOGGLE_TABLE: u8 = 4;
 pub const ACT_NEXT_FILE: u8 = 5;
 pub const ACT_PREV_FILE: u8 = 6;
+pub const ACT_EDIT_LOC: u8 = 7;
 
 /// Resolve the active Key Canon mode index for `state` at viewport width `cols`.
 #[must_use]
@@ -52,6 +55,7 @@ pub fn seam_mode_for(state: &SeamState, cols: u16) -> u8 {
         DocumentKind::Hex(_) => MODE_HEX,
         DocumentKind::JsonStream(_) => MODE_JSON,
         DocumentKind::PlainText(_) => MODE_PLAIN,
+        DocumentKind::Locations(_) => MODE_LOCATIONS,
     }
 }
 
@@ -64,7 +68,7 @@ const SEAM_ENTRIES: &[BindingEntry] = &[
         "j/k",
         "scroll",
     )
-    .with_footer(FooterHint::new("j/k", "scroll", None, 0, M_PLAIN)),
+    .with_footer(FooterHint::new("j/k", "scroll", None, 0, M_PLAIN | M_LOC)),
     BindingEntry::canon(M_ALL, KeyPress::char('k'), Intent::MoveUp, "j/k", "scroll"),
     BindingEntry::canon(
         M_ALL,
@@ -130,7 +134,7 @@ const SEAM_ENTRIES: &[BindingEntry] = &[
     ),
     // --- Canon stops `n`/`N` ---
     BindingEntry::canon(
-        M_SPLIT | M_UNIFIED | M_HEX | M_JSON | M_PLAIN,
+        M_SPLIT | M_UNIFIED | M_HEX | M_JSON | M_PLAIN | M_LOC,
         KeyPress::char('n'),
         Intent::NextMatch,
         "n/N",
@@ -203,7 +207,7 @@ const SEAM_ENTRIES: &[BindingEntry] = &[
     ),
     // --- Canon fold `z` & local split/sidebar/table ---
     BindingEntry::canon(
-        M_SPLIT | M_UNIFIED | M_PICK | M_PLAIN,
+        M_SPLIT | M_UNIFIED | M_PICK | M_PLAIN | M_LOC,
         KeyPress::char('z'),
         Intent::Local(CANON_FOLD),
         "z",
@@ -253,7 +257,7 @@ const SEAM_ENTRIES: &[BindingEntry] = &[
     )
     .with_footer(FooterHint::new("s", "unified", Some("uni"), 0, M_SPLIT)),
     BindingEntry::local(
-        M_UNIFIED | M_HEX | M_JSON | M_PLAIN,
+        M_UNIFIED | M_HEX | M_JSON | M_PLAIN | M_LOC,
         KeyPress::char('s'),
         Intent::Local(ACT_TOGGLE_SPLIT),
         "s",
@@ -305,6 +309,14 @@ const SEAM_ENTRIES: &[BindingEntry] = &[
         "J/K",
         "next/prev file",
     ),
+    BindingEntry::local(
+        M_SPLIT | M_UNIFIED | M_LOC,
+        KeyPress::char('e'),
+        Intent::Local(ACT_EDIT_LOC),
+        "e",
+        "edit / loc",
+    )
+    .with_footer(FooterHint::new("e/↵", "edit", None, 0, M_LOC)),
     // --- Canon Focus / Pan / Top-Bottom ---
     BindingEntry::canon(
         M_ALL,
@@ -383,8 +395,20 @@ const SEAM_ENTRIES: &[BindingEntry] = &[
     ),
     BindingEntry::canon(M_JSON, KeyPress::char('/'), Intent::Search, "/", "search")
         .with_footer(FooterHint::new("/", "filter key", Some("find"), 1, M_JSON)),
-    BindingEntry::canon(M_PLAIN, KeyPress::char('/'), Intent::Search, "/", "search")
-        .with_footer(FooterHint::new("/", "search", Some("find"), 0, M_PLAIN)),
+    BindingEntry::canon(
+        M_PLAIN | M_LOC,
+        KeyPress::char('/'),
+        Intent::Search,
+        "/",
+        "search",
+    )
+    .with_footer(FooterHint::new(
+        "/",
+        "search",
+        Some("find"),
+        0,
+        M_PLAIN | M_LOC,
+    )),
     // --- Canon Confirm `Enter` & Yank `y` / `Y` ---
     BindingEntry::canon(
         M_ALL,
@@ -412,8 +436,14 @@ const SEAM_ENTRIES: &[BindingEntry] = &[
         .with_footer(FooterHint::new("y", "yank row", Some("yank"), 1, M_HEX)),
     BindingEntry::canon(M_JSON, KeyPress::char('y'), Intent::Yank, "y", "yank obj")
         .with_footer(FooterHint::new("y", "yank path", Some("yank"), 2, M_JSON)),
-    BindingEntry::canon(M_PLAIN, KeyPress::char('y'), Intent::Yank, "y", "yank obj")
-        .with_footer(FooterHint::new("y", "yank", None, 1, M_PLAIN)),
+    BindingEntry::canon(
+        M_PLAIN | M_LOC,
+        KeyPress::char('y'),
+        Intent::Yank,
+        "y",
+        "yank obj",
+    )
+    .with_footer(FooterHint::new("y", "yank", None, 1, M_PLAIN | M_LOC)),
     BindingEntry::canon(
         M_ALL,
         KeyPress::char('Y'),
@@ -468,6 +498,7 @@ mod tests {
             MODE_HEX,
             MODE_JSON,
             MODE_PLAIN,
+            MODE_LOCATIONS,
         ] {
             let bit = mode_bit(mode);
             let chords = SEAM_KEYMAP.footer_chords(mode);

@@ -53,7 +53,7 @@ name = "Search the project and open a hit"
 start_carrier = "SearchQuery"
 goal_carrier = "EditorSession"
 max_k = 3
-expected_m7_pass = false
+expected_m7_pass = true
 expected_m9_pass = true
 chain = ["rg.json", "seam.lens_rg_loc", "strop.open_loc"]
 
@@ -93,7 +93,7 @@ name = "Go to the first compiler error"
 start_carrier = "RustCrate"
 goal_carrier = "EditorSession"
 max_k = 3
-expected_m7_pass = false
+expected_m7_pass = true
 expected_m9_pass = true
 chain = ["cargo.check_json", "seam.lens_cargo_loc", "strop.open_loc"]
 
@@ -255,7 +255,7 @@ name = "Yank a commit id or path to the clipboard"
 start_carrier = "SearchQuery"
 goal_carrier = "Clipboard"
 max_k = 3
-expected_m7_pass = false
+expected_m7_pass = true
 expected_m9_pass = true
 chain = ["rg.json", "seam.yank_rg_loc"]
 

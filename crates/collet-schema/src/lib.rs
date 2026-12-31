@@ -6,6 +6,7 @@
 
 pub mod encode;
 pub mod envelope;
+pub mod loc;
 pub mod units;
 
 pub use encode::{
@@ -16,4 +17,5 @@ pub use envelope::{
     EXIT_ERROR, EXIT_FAILURE, EXIT_NEGATIVE, EXIT_OK, EXIT_SIGINT, EXIT_USAGE, ErrorEnvelope,
     JsonEnvelope, ToolName, WireError,
 };
+pub use loc::{COLLET_LOC_SCHEMA_V1, ColletLocV1, LocSeverity, format_loc_nul, format_loc_text};
 pub use units::{BasisPoints, ByteCount, Micros, Millis, SchemaVersion};

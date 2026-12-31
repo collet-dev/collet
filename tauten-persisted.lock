@@ -5571,7 +5571,7 @@
       }
     },
     "collet_schema::envelope::ErrorEnvelope": {
-      "sha256": "9d85106253119d6753214b2db7aee7495366a5f641f53b02b3f53c2cb36da76b",
+      "sha256": "fc062a64e9da296792c0472a2a3cda650dd1c3d1e300e28b3d04ebcec1f33e6a",
       "covered_adts": {
         "collet_schema::envelope::ErrorEnvelope": {
           "kind": "struct",
@@ -5617,6 +5617,10 @@
             },
             {
               "name": "Stride",
+              "fields": []
+            },
+            {
+              "name": "Reel",
               "fields": []
             }
           ]
@@ -5665,7 +5669,7 @@
       ]
     },
     "collet_schema::envelope::JsonEnvelope": {
-      "sha256": "d72963a94481041204845809dd9921ce84e08bc0de09e537f31f0af53b6979b4",
+      "sha256": "b3fe4da6a200129daed32c135ce5f077f9522d708ebf387642b01ce43aa76ba9",
       "covered_adts": {
         "collet_schema::envelope::JsonEnvelope": {
           "kind": "struct",
@@ -5723,6 +5727,10 @@
             {
               "name": "Stride",
               "fields": []
+            },
+            {
+              "name": "Reel",
+              "fields": []
             }
           ]
         },
@@ -5763,7 +5771,7 @@
       ]
     },
     "collet_schema::envelope::ToolName": {
-      "sha256": "4112994f0d7ad1d069e2b77a5b2b66c40338c57fcfb1de41a75baecc041f15f0",
+      "sha256": "5488eada253c10f910d3ada04354b840a7c9a663db4b38b36a7c4e8bc13081e4",
       "covered_adts": {
         "collet_schema::envelope::ToolName": {
           "kind": "enum",
@@ -5778,6 +5786,10 @@
             },
             {
               "name": "Stride",
+              "fields": []
+            },
+            {
+              "name": "Reel",
               "fields": []
             }
           ]
@@ -5815,6 +5827,116 @@
       "unfollowed_external": [
         "std::string::String"
       ]
+    },
+    "collet_schema::loc::ColletLocV1": {
+      "sha256": "97c8189688bc596ee0fba78dc09c7624be559f773608d0a85a98db83e7787b10",
+      "covered_adts": {
+        "collet_schema::loc::ColletLocV1": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "ColletLocV1",
+              "fields": [
+                {
+                  "name": "schema",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "path",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "line",
+                  "ty": "u32"
+                },
+                {
+                  "name": "col",
+                  "ty": "u32"
+                },
+                {
+                  "name": "severity",
+                  "ty": "loc::LocSeverity",
+                  "adt_paths": [
+                    "collet_schema::loc::LocSeverity"
+                  ]
+                },
+                {
+                  "name": "code",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "text",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "collet_schema::loc::LocSeverity": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Error",
+              "fields": []
+            },
+            {
+              "name": "Warning",
+              "fields": []
+            },
+            {
+              "name": "Info",
+              "fields": []
+            },
+            {
+              "name": "Match",
+              "fields": []
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::option::Option",
+        "std::string::String"
+      ]
+    },
+    "collet_schema::loc::LocSeverity": {
+      "sha256": "ed9ccc4eba432a4fcb9542d32f9b4021b5de6bda0859e652a8245a2229946467",
+      "covered_adts": {
+        "collet_schema::loc::LocSeverity": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Error",
+              "fields": []
+            },
+            {
+              "name": "Warning",
+              "fields": []
+            },
+            {
+              "name": "Info",
+              "fields": []
+            },
+            {
+              "name": "Match",
+              "fields": []
+            }
+          ]
+        }
+      }
     },
     "collet_schema::units::BasisPoints": {
       "sha256": "95e4a15c280c93bc76e93363d07fca0a6a7a79f4d729e83d76d3f17f89a724ba",

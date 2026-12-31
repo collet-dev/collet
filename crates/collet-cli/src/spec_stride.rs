@@ -60,6 +60,7 @@ pub mod stride_flags {
     pub const DIR: FlagId = FlagId(53);
     pub const DRY_RUN: FlagId = FlagId(54);
     pub const WRITE: FlagId = FlagId(55);
+    pub const VERBS: FlagId = FlagId(56);
 }
 
 const COLOR_VALUES: &[&str] = &["auto", "always", "never"];
@@ -751,6 +752,16 @@ const INIT_FLAGS: &[FlagSpec] = &[
         HelpGroup::Option,
     ),
     fl(
+        stride_flags::VERBS,
+        "verbs",
+        None,
+        &[],
+        ValueSpec::None,
+        "",
+        "Emit opt-in shell verbs (seame, rgs, cks, gls), __collet_edit_loc, and Ctrl-T/Alt-C bindings",
+        HelpGroup::Option,
+    ),
+    fl(
         stride_flags::CMD,
         "cmd",
         None,
@@ -1201,7 +1212,7 @@ const STRIDE_SUBCOMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "init",
         about: "Emit Bash Stage A + optional Stage B (libstride.so) integration script",
-        usage: &["stride init bash [--with-z] [--cmd <NAME>]"],
+        usage: &["stride init bash [--with-z] [--verbs] [--cmd <NAME>]"],
         flags: INIT_FLAGS,
         args: &[ArgSpec {
             name: "<SHELL>",

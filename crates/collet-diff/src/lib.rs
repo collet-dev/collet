@@ -15,6 +15,8 @@ pub mod json_doc;
 mod json_render;
 mod json_table;
 pub mod keymap;
+pub mod locations;
+mod locations_text;
 pub mod model;
 mod myers;
 pub mod patch;
@@ -28,6 +30,7 @@ mod render_chrome;
 mod render_footer;
 pub mod render_inline;
 pub mod render_inline_table;
+mod render_locations;
 mod render_panes;
 mod render_sidebar;
 mod render_styled;
@@ -62,7 +65,11 @@ pub use json_doc::{
     JsonNodeKind, JsonStreamDoc, JsonTable, JsonTreeNode, JsonViewMode, apportion_json_table,
     build_json_aligned_columns, format_iec_byte_hint, sniff_json_stream,
 };
-pub use keymap::{SEAM_KEYMAP, seam_mode_for};
+pub use keymap::{ACT_EDIT_LOC, MODE_LOCATIONS, SEAM_KEYMAP, seam_mode_for};
+pub use locations::{
+    LocationDoc, MAX_LOCATION_ITEMS, parse_cargo_json, parse_collet_loc_jsonl,
+    parse_generic_loc_lines, parse_rg_json, sniff_cargo_json, sniff_collet_loc, sniff_rg_json,
+};
 pub use model::{
     ByteSpan, ContextRadius, DiffAlgorithm, DiffLine, EditOp, FileDiff, FileMeta, FilePayload,
     FileStatus, Hunk, LineId, LineOrigin, PaneCols, Region, SimilarityBps, TextDiffPayload,
@@ -70,8 +77,8 @@ pub use model::{
 };
 pub use patch::{PatchParser, StreamKind, parse_unified_patch, sniff_stream_kind};
 pub use reducer::{
-    FocusPane, NavState, SeamAction, SeamEvent, SeamReducer, SeamState, SeamUiConfig, SearchState,
-    StreamStatus, UiFlags,
+    FocusPane, LocateFormat, NavState, SeamAction, SeamEvent, SeamReducer, SeamState, SeamUiConfig,
+    SearchState, StreamStatus, UiFlags,
 };
 pub use reducer_search::{
     encode_base64, format_hunk_as_patch, osc52_sequence, search_virtual_rows,

@@ -195,7 +195,7 @@ fn build_s1_state(mode: ViewMode) -> SeamState {
             initial_mode: mode,
             hide_sidebar: false,
             pick_hunk: false,
-            locate: false,
+            locate: None,
         },
         false,
     );
@@ -281,7 +281,7 @@ fn build_s2_pick_hunk_state() -> SeamState {
             initial_mode: ViewMode::Unified,
             hide_sidebar: true,
             pick_hunk: true,
-            locate: false,
+            locate: None,
         },
         false,
     );
@@ -348,7 +348,7 @@ fn build_s3a_hex_state() -> SeamState {
             initial_mode: ViewMode::Unified,
             hide_sidebar: true,
             pick_hunk: false,
-            locate: false,
+            locate: None,
         },
         false,
     );
@@ -424,7 +424,7 @@ fn build_s3b_json_state() -> SeamState {
             initial_mode: ViewMode::Unified,
             hide_sidebar: true,
             pick_hunk: false,
-            locate: false,
+            locate: None,
         },
         true,
     );

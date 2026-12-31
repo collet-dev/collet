@@ -2,7 +2,7 @@
 //! backed by `collet-cli` (RFC-0003 §7.3, RFC-0011).
 
 use collet_cli::{ColorChoice, ParseAction, SEAM_SPEC, UsageError, parse, seam_flags};
-use collet_diff::{ContextRadius, ViewMode, WhitespaceMode};
+use collet_diff::{ContextRadius, LocateFormat, ViewMode, WhitespaceMode};
 
 /// Machine or inline output format selection.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -42,6 +42,9 @@ pub enum LensChoice {
     Man,
     Hex,
     Json,
+    Loc,
+    RgJson,
+    CargoJson,
     Plain,
 }
 
@@ -55,6 +58,9 @@ impl LensChoice {
             "man" => Some(Self::Man),
             "hex" => Some(Self::Hex),
             "json" => Some(Self::Json),
+            "loc" => Some(Self::Loc),
+            "rg-json" => Some(Self::RgJson),
+            "cargo-json" => Some(Self::CargoJson),
             "plain" => Some(Self::Plain),
             _ => None,
         }
@@ -70,7 +76,7 @@ pub struct CliFlags {
     pub exit_code: bool,
     pub pick_hunk: bool,
     pub hex: bool,
-    pub locate: bool,
+    pub locate: Option<LocateFormat>,
     pub lens: LensChoice,
 }
 
@@ -133,7 +139,14 @@ pub fn parse_args(args: &[String]) -> Result<CliConfig, UsageError> {
     cfg.flags.exit_code = parsed.has(seam_flags::EXIT_CODE);
     cfg.flags.pick_hunk = parsed.has(seam_flags::PICK_HUNK);
     cfg.flags.hex = parsed.has(seam_flags::HEX);
-    cfg.flags.locate = parsed.has(seam_flags::LOCATE);
+    cfg.flags.locate = if parsed.has(seam_flags::LOCATE) {
+        Some(match parsed.value(seam_flags::LOCATE) {
+            Some("nul") => LocateFormat::Nul,
+            _ => LocateFormat::Text,
+        })
+    } else {
+        None
+    };
     if cfg.flags.hex {
         cfg.flags.lens = LensChoice::Hex;
     }
@@ -210,5 +223,13 @@ mod tests {
 
         let styled = parse_args(&["--lens=styled".into()]).expect("seam --lens=styled");
         assert_eq!(styled.flags.lens, LensChoice::Styled);
+
+        let loc_nul = parse_args(&["--lens=loc".into(), "--locate=nul".into()])
+            .expect("seam --lens=loc --locate=nul");
+        assert_eq!(loc_nul.flags.lens, LensChoice::Loc);
+        assert_eq!(loc_nul.flags.locate, Some(LocateFormat::Nul));
+
+        let loc_default = parse_args(&["--locate".into()]).expect("seam --locate");
+        assert_eq!(loc_default.flags.locate, Some(LocateFormat::Text));
     }
 }

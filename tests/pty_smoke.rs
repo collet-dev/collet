@@ -3059,3 +3059,231 @@ fn m8_seam_man_overstrike_search_and_styled_git_log_vs_diff_pty() {
         "colored git show must STILL classify and render as UnifiedDiff: {show_str:?}"
     );
 }
+
+#[test]
+fn m8_seam_locations_rg_cargo_lake_nul_handoff_and_stride_verbs() {
+    use std::io::Write as _;
+    use std::process::{Command, Stdio};
+
+    let seam = seam_bin_path();
+    let stride = stride_bin_path();
+    let td = TempDir::new().expect("tempdir");
+
+    // 1. rg --json piped to `seam --locate=nul` in real PTY -> Enter emits exact `path\0line\0col\0`
+    let rg_fixture = concat!(
+        r#"{"type":"begin","data":{"path":{"text":"src/main.rs"}}}"#,
+        "\n",
+        r#"{"type":"match","data":{"path":{"text":"src/main.rs"},"lines":{"text":"    fn main() {\n"},"line_number":12,"absolute_offset":100,"submatches":[{"match":{"text":"main"},"start":7,"end":11}]}}"#,
+        "\n",
+        r#"{"type":"match","data":{"path":{"text":"src/lib.rs"},"lines":{"text":"pub fn locate() {}\n"},"line_number":44,"absolute_offset":200,"submatches":[{"match":{"text":"locate"},"start":7,"end":13}]}}"#,
+        "\n",
+        r#"{"type":"summary","data":{"elapsed_total":{"secs":0}}}"#,
+        "\n",
+    );
+    let rg_in = td.path().join("rg.jsonl");
+    let rg_out = td.path().join("loc_nul.bin");
+    std::fs::write(&rg_in, rg_fixture).expect("write rg fixture");
+
+    let pty_system = native_pty_system();
+    let pair = pty_system
+        .openpty(PtySize {
+            rows: 24,
+            cols: 100,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .expect("openpty seam locations");
+    let mut cmd = CommandBuilder::new("/bin/bash");
+    cmd.args([
+        "--noprofile",
+        "--norc",
+        "-c",
+        r#"cat "$2" | "$1" --locate=nul > "$3""#,
+        "bash",
+        seam.to_str().expect("utf8 seam"),
+        rg_in.to_str().expect("utf8 rg_in"),
+        rg_out.to_str().expect("utf8 rg_out"),
+    ]);
+    cmd.env("TERM", "xterm-256color");
+    cmd.env("COLORTERM", "truecolor");
+    let mut child = pair
+        .slave
+        .spawn_command(cmd)
+        .expect("spawn seam --locate=nul");
+    drop(pair.slave);
+
+    let mut reader = pair.master.try_clone_reader().expect("clone reader");
+    let mut writer = pair.master.take_writer().expect("take writer");
+    let (tx, rx) = mpsc::channel::<Vec<u8>>();
+    let reader_handle = std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        loop {
+            match reader.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    if tx.send(buf[..n].to_vec()).is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+
+    let mut pty_bytes = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        if pty_bytes
+            .windows(b"Locations".len())
+            .any(|w| w == b"Locations")
+            && pty_bytes
+                .windows(b"src/main.rs:12:8".len())
+                .any(|w| w == b"src/main.rs:12:8")
+        {
+            break;
+        }
+        let rem = deadline.saturating_duration_since(Instant::now());
+        if let Ok(chunk) = rx.recv_timeout(rem.min(Duration::from_millis(200))) {
+            pty_bytes.extend_from_slice(&chunk);
+        }
+    }
+    assert!(
+        pty_bytes
+            .windows(b"src/main.rs:12:8".len())
+            .any(|w| w == b"src/main.rs:12:8"),
+        "expected rg location rendered in seam PTY: {:?}",
+        String::from_utf8_lossy(&pty_bytes)
+    );
+
+    // Move down to second item with `j`, then press Enter to emit exact NUL-delimited loc!
+    writer.write_all(b"j\r").expect("send j + Enter");
+    writer.flush().expect("flush");
+    let status = child.wait().expect("wait seam --locate=nul");
+    assert!(
+        status.success(),
+        "seam --locate=nul exited non-zero: {status:?}"
+    );
+    drop(writer);
+    let _ = reader_handle.join();
+
+    let nul_bytes = std::fs::read(&rg_out).expect("read loc_nul.bin");
+    assert_eq!(
+        nul_bytes,
+        b"src/lib.rs\x0044\x008\x00",
+        "expected exact NUL-delimited path\\0line\\0col\\0: {:?}",
+        String::from_utf8_lossy(&nul_bytes)
+    );
+
+    // 2. cargo --message-format=json fixture piped to `seam --inline` renders clean diagnostics
+    let cargo_fixture = concat!(
+        r#"{"reason":"compiler-message","message":{"message":"unused variable: `x`","code":{"code":"unused_variables"},"level":"warning","spans":[{"file_name":"src/a.rs","line_start":4,"column_start":9,"is_primary":true}]}}"#,
+        "\n",
+        r#"{"reason":"compiler-message","message":{"message":"mismatched types","code":{"code":"E0308"},"level":"error","spans":[{"file_name":"src/b.rs","line_start":18,"column_start":5,"is_primary":true}]}}"#,
+        "\n",
+        r#"{"reason":"build-finished","success":false}"#,
+        "\n",
+    );
+    let mut cargo_child = Command::new(&seam)
+        .args(["--inline", "--no-color"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("spawn seam cargo-json --inline");
+    cargo_child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(cargo_fixture.as_bytes())
+        .expect("write cargo fixture");
+    let cargo_out = cargo_child.wait_with_output().expect("wait cargo inline");
+    assert!(cargo_out.status.success());
+    let cargo_str = String::from_utf8(cargo_out.stdout).expect("utf8 cargo inline");
+    let err_pos = cargo_str
+        .find("ERR")
+        .expect("expected ERR badge in cargo inline");
+    let wrn_pos = cargo_str
+        .find("WRN")
+        .expect("expected WRN badge in cargo inline");
+    assert!(
+        err_pos < wrn_pos,
+        "errors must sort before warnings: {cargo_str:?}"
+    );
+    assert!(
+        cargo_str.contains("src/b.rs:18:5") && cargo_str.contains("[E0308] mismatched types"),
+        "missing cargo diagnostic fields: {cargo_str:?}"
+    );
+
+    // 3. `lake build` error text piped to `seam --lens=loc --inline` parses `lean/Collet/Lens.lean:12:4`
+    let lake_fixture = concat!(
+        "info: [1/3] Building Collet.Lens\n",
+        "error: lean/Collet/Lens.lean:12:4: unknown identifier 'foo'\n",
+        "https://lean-lang.org:443/docs\n",
+        "12:34:56: elapsed\n",
+    );
+    let mut lake_child = Command::new(&seam)
+        .args(["--lens=loc", "--inline", "--no-color"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("spawn seam --lens=loc --inline");
+    lake_child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(lake_fixture.as_bytes())
+        .expect("write lake fixture");
+    let lake_out = lake_child.wait_with_output().expect("wait lake inline");
+    assert!(lake_out.status.success());
+    let lake_str = String::from_utf8(lake_out.stdout).expect("utf8 lake inline");
+    assert!(
+        lake_str.contains("lean/Collet/Lens.lean:12:4")
+            && lake_str.contains("unknown identifier 'foo'"),
+        "expected parsed Lean location: {lake_str:?}"
+    );
+    assert!(
+        !lake_str.contains("lean-lang.org") && !lake_str.contains("12:34:56"),
+        "URL/timestamp leaked into --lens=loc: {lake_str:?}"
+    );
+
+    // 4. `stride init bash --verbs` emits verbs and passes `bash -n` syntax check
+    let init_out = Command::new(&stride)
+        .args(["init", "bash", "--with-z", "--verbs"])
+        .output()
+        .expect("run stride init bash --verbs");
+    assert!(init_out.status.success());
+    let init_script = String::from_utf8(init_out.stdout).expect("utf8 init script");
+    for needle in [
+        "__collet_edit_loc()",
+        "seame()",
+        "rgs()",
+        "cks()",
+        "gls()",
+        "while true; do",
+        "__stride_ctrl_t()",
+        "__stride_alt_c()",
+        r#""\C-t":__stride_ctrl_t"#,
+        r#""\ec":__stride_alt_c"#,
+    ] {
+        assert!(
+            init_script.contains(needle),
+            "stride init bash --verbs missing {needle:?}"
+        );
+    }
+    let mut bash_n = Command::new("bash")
+        .arg("-n")
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn bash -n");
+    bash_n
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(init_script.as_bytes())
+        .expect("write init script");
+    let bash_out = bash_n.wait_with_output().expect("wait bash -n");
+    assert!(
+        bash_out.status.success(),
+        "bash -n rejected stride init bash --verbs: {}",
+        String::from_utf8_lossy(&bash_out.stderr)
+    );
+}

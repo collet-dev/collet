@@ -135,6 +135,14 @@ fn masthead_summary(state: &SeamState, tokens: &SemanticTokens) -> (String, Term
             tokens.accents.ok,
         ),
         DocumentKind::PlainText(p) => (format!("{} lines", p.lines.len()), tokens.inks.secondary),
+        DocumentKind::Locations(l) => {
+            let files = l.file_count();
+            let f_noun = if files == 1 { "file" } else { "files" };
+            (
+                format!("{} locs · {files} {f_noun}", l.len()),
+                tokens.inks.secondary,
+            )
+        }
     }
 }
 
@@ -184,6 +192,7 @@ fn paint_masthead_view_tabs(
             PlainStyleMode::Styled => vec![("Styled", true)],
             PlainStyleMode::Syntax => vec![("Pager", true)],
         },
+        DocumentKind::Locations(_) => vec![("Locations", true)],
     };
 
     let gap: u16 = if cols >= 100 { 2 } else { 1 };
@@ -294,6 +303,11 @@ fn paint_masthead_left(
         DocumentKind::PlainText(p) => {
             let title = sanitize(&p.title);
             let fitted = cut::fit_back(usize::from(avail), &title);
+            grid.put_str(left_x, 0, avail, &fitted, title_st);
+        }
+        DocumentKind::Locations(l) => {
+            let label = format!("{} · {}", sanitize(&l.title), l.source_kind);
+            let fitted = cut::fit_back(usize::from(avail), &label);
             grid.put_str(left_x, 0, avail, &fitted, title_st);
         }
     }

@@ -2286,7 +2286,30 @@ fn diff_lens_safe_sgr_man_overstrike_and_sniff_match_lean_oracle() {
 
     // 3. L-III: sniff_stream_kind vs Collet.Lens.sniffLens
     let sniff_cases: &[(&[u8], [u8; 7], StreamKind, &str)] = &[
-        (b"\x00\x01ELF\x1b[31m", [1, 0, 0, 0, 0, 0, 1], StreamKind::BinaryHex, "binary"),
+        (
+            b"\x00\x01ELF\x1b[31m",
+            [1, 0, 0, 0, 0, 0, 1],
+            StreamKind::BinaryHex,
+            "binary",
+        ),
+        (
+            br#"{"type":"begin","data":{"path":{"text":"src/lib.rs"}}}"#,
+            [0, 1, 0, 0, 1, 0, 0],
+            StreamKind::RgJson,
+            "rg-json",
+        ),
+        (
+            br#"{"reason":"compiler-artifact","package_id":"collet"}"#,
+            [0, 0, 1, 0, 1, 0, 0],
+            StreamKind::CargoJson,
+            "cargo-json",
+        ),
+        (
+            br#"{"schema":"collet.loc.v1","path":"src/lib.rs","line":10,"col":1,"text":"hi"}"#,
+            [0, 0, 0, 1, 1, 0, 0],
+            StreamKind::ColletLoc,
+            "collet-loc",
+        ),
         (b"{\"a\":1}\n", [0, 0, 0, 0, 1, 0, 0], StreamKind::JsonStream, "json"),
         (
             b"\x1b[1mdiff --git a/x.rs b/x.rs\x1b[0m\n\x1b[36m@@ -1 +1 @@\x1b[0m\n\x1b[31m-a\x1b[0m\n\x1b[32m+b\x1b[0m\n",

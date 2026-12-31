@@ -20,6 +20,7 @@ use crate::render::SeamFrameMeta;
 use crate::render_inline_table::{
     paint_inline_table_section, push_styled, render_json_table_inline,
 };
+use crate::render_locations::render_locations_inline;
 use crate::render_styled::render_styled_line_inline;
 use crate::syntax::{LineLexState, highlight_line};
 use crate::syntax_contrast::role_style;
@@ -40,6 +41,7 @@ pub fn render_inline(
         DocumentKind::PlainText(p) => render_plain_inline(p, tokens, tier),
         DocumentKind::Hex(h) => render_hex_inline(h, tokens, tier),
         DocumentKind::JsonStream(j) => render_json_inline(j, width, tokens, tier),
+        DocumentKind::Locations(l) => render_locations_inline(l, width, tokens, tier),
     }
 }
 

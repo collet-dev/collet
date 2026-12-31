@@ -5,6 +5,7 @@
 
 use std::collections::BTreeSet;
 
+use collet_schema::ColletLocV1;
 use collet_tui::{
     ColSpan, DockLayout, DockSide, InputEvent, KeyPress, LineField, Reducer, resolve_split_dock,
 };
@@ -27,13 +28,21 @@ pub enum FocusPane {
     Sidebar,
 }
 
+/// Output encoding for `seam --locate[=text|nul]` (RFC-0010 §6.1).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum LocateFormat {
+    #[default]
+    Text,
+    Nul,
+}
+
 /// Initial UI configuration flags supplied by `bins/seam`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SeamUiConfig {
     pub initial_mode: ViewMode,
     pub hide_sidebar: bool,
     pub pick_hunk: bool,
-    pub locate: bool,
+    pub locate: Option<LocateFormat>,
 }
 
 /// Navigation coordinates & viewport geometry (`7` fields <= 12).
@@ -72,7 +81,7 @@ pub struct UiFlags {
     pub wrap_lines: bool,
     pub show_help: bool,
     pub pick_hunk: bool,
-    pub locate: bool,
+    pub locate: Option<LocateFormat>,
 }
 
 /// Incremental search state (`6` fields <= 12).
@@ -223,7 +232,10 @@ impl SeamState {
     pub(crate) fn clamp_scroll(&mut self) {
         let mode = self.effective_mode();
         let total = self.vidx.total_rows(mode);
-        let max_scroll = total.saturating_sub(self.body_rows());
+        let max_scroll = match self.doc {
+            DocumentKind::Locations(_) | DocumentKind::JsonStream(_) => total.saturating_sub(1),
+            _ => total.saturating_sub(self.body_rows()),
+        };
         if self.nav.scroll_top > max_scroll {
             self.nav.scroll_top = max_scroll;
         }
@@ -284,6 +296,13 @@ impl SeamState {
     }
 
     pub(crate) fn step_file(&mut self, forward: bool) {
+        if let DocumentKind::Locations(ref loc) = self.doc {
+            if let Some(row) = loc.step_file_row(self.nav.scroll_top as usize, forward) {
+                self.nav.scroll_top = row;
+                self.clamp_scroll();
+            }
+            return;
+        }
         let count = self.vidx.file_start_blocks.len();
         if count == 0 {
             return;
@@ -334,6 +353,7 @@ pub enum SeamEvent {
     SetDiffLabel(String),
     AppendFiles(Vec<FileDiff>),
     AppendPlainLines(Vec<Vec<u8>>),
+    AppendLocations(Vec<ColletLocV1>),
     StreamFinished { truncated: bool },
 }
 
@@ -389,6 +409,15 @@ impl Reducer for SeamReducer {
                     state.clamp_scroll();
                 }
             }
+            SeamEvent::AppendLocations(more) => {
+                if let DocumentKind::Locations(ref mut l) = state.doc
+                    && !more.is_empty()
+                {
+                    l.push_items(more);
+                    state.vidx = VirtualDocIndex::build(&state.doc);
+                    state.clamp_scroll();
+                }
+            }
             SeamEvent::StreamFinished { truncated } => {
                 state.stream.in_progress = false;
                 state.stream.truncated = truncated;
@@ -430,7 +459,7 @@ mod tests {
                 initial_mode: ViewMode::Unified,
                 hide_sidebar: true,
                 pick_hunk: true,
-                locate: false,
+                locate: None,
             },
             false,
         );

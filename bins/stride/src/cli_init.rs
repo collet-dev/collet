@@ -14,6 +14,7 @@ pub const STRIDE_INIT_VERSION: &str = "v3:osc133";
 #[derive(Debug, Clone)]
 pub struct InitBashOpts {
     pub with_z: bool,
+    pub verbs: bool,
     pub cd_cmd: Option<String>,
     pub stride_bin: String,
 }
@@ -184,6 +185,10 @@ zi() {
         );
     }
 
+    if opts.verbs {
+        append_bash_verbs(&mut out);
+    }
+
     if let Some(ref alias_cmd) = opts.cd_cmd
         && !alias_cmd.is_empty()
         && alias_cmd
@@ -196,6 +201,129 @@ zi() {
     }
 
     out
+}
+
+fn append_bash_verbs(out: &mut String) {
+    out.push_str(
+        r#"
+__collet_edit_loc() {
+  local path="" line="" col=""
+  if (( $# > 0 )); then
+    path="$1"
+    line="${2:-1}"
+    col="${3:-1}"
+  else
+    IFS= read -r -d '' path || return 0
+    IFS= read -r -d '' line || line=1
+    IFS= read -r -d '' col || col=1
+  fi
+  [[ -z "$path" ]] && return 0
+  line="${line:-1}"
+  col="${col:-1}"
+  local ed="${VISUAL:-${EDITOR:-vi}}"
+  local ed_base="${ed##*/}"
+  local -a cmd=()
+  case "$ed_base" in
+    strop) cmd=("$ed" "+${line}" "$path") ;;
+    hx) cmd=("$ed" "${path}:${line}:${col}") ;;
+    nvim|vim|vi) cmd=("$ed" "+${line}" "$path") ;;
+    code|code-insiders) cmd=("$ed" --goto "${path}:${line}:${col}") ;;
+    emacs|emacsclient) cmd=("$ed" "+${line}:${col}" "$path") ;;
+    nano) cmd=("$ed" "+${line},${col}" "$path") ;;
+    *) cmd=("$ed" "$path") ;;
+  esac
+  if [[ -r /dev/tty ]]; then
+    "${cmd[@]}" </dev/tty
+  else
+    "${cmd[@]}"
+  fi
+}
+
+if [[ -z "$(type -t seame 2>/dev/null)" ]]; then
+  seame() {
+    local rc=0
+    seam --locate=nul "$@" | __collet_edit_loc
+    rc="${PIPESTATUS[0]:-0}"
+    if (( rc == 130 || rc == 1 )); then
+      return 0
+    fi
+    return "$rc"
+  }
+fi
+
+if [[ -z "$(type -t rgs 2>/dev/null)" ]]; then
+  rgs() {
+    local rc=0
+    rg --json "$@" | seam --locate=nul | __collet_edit_loc
+    rc="${PIPESTATUS[1]:-0}"
+    if (( rc == 130 || rc == 1 )); then
+      return 0
+    fi
+    return "$rc"
+  }
+fi
+
+if [[ -z "$(type -t cks 2>/dev/null)" ]]; then
+  cks() {
+    local rc=0
+    cargo check --message-format=json "$@" | seam --locate=nul | __collet_edit_loc
+    rc="${PIPESTATUS[1]:-0}"
+    if (( rc == 130 || rc == 1 )); then
+      return 0
+    fi
+    return "$rc"
+  }
+fi
+
+if [[ -z "$(type -t gls 2>/dev/null)" ]]; then
+  gls() {
+    local oid="" rc=0
+    while true; do
+      rc=0
+      oid="$(git log --format=$'%h\t%cr\t%an\t%s' "$@" | "$__STRIDE_BIN" pick --delimiter=$'\t' --show 1,2,3,4 --emit 1)" || rc=$?
+      if (( rc == 130 || rc == 1 )); then
+        return 0
+      fi
+      if (( rc != 0 )); then
+        return "$rc"
+      fi
+      [[ -z "$oid" ]] && return 0
+      seam "${oid}~1..${oid}" || true
+    done
+  }
+fi
+
+__stride_ctrl_t() {
+  local out="" item="" q=""
+  while IFS= read -r -d '' item; do
+    printf -v q '%q' "$item"
+    out+="${out:+ }${q}"
+  done < <(fd --print0 2>/dev/null | "$__STRIDE_BIN" pick --read0 --print0 --multi)
+  if [[ -n "$out" ]]; then
+    READLINE_LINE="${READLINE_LINE:0:$READLINE_POINT}${out}${READLINE_LINE:$READLINE_POINT}"
+    READLINE_POINT=$(( READLINE_POINT + ${#out} ))
+  fi
+  return 0
+}
+
+__stride_alt_c() {
+  local dest="" rc=0
+  dest="$("$__STRIDE_BIN" jump interactive)" || rc=$?
+  if (( rc == 130 || rc == 1 )); then
+    return 0
+  fi
+  if [[ -n "$dest" ]]; then
+    builtin cd -- "$dest" || return 0
+  fi
+  return 0
+}
+
+if [[ $- == *i* ]]; then
+  builtin bind -x '"\C-t":__stride_ctrl_t' 2>/dev/null || true
+  builtin bind -x '"\ec":__stride_alt_c' 2>/dev/null || true
+fi
+"#,
+    );
 }
 
 fn shell_single_quote(s: &str) -> String {
@@ -220,6 +348,7 @@ mod tests {
     fn bash_init_emits_osc133_zero_fork_jobs_and_bash51_53_safe_history() {
         let script = render_bash_init(&InitBashOpts {
             with_z: true,
+            verbs: false,
             cd_cmd: None,
             stride_bin: "/usr/local/bin/stride".into(),
         });

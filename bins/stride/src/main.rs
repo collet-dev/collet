@@ -350,6 +350,7 @@ fn dispatch(args: &[String], env_snap: &StartupEnv, clock: StrideClock) -> i32 {
         StrideCmd::Init(c) => {
             let script = render_bash_init(&InitBashOpts {
                 with_z: c.with_z,
+                verbs: c.verbs,
                 cd_cmd: c.cd_cmd,
                 stride_bin: env_snap.stride_bin.clone(),
             });

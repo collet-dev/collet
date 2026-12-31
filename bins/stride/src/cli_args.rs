@@ -112,6 +112,7 @@ pub enum ImportSource {
 #[derive(Debug, Clone)]
 pub struct InitArgs {
     pub with_z: bool,
+    pub verbs: bool,
     pub cd_cmd: Option<String>,
 }
 
@@ -536,6 +537,7 @@ fn build_init(parsed: &Parsed) -> Result<InitArgs, UsageError> {
     }
     Ok(InitArgs {
         with_z: parsed.has(stride_flags::WITH_Z),
+        verbs: parsed.has(stride_flags::VERBS),
         cd_cmd: parsed.value(stride_flags::CMD).map(str::to_string),
     })
 }

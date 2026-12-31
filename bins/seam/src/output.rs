@@ -161,8 +161,9 @@ pub fn emit_one_screen(
             let _ = write_stdout_epipe_safe(&out)?;
             Ok(())
         }
-        DocumentKind::Diff(_) | DocumentKind::Hex(_) | DocumentKind::JsonStream(_) => {
-            emit_inline(doc, cols, tokens, tier)
-        }
+        DocumentKind::Diff(_)
+        | DocumentKind::Hex(_)
+        | DocumentKind::JsonStream(_)
+        | DocumentKind::Locations(_) => emit_inline(doc, cols, tokens, tier),
     }
 }

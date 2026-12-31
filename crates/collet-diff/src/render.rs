@@ -20,6 +20,7 @@ use crate::render_banners::{
 };
 use crate::render_chrome::paint_top_bar;
 use crate::render_footer::{paint_help_card, paint_status_bar};
+use crate::render_locations::paint_locations_body;
 use crate::render_panes::{
     PaintCtx, fill_span, paint_plain_line, paint_split_diff_row, paint_unified_diff_line,
 };
@@ -158,6 +159,9 @@ pub fn paint_seam_frame_with_meta(
         DocumentKind::Hex(h) => paint_hex_view(state, h, cols, rows, ctx, grid),
         DocumentKind::JsonStream(j) => {
             paint_json_body(state, j, cols, body_rows, ctx, &mut meta, grid);
+        }
+        DocumentKind::Locations(l) => {
+            paint_locations_body(state, l, body_rows, ctx, grid);
         }
         _ => paint_document_body(state, cols, body_rows, ctx, grid),
     }
@@ -358,7 +362,7 @@ fn paint_virtual_block_row(
                 .unwrap_or(LangId::PLAIN);
             paint_diff_block_row(state, file, lang, target, ctx, grid);
         }
-        DocumentKind::Hex(_) | DocumentKind::JsonStream(_) => {}
+        DocumentKind::Hex(_) | DocumentKind::JsonStream(_) | DocumentKind::Locations(_) => {}
     }
 }
 
@@ -429,7 +433,10 @@ fn paint_diff_block_row(
             expanded,
             ..
         } => paint_gap_row(grid, file, lang, (old_start, line_count, expanded), t, ctx),
-        BlockKind::PlainLines { .. } | BlockKind::HexRows { .. } | BlockKind::JsonRows { .. } => {}
+        BlockKind::PlainLines { .. }
+        | BlockKind::HexRows { .. }
+        | BlockKind::JsonRows { .. }
+        | BlockKind::LocationRows { .. } => {}
     }
 }
 
@@ -574,7 +581,7 @@ mod tests {
                 initial_mode: ViewMode::Split,
                 hide_sidebar: true,
                 pick_hunk: false,
-                locate: false,
+                locate: None,
             },
             false,
         );

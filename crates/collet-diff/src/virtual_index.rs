@@ -7,6 +7,7 @@ use collet_term::{StyleRun, has_man_overstrike, parse_man_overstrike, parse_safe
 
 use crate::hex::HexDocument;
 use crate::json_doc::JsonStreamDoc;
+use crate::locations::LocationDoc;
 use crate::model::{DiffLine, FileDiff, FilePayload, Hunk, LineOrigin};
 use crate::syntax::LexCheckpoints;
 use crate::syntax_tables::{LangId, detect_language};
@@ -49,6 +50,9 @@ pub enum BlockKind {
         row_count: u32,
     },
     JsonRows {
+        row_count: u32,
+    },
+    LocationRows {
         row_count: u32,
     },
 }
@@ -239,13 +243,14 @@ impl PlainDocument {
     }
 }
 
-/// Closed sum type unifying diff, plain-text, hex, and JSON/JSONL presentation (RFC-0005 §4).
+/// Closed sum type unifying diff, plain-text, hex, JSON/JSONL, and location lenses (RFC-0010 §2.1).
 #[derive(Debug, Clone)]
 pub enum DocumentKind {
     Diff(DiffDocument),
     PlainText(PlainDocument),
     Hex(HexDocument),
     JsonStream(JsonStreamDoc),
+    Locations(LocationDoc),
 }
 
 /// Prefix-sum virtualized row index over a [`DocumentKind`].
@@ -270,7 +275,20 @@ impl VirtualDocIndex {
             DocumentKind::PlainText(p) => Self::build_plain(p.lines.len()),
             DocumentKind::Hex(h) => Self::build_hex(h.visible_row_count()),
             DocumentKind::JsonStream(j) => Self::build_json(j.visible_row_count()),
+            DocumentKind::Locations(l) => Self::build_locations(l.len()),
         }
+    }
+
+    /// Build a prefix-sum virtual index for a unified `Locations` document.
+    #[must_use]
+    pub fn build_locations(row_count: usize) -> Self {
+        let mut idx = Self::default();
+        let n = u32::try_from(row_count).unwrap_or(u32::MAX);
+        idx.max_lineno = n;
+        if n > 0 {
+            idx.push_block(0, BlockKind::LocationRows { row_count: n }, n, n);
+        }
+        idx
     }
 
     /// Build a prefix-sum virtual index for a virtualized Hex document.

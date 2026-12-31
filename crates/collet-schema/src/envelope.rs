@@ -27,6 +27,7 @@ pub enum ToolName {
     Gauge,
     Seam,
     Stride,
+    Reel,
 }
 
 /// Canonical machine-readable response envelope emitted by `--json` and `--jsonl`.

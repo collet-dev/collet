@@ -22,14 +22,13 @@ use std::process::ExitCode;
 
 use collet_cli::{SEAM_SPEC, render_help, render_version, resolve_env_theme};
 use collet_diff::{
-    DiffDocument, DiffSourceV1, DocumentKind, FileDiff, HexDocument, JsonStreamDoc, PlainDocument,
-    PlainStyleMode, SeamUiConfig, StreamKind, apply_intraline_to_hunk, is_binary_blob,
-    parse_unified_patch, sniff_json_stream, sniff_stream_kind, split_lines,
+    DiffDocument, DiffSourceV1, DocumentKind, FileDiff, SeamUiConfig, StreamKind,
+    apply_intraline_to_hunk, parse_unified_patch, sniff_stream_kind,
 };
 use collet_schema::{
     EXIT_FAILURE, EXIT_NEGATIVE, EXIT_OK, EXIT_USAGE, ErrorEnvelope, ToolName, to_canonical_json,
 };
-use collet_term::{ColorTier, SemanticTokens, TermCaps, TermEnv, has_ansi_sgr, has_man_overstrike};
+use collet_term::{ColorTier, SemanticTokens, TermCaps, TermEnv};
 use rustix::fs::{AtFlags, Mode, OFlags, fstat, open, statat};
 
 use crate::cli::{CliConfig, LensChoice, OutputMode, parse_args};
@@ -41,6 +40,7 @@ use crate::output::{
     SeamClock, emit_diff_json, emit_diff_jsonl, emit_inline, read_target_at,
     write_stdout_epipe_safe,
 };
+use crate::stdin_init::build_doc_from_bytes;
 use crate::stdin_stream::{init_stdin_stream, read_all_stdin};
 
 const MAX_PAGER_FILE_BYTES: usize = 64 * 1024 * 1024;
@@ -77,80 +77,6 @@ fn is_readable_target_at(cwd_fd: std::os::fd::BorrowedFd<'_>, path: &str) -> boo
         let ftype = st.st_mode & 0o170_000;
         ftype == 0o100_000 || ftype == 0o010_000 || ftype == 0o020_000
     })
-}
-
-fn split_owned_lines(bytes: &[u8]) -> (Vec<Vec<u8>>, bool) {
-    let fl = split_lines(bytes);
-    let owned: Vec<Vec<u8>> = fl.lines.into_iter().map(<[u8]>::to_vec).collect();
-    (owned, fl.eof_newline)
-}
-
-fn build_doc_from_bytes(cfg: &CliConfig, title: &str, bytes: Vec<u8>) -> DocumentKind {
-    match cfg.flags.lens {
-        LensChoice::Hex => return DocumentKind::Hex(HexDocument::new(title, bytes)),
-        LensChoice::Man => {
-            let (owned, eof) = split_owned_lines(&bytes);
-            return DocumentKind::PlainText(PlainDocument::from_styled_lines(
-                title,
-                owned,
-                eof,
-                PlainStyleMode::Man,
-            ));
-        }
-        LensChoice::Styled => {
-            let (owned, eof) = split_owned_lines(&bytes);
-            return DocumentKind::PlainText(PlainDocument::from_styled_lines(
-                title,
-                owned,
-                eof,
-                PlainStyleMode::Styled,
-            ));
-        }
-        LensChoice::Plain => {
-            let (owned, eof) = split_owned_lines(&bytes);
-            return DocumentKind::PlainText(PlainDocument::new(title, owned, eof));
-        }
-        LensChoice::Diff => {
-            let files = parse_stdin_patch_with_intraline(&bytes);
-            return DocumentKind::Diff(DiffDocument::new(title, files));
-        }
-        LensChoice::Json => {
-            if let Some(jdoc) = JsonStreamDoc::parse(title, &bytes) {
-                return DocumentKind::JsonStream(jdoc);
-            }
-            let (owned, eof) = split_owned_lines(&bytes);
-            return DocumentKind::PlainText(PlainDocument::new(title, owned, eof));
-        }
-        LensChoice::Auto => {}
-    }
-    if cfg.flags.hex || is_binary_blob(&bytes) {
-        return DocumentKind::Hex(HexDocument::new(title, bytes));
-    }
-    if sniff_json_stream(&bytes)
-        && let Some(jdoc) = JsonStreamDoc::parse(title, &bytes)
-    {
-        return DocumentKind::JsonStream(jdoc);
-    }
-    if has_man_overstrike(&bytes) {
-        let (owned, eof) = split_owned_lines(&bytes);
-        return DocumentKind::PlainText(PlainDocument::from_styled_lines(
-            title,
-            owned,
-            eof,
-            PlainStyleMode::Man,
-        ));
-    }
-    if has_ansi_sgr(&bytes) {
-        let (owned, eof) = split_owned_lines(&bytes);
-        return DocumentKind::PlainText(PlainDocument::from_styled_lines(
-            title,
-            owned,
-            eof,
-            PlainStyleMode::Styled,
-        ));
-    }
-    let (owned, eof) = split_owned_lines(&bytes);
-    DocumentKind::PlainText(PlainDocument::new(title, owned, eof))
 }
 
 #[derive(Clone, Copy)]

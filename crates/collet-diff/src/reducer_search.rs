@@ -5,7 +5,10 @@
 
 use core::fmt::Write as _;
 
+use collet_schema::{ColletLocV1, LocSeverity, format_loc_nul, format_loc_text};
+
 use crate::model::{FileDiff, FilePayload, Hunk, LineOrigin};
+use crate::reducer::{LocateFormat, SeamState};
 use crate::virtual_index::{BlockKind, DocumentKind, ViewMode, VirtualDocIndex};
 
 const B64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -128,6 +131,7 @@ pub fn search_virtual_rows(
         }
         DocumentKind::Hex(h) => return h.search_visible_rows(query),
         DocumentKind::JsonStream(j) => return j.search(query),
+        DocumentKind::Locations(l) => return l.search(query),
     }
     hits
 }
@@ -309,4 +313,75 @@ fn search_change_split(
             hits.push(top.saturating_add(r));
         }
     }
+}
+
+pub(crate) fn active_location(state: &SeamState) -> Option<ColletLocV1> {
+    match &state.doc {
+        DocumentKind::Locations(l) => l.get(state.nav.scroll_top as usize).cloned(),
+        DocumentKind::Diff(_) => {
+            let (file, hunk_opt) = state.active_file_and_hunk()?;
+            let line = hunk_opt.map_or(1, |h| h.new_start.max(1));
+            Some(ColletLocV1::new(
+                file.effective_path(),
+                line,
+                1,
+                LocSeverity::Match,
+                None,
+                "",
+            ))
+        }
+        DocumentKind::PlainText(p) => Some(ColletLocV1::new(
+            &p.title,
+            state.nav.scroll_top.saturating_add(1),
+            1,
+            LocSeverity::Match,
+            None,
+            "",
+        )),
+        DocumentKind::Hex(h) => {
+            let offset = u32::try_from(h.selected_offset(state.nav.scroll_top as usize))
+                .unwrap_or(1)
+                .max(1);
+            Some(ColletLocV1::new(
+                &h.title,
+                offset,
+                1,
+                LocSeverity::Match,
+                None,
+                "",
+            ))
+        }
+        DocumentKind::JsonStream(j) => Some(ColletLocV1::new(
+            &j.title,
+            state.nav.scroll_top.saturating_add(1),
+            1,
+            LocSeverity::Match,
+            None,
+            "",
+        )),
+    }
+}
+
+pub(crate) fn format_locate_target(state: &SeamState, fmt: LocateFormat) -> Option<String> {
+    let loc = active_location(state)?;
+    match fmt {
+        LocateFormat::Text => Some(format!("{}\n", format_loc_text(&loc))),
+        LocateFormat::Nul => Some(format_loc_nul(&loc)),
+    }
+}
+
+pub(crate) fn format_marked_hunks(state: &SeamState) -> String {
+    let DocumentKind::Diff(ref d) = state.doc else {
+        return String::new();
+    };
+    let mut out = String::new();
+    for &h_pos in &state.marked_hunks {
+        if let Some(entry) = state.vidx.hunk_table.get(h_pos)
+            && let Some(file) = d.files.get(entry.file_idx as usize)
+            && let Some(hunk) = file.hunks().get(entry.hunk_idx as usize)
+        {
+            out.push_str(&format_hunk_as_patch(file, hunk));
+        }
+    }
+    out
 }

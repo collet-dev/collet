@@ -7,7 +7,7 @@ use std::os::fd::BorrowedFd;
 use collet_diff::{
     DiffDocument, DocumentKind, FileDiff, HexDocument, JsonStreamDoc, PatchParser, PlainDocument,
     PlainStyleMode, SeamEvent, SeamReducer, SeamState, StreamKind, apply_intraline_to_hunk,
-    sniff_stream_kind,
+    parse_cargo_json, parse_collet_loc_jsonl, parse_rg_json, sniff_stream_kind,
 };
 use collet_term::has_man_overstrike;
 use collet_tui::Reducer;
@@ -153,6 +153,9 @@ impl StdinStreamer {
         let (mut state, mut dirty) = match self.kind {
             StreamKind::Unknown => self.apply_unknown_bytes(bytes, state),
             StreamKind::UnifiedDiff => self.apply_diff_bytes(bytes, state),
+            StreamKind::RgJson | StreamKind::CargoJson | StreamKind::ColletLoc => {
+                self.apply_location_bytes(bytes, state)
+            }
             StreamKind::PlainText
             | StreamKind::Styled
             | StreamKind::JsonStream
@@ -212,6 +215,32 @@ impl StdinStreamer {
         (state, dirty)
     }
 
+    fn apply_location_bytes(&mut self, bytes: &[u8], state: SeamState) -> (SeamState, bool) {
+        let lines = split_stream_plain_lines(&mut self.plain_buf, bytes, self.eof);
+        if lines.is_empty() {
+            return (state, false);
+        }
+        let mut joined = Vec::new();
+        for l in lines {
+            joined.extend_from_slice(&l);
+            joined.push(b'\n');
+        }
+        let parsed = match self.kind {
+            StreamKind::RgJson => parse_rg_json("rg", &joined),
+            StreamKind::CargoJson => parse_cargo_json("cargo", &joined),
+            StreamKind::ColletLoc => parse_collet_loc_jsonl("locations", &joined),
+            _ => None,
+        };
+        let Some(doc) = parsed else {
+            return (state, false);
+        };
+        if doc.items.is_empty() {
+            return (state, false);
+        }
+        let (s, _) = SeamReducer::reduce(state, SeamEvent::AppendLocations(doc.items));
+        (s, true)
+    }
+
     fn apply_plain_bytes(&mut self, bytes: &[u8], state: SeamState) -> (SeamState, bool) {
         let lines = split_stream_plain_lines(&mut self.plain_buf, bytes, self.eof);
         if lines.is_empty() {
@@ -247,6 +276,9 @@ impl StdinStreamer {
                 let (s, _) = SeamReducer::reduce(state, SeamEvent::ReplaceDoc(Box::new(doc)));
                 (s, true)
             }
+            kind @ (StreamKind::RgJson | StreamKind::CargoJson | StreamKind::ColletLoc) => {
+                self.promote_location_stream(kind, buffered, state)
+            }
             StreamKind::JsonStream => {
                 self.kind = StreamKind::JsonStream;
                 if let Some(jdoc) = JsonStreamDoc::parse("stdin (json)", buffered) {
@@ -263,6 +295,37 @@ impl StdinStreamer {
                 self.promote_plain_lines(buffered, state)
             }
         }
+    }
+
+    fn promote_location_stream(
+        &mut self,
+        kind: StreamKind,
+        buffered: &[u8],
+        state: SeamState,
+    ) -> (SeamState, bool) {
+        self.kind = kind;
+        let mut tail = Vec::new();
+        let lines = split_stream_plain_lines(&mut tail, buffered, self.eof);
+        self.plain_buf = tail;
+        let mut joined = Vec::new();
+        for l in lines {
+            joined.extend_from_slice(&l);
+            joined.push(b'\n');
+        }
+        let parsed = match kind {
+            StreamKind::RgJson => parse_rg_json("rg", &joined),
+            StreamKind::CargoJson => parse_cargo_json("cargo", &joined),
+            StreamKind::ColletLoc => parse_collet_loc_jsonl("locations", &joined),
+            _ => None,
+        };
+        if let Some(ldoc) = parsed {
+            let (s, _) = SeamReducer::reduce(
+                state,
+                SeamEvent::ReplaceDoc(Box::new(DocumentKind::Locations(ldoc))),
+            );
+            return (s, true);
+        }
+        self.promote_plain_lines(buffered, state)
     }
 
     fn promote_styled_lines(&mut self, buffered: &[u8], state: SeamState) -> (SeamState, bool) {

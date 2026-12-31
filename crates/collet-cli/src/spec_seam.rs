@@ -38,7 +38,19 @@ pub mod seam_flags {
 const COLOR_VALUES: &[&str] = &["auto", "always", "never"];
 const JSON_MODES: &[&str] = &["compact", "full"];
 const PAGING_MODES: &[&str] = &["never", "auto", "always"];
-const LENS_VALUES: &[&str] = &["auto", "diff", "styled", "man", "hex", "json", "plain"];
+const LOCATE_FORMATS: &[&str] = &["text", "nul"];
+const LENS_VALUES: &[&str] = &[
+    "auto",
+    "diff",
+    "styled",
+    "man",
+    "hex",
+    "json",
+    "loc",
+    "rg-json",
+    "cargo-json",
+    "plain",
+];
 
 const SEAM_ARGS: &[ArgSpec] = &[ArgSpec {
     name: "[TARGET...]",
@@ -105,7 +117,7 @@ const SEAM_FLAGS: &[FlagSpec] = &[
         aliases: &[],
         value: ValueSpec::Required(ValueKind::Enum(LENS_VALUES)),
         value_name: "<LENS>",
-        help: "Select presentation lens: auto | diff | styled | man | hex | json | plain",
+        help: "Select presentation lens: auto | diff | styled | man | hex | json | loc | rg-json | cargo-json | plain",
         group: HelpGroup::Mode,
     },
     FlagSpec {
@@ -123,9 +135,9 @@ const SEAM_FLAGS: &[FlagSpec] = &[
         long: "locate",
         short: None,
         aliases: &[],
-        value: ValueSpec::None,
-        value_name: "",
-        help: "Print path:line:col to stdout on Enter for zero-fork $EDITOR handoff",
+        value: ValueSpec::Optional(ValueKind::Enum(LOCATE_FORMATS)),
+        value_name: "text|nul",
+        help: "Print location (text path:line:col or NUL path\\0line\\0col\\0) to stdout on Enter/e",
         group: HelpGroup::Mode,
     },
     FlagSpec {

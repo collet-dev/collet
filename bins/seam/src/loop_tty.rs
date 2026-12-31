@@ -151,7 +151,7 @@ fn run_tty_loop(
             initial_mode: ViewMode::Unified,
             hide_sidebar: true,
             pick_hunk: false,
-            locate: false,
+            locate: None,
         },
         false,
     );

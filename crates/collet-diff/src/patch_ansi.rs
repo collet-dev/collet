@@ -10,6 +10,9 @@ use std::borrow::Cow;
 pub enum StreamKind {
     Unknown,
     UnifiedDiff,
+    RgJson,
+    CargoJson,
+    ColletLoc,
     JsonStream,
     BinaryHex,
     Styled,
@@ -39,7 +42,7 @@ fn has_unified_diff_header(chunk: &[u8]) -> bool {
 }
 
 /// Sniff opening stream chunk following strict Law `L-III` priority:
-/// `BinaryHex -> JsonStream -> UnifiedDiff (SGR-stripped) -> Styled -> PlainText`.
+/// `BinaryHex -> RgJson -> CargoJson -> ColletLoc -> JsonStream -> UnifiedDiff (SGR-stripped) -> Styled -> PlainText`.
 #[must_use]
 pub fn sniff_stream_kind(chunk: &[u8]) -> StreamKind {
     if chunk.is_empty() {
@@ -47,6 +50,15 @@ pub fn sniff_stream_kind(chunk: &[u8]) -> StreamKind {
     }
     if crate::intern::is_binary_blob(chunk) {
         return StreamKind::BinaryHex;
+    }
+    if crate::locations::sniff_rg_json(chunk) {
+        return StreamKind::RgJson;
+    }
+    if crate::locations::sniff_cargo_json(chunk) {
+        return StreamKind::CargoJson;
+    }
+    if crate::locations::sniff_collet_loc(chunk) {
+        return StreamKind::ColletLoc;
     }
     if crate::json_doc::sniff_json_stream(chunk) {
         return StreamKind::JsonStream;

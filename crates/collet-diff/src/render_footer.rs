@@ -76,6 +76,15 @@ fn status_right_text(state: &SeamState) -> String {
                 j.visible_row_count()
             )
         }
+        DocumentKind::Locations(l) => {
+            let max_row = u32::try_from(l.len().max(1)).unwrap_or(u32::MAX);
+            format!(
+                "loc {}/{} · {}",
+                state.nav.scroll_top.saturating_add(1).min(max_row),
+                l.len(),
+                l.source_kind
+            )
+        }
     }
 }
 
