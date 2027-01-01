@@ -1,0 +1,5 @@
+--- record of the stub at the end:
+editor started in sub with: [+1] [sub/f]
+editor started in src with: [+1] [src/lib.rs]
+RESULT: NOT as documented: the editor, started in sub, is given sub/f (and in src, src/lib.rs): files that do not exist
+exit status: 1

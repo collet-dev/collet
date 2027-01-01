@@ -1,0 +1,5 @@
+--- record of the stub at the end:
+reel locs: status 1, 0 records
+seam --lens=loc on the same text: ERR · Foo/Bar.lean:3:5 · unknown identifier
+RESULT: NOT as documented: reel locs extracts no location from a Lean error
+exit status: 1

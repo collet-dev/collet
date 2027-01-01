@@ -1,0 +1,4 @@
+--- record of the stub at the end:
+directory after Alt-C: r
+RESULT: NOT as documented: the only directory below r is childdir; Enter on the first offer did not go there
+exit status: 1

@@ -1,0 +1,2 @@
+Each script builds a throwaway world, runs one pipeline, prints the record of the stub at its end and exits 1 when the
+pipeline did not do what the documentation says. COLLET_BIN_DIR must name the directory of the binaries; see ../../README.md. CE??-*.out is the captured output.

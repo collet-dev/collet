@@ -1,0 +1,14 @@
+--- record of the stub at the end:
+error: patch failed: f:1
+error: f: patch does not apply
+append a line to a file without a final newline: status 0 1; staged: 
+error: No valid patches in input (allow with "--allow-empty")
+add only the final newline: status 0 128; staged: 
+error: patch failed: f:1
+error: f: patch does not apply
+Latin-1 text next to the edit: status 0 1; staged: 
+error: t: does not exist in index
+tab in the file name: status 0 1; staged: 
+control: plain edit: status 0 0; staged: 1	0	f
+RESULT: NOT as documented: git apply refuses the patch, or nothing is staged
+exit status: 1

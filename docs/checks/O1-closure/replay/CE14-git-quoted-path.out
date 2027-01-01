@@ -1,0 +1,5 @@
+--- record of the stub at the end:
+"new_path":"\\303\\251.txt"
+editor started in r with: [+1] [\303\251.txt]
+RESULT: NOT as documented: the path is not é.txt
+exit status: 1

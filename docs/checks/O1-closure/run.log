@@ -1,0 +1,210 @@
+O1 Closure  seed=20270101 scale=2  private namespace=True
+versions: gauge 0.7.0, seam 0.7.0, stride 0.7.0, reel 0.7.0
+  bash: GNU bash, version 5.3.9(1)-release (x86_64-pc-linux-gnu)
+  git: git version 2.53.0
+  rg: ripgrep 16.0.0 (rev 669cb4c755)
+  fd: fd 10.5.2
+  cargo: cargo 1.98.0 (797e8a9bc 2026-08-05)
+  hyperfine: hyperfine 2.0.0
+  man: man 2.13.1
+== signals
+  DEVIATION [gauge --ports --jsonl | stride pick | gauge signal] a port row without an owner (pid null) is refused as malformed JSON, not reported as a target that cannot be signalled
+    first example: {'row': '{"comm":null,"command":null,"grove":null,"inode":7444321,"kind":"gauge.port.v1","local_addr":"0.0.0.0","local_port":41000,"pid":null,"proto":"tcp","start_ticks":null,"uid":0,"user":null}', 'ps': '0 0 3', 'stderr': 'gauge: invalid JSONL signal target: invalid type: null, expected u32'}
+  DEVIATION [gauge --ports --jsonl | stride pick | gauge signal (--multi)] one row without an owner stops the signal to the other marked rows
+    first example: {'ps': '0 0 3', 'screen': 'k   Alt+A  all   ↵  confirm   Esc  close                                                             multi   \r\r\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\rgauge: invalid JSONL signal target: invalid type: null, expected u32\r\n'}
+   39 s
+== git_patch
+  DEVIATION [git diff | seam] a path that git quotes (non-ASCII, quote, backslash, tab, newline) is shown with the escapes, not as the path
+    first example: {'want': {'back\\slash.txt': (2, 2), 'new lhdjbpv': (3, 0)}, 'got': {'back\\\\slash.txt': (2, 2), 'new lhdjbpv': (3, 0)}, 'rc': 0, 'err': ''}
+  DEVIATION [git diff --color=always | seam] a path that git quotes (non-ASCII, quote, backslash, tab, newline) is shown with the escapes, not as the path
+    first example: {'want': {'back\\slash.txt': (2, 2), 'new lhdjbpv': (3, 0)}, 'got': {'back\\\\slash.txt': (2, 2), 'new lhdjbpv': (3, 0)}, 'rc': 0, 'err': ''}
+   13 s
+== pick_hunk
+  DEVIATION [seam --pick-hunk | git apply --cached] seam shows no hunk where git diff shows one (the edit adds or removes the newline at the end of the file)
+    first example: {'name': "quo'te.txt", 'git_diff': b"diff --git a/quo'te.txt b/quo'te.txt\nindex 1298cb3..4d19de4 100644\n--- a/quo'te.txt\n+++ b/quo'te.txt\n@@ -1 +1 @@\n-cr\r\n+cr\r\n\\ No newline at end of file\n"}
+  DEVIATION [seam --pick-hunk | git apply --cached] git apply refuses the emitted patch (tab or newline in the file name)
+    first example: {'name': 'new\nline.txt', 'kind': 'edit', 'ps': '0 0 128', 'hunks': 1, 'err': 'error: patch fragment without header at line 5: @@ -3,8 +3,8 @@ zxpsjxp\n', 'patch': b'--- a/new\nline.txt\n+++ b/new\nline.txt\n@@ -3,8 +3,8 @@ zxpsjxp\n xmlrqkm\n lvctkqn\n sqfvzkg\n+grspmjm\n +++ b/x\n-\ttab\n  indented\n bslwpwh\n \ttab\n', 'git_diff': b'diff --git "a/new\\nline.txt" "b/new\\nline.txt"\nindex 1f7003c..cad832c 100644\n--- "a/new\\nline.txt"\n+++ "b/new\\nline.txt"\n@@ -3,8 +3,8 @@ zxpsjxp\n xmlrqkm\n lvctkqn\n sqfvzkg\n+grspmjm\n +++ b/x\n-\ttab\n  indented\n bslwpwh\n \ttab\n'}
+  DEVIATION [seam --pick-hunk | git apply --cached] the index differs from the worktree after staging every hunk (tab or newline in the file name)
+    first example: {'name': 'tab\tname.txt', 'kind': 'new', 'ps': '0 0 0', 'hunks': 1, 'err': '', 'patch': b'--- a/tab\tname.txt\n+++ b/tab\tname.txt\n@@ -0,0 +1,5 @@\n+xjpcgkn\n+xgzffdv\n+fnklhsr\n+index 0000000..1111111\n+gvvqngj\n\\ No newline at end of file\n', 'git_diff': b'diff --git "a/tab\\tname.txt" "b/tab\\tname.txt"\nnew file mode 100644\nindex 0000000..f15ab36\n--- /dev/null\n+++ "b/tab\\tname.txt"\n@@ -0,0 +1,5 @@\n+xjpcgkn\n+xgzffdv\n+fnklhsr\n+index 0000000..1111111\n+gvvqngj\n\\ No newline at end of file\n', 'left': b'diff --git a/tab "b/tab\\tname.txt"\nsimilarity index 100%\nrename from tab\nre...
+  DEVIATION [seam --pick-hunk | git apply --cached] the index differs from the worktree after staging every hunk (Latin-1 text in the file)
+    first example: {'name': '[b]*.txt', 'kind': 'edit', 'ps': '0 0 0', 'hunks': 1, 'err': '', 'patch': b'--- a/[b]*.txt\n+++ b/[b]*.txt\n@@ -29,7 +29,7 @@ ghsnsfd\n llkrwxl\n alpha\n dlqsvmt\n-gjkbzpl\n+dsrvvxz\n bzqggmx\n +++ b/x\n gznwjwj\n', 'git_diff': b'diff --git a/[b]*.txt b/[b]*.txt\nindex b3c5a0a..5ce4a6f 100644\n--- a/[b]*.txt\n+++ b/[b]*.txt\n@@ -29,7 +29,7 @@ ghsnsfd\n llkrwxl\n alpha\n dlqsvmt\n-gjkbzpl\n+dsrvvxz\n bzqggmx\n +++ b/x\n gznwjwj\n@@ -38,4 +38,4 @@ cprfmll\n sxkxkjx\n alpha\n \\ No newline at end of file\n-caf\xe9\n+caf\xe9\n\\ No newline at end of file\n', 'left': b'diff --git a/[b]*.t...
+  DEVIATION [seam --pick-hunk | git apply --cached] seam shows no hunk where git diff shows one (file name is not UTF-8)
+    first example: {'name': '\udcff\udcfe.txt', 'git_diff': b'diff --git "a/\\377\\376.txt" "b/\\377\\376.txt"\nnew file mode 100644\nindex 0000000..43dd47e\n--- /dev/null\n+++ "b/\\377\\376.txt"\n@@ -0,0 +1 @@\n+one\n\\ No newline at end of file\n'}
+  DEVIATION [seam --pick-hunk | git apply --cached] git apply refuses the emitted patch (Latin-1 text in the file)
+    first example: {'name': "quo'te.txt", 'kind': 'edit', 'ps': '0 0 1', 'hunks': 1, 'err': "error: patch failed: quo'te.txt:1\nerror: quo'te.txt: patch does not apply\n", 'patch': b"--- a/quo'te.txt\n+++ b/quo'te.txt\n@@ -1,2 +0,0 @@\n-one\n-caf\xef\xbf\xbd\n\\ No newline at end of file\n", 'git_diff': b"diff --git a/quo'te.txt b/quo'te.txt\nindex d2ff804..e69de29 100644\n--- a/quo'te.txt\n+++ b/quo'te.txt\n@@ -1,2 +0,0 @@\n-one\n-caf\xe9\n\\ No newline at end of file\n"}
+  DEVIATION [seam --pick-hunk | git apply --cached] git apply refuses the emitted patch (the edit adds or removes the newline at the end of the file)
+    first example: {'name': '[b]*.txt', 'kind': 'edit', 'ps': '0 0 1', 'hunks': 1, 'err': 'error: patch failed: [b]*.txt:2\nerror: [b]*.txt: patch does not apply\n', 'patch': b'--- a/[b]*.txt\n+++ b/[b]*.txt\n@@ -2,4 +2,5 @@ wgjrdgr\n ctpbnqv\n alpha\n cnkmmmc\n+\n index 0000000..1111111\n', 'git_diff': b'diff --git a/[b]*.txt b/[b]*.txt\nindex f45d8f8..c99e0ce 100644\n--- a/[b]*.txt\n+++ b/[b]*.txt\n@@ -2,4 +2,5 @@ wgjrdgr\n ctpbnqv\n alpha\n cnkmmmc\n-index 0000000..1111111\n\\ No newline at end of file\n+\n+index 0000000..1111111\n'}
+  DEVIATION [seam --pick-hunk | git apply --cached] git apply refuses the emitted patch (file name is not UTF-8)
+    first example: {'name': '\udcff\udcfe.txt', 'kind': 'edit', 'ps': '0 0 1', 'hunks': 1, 'err': 'error: ��.txt: does not exist in index\n', 'patch': b'--- a/\xef\xbf\xbd\xef\xbf\xbd.txt\n+++ /dev/null\n@@ -1,6 +0,0 @@\n- indented\n-gfgflcj\n-dpmczml\n-bbxvttx\n-qrpqdvg\n-caf\xef\xbf\xbd\n', 'git_diff': b'diff --git "a/\\377\\376.txt" "b/\\377\\376.txt"\nindex dae82dd..39cdb35 100644\n--- "a/\\377\\376.txt"\n+++ "b/\\377\\376.txt"\n@@ -1,6 +1,4 @@\n  indented\n gfgflcj\n dpmczml\n-bbxvttx\n qrpqdvg\n-caf\xe9\n'}
+  DEVIATION [seam --pick-hunk | git apply --cached] the index differs from the worktree after staging every hunk (the edit adds or removes the newline at the end of the file)
+    first example: {'name': 'é日本.txt', 'kind': 'edit', 'ps': '0 0 0', 'hunks': 3, 'err': '', 'patch': b'--- a/\xc3\xa9\xe6\x97\xa5\xe6\x9c\xac.txt\n+++ b/\xc3\xa9\xe6\x97\xa5\xe6\x9c\xac.txt\n@@ -7,7 +7,7 @@ rjdhlxw\n gblsqqz\n vsnmgdc\n \n-alpha\n+zjcrtpp\n rzhvzrk\n hbrrljw\n xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', 'git_diff': b'diff --git "a/\\303\\251\\346\\227\\245\\346\\234\\254.txt" "b/\\303\\251\\346\\227\\245\\346\\234\\254.txt"\nindex 9fcb53f..5520a54 100644\...
+   62 s
+== git_log
+  DEVIATION [git log | stride pick --emit 1 | xargs -r seam] what seam shows is not the picked commit, but the difference from that commit to the worktree
+    first example: {'commit': 'lfdvhpv', 'root': True, 'seam_called_with': [['3932d8f']], 'want': {'f0': 6}, 'got': {'f0': 3, 'f1': 7, 'f2': 8, 'f3': 11, 'f4': 6, 'side': 1}, 'err': ''}
+  DEVIATION [gls] the root commit is not shown: seam refuses `oid~1..oid`
+    first example: {'commit': 'lfdvhpv', 'root': True, 'seam_called_with': [['3932d8f~1..3932d8f']], 'want': {'f0': 6}, 'got': None, 'err': 'seam: commit has no parent\n'}
+  DEVIATION [gls (loop)] the query is not preserved from one pick to the next
+    first example: {'query': 'fzzqsnx', 'screen': '▌ pick ❯ 33 / 33 ▌ ffce0b3 2 seconds ago A merge mmmzzz c9a4eea 2 seconds ago A B wddlbpd xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'}
+   35 s
+== rgs
+  DEVIATION [rg --json | seam --locate=nul | __collet_edit_loc (rgs)] the editor gets a path that does not exist (file name is not UTF-8)
+    first example: {'args': 'needle', 'screen': '  j/k  move   /  search   yy  yank   ?  all keys   q  quit   e/↵  edit                         loc 1/1, Col 1 · rg-json ', 'editor_called_with': [(['+50', 'a b/c/��.txt'], 'w14')], 'expected': ('$TMP/o1-rgs-sms4py_w/w14/a b/c/\udcff\udcfe.txt', 50)}
+   18 s
+== seame
+  DEVIATION [seam --locate=nul | __collet_edit_loc (seame)] the editor gets a path that does not exist (run in a subdirectory of the repository)
+    first example: {'run_in': 'sub/deep/', 'screen': 'rch   yy  yank   ?  all keys   q  quit   e/↵  edit                        hunk 1/1 · with space.txt ', 'editor_called_with': [(['+2', 'sub/deep/with space.txt'], 'r1/sub/deep')], 'expected': ('$TMP/o1-seame-pyi264r4/r1/sub/deep/with space.txt', 5)}
+  DEVIATION [seam --locate=nul | __collet_edit_loc (seame)] the editor gets a path that does not exist (file name is not UTF-8)
+    first example: {'run_in': '.', 'screen': 'rch   yy  yank   ?  all keys   q  quit   e/↵  edit                                hunk 1/1 · ��.txt ', 'editor_called_with': [(['+1', 'sub/��.txt'], 'r14')], 'expected': ('$TMP/o1-seame-pyi264r4/r14/sub/\udcff\udcfe.txt', 14)}
+  DEVIATION [seam --locate=nul | __collet_edit_loc (seame)] an editor setting with an argument is not started
+    first example: {'setting': 'EDITOR=nvim -f', 'screen': '                                                                                         j/k  move   /  search   yy  yank   ?  all keys   q  quit   e/↵  edit                                    Ln 1/2, Col 1 bash: line 224: nvim -f: command not found | status=0'}
+   19 s
+== cks
+  DEVIATION [cargo check --message-format=json | seam --locate=nul | __collet_edit_loc (cks)] the editor gets a path that does not exist (run below the workspace root)
+    first example: {'run_in': 'solo/src', 'screen': 'rch   yy  yank   ?  all keys   q  quit   e/↵  edit                      loc 1/1, Col 1 · cargo-json ', 'editor_called_with': [(['+13', 'src/lib.rs'], 'my proj0/solo/src')], 'expected': ('$TMP/o1-cks-7501qz2x/my proj0/solo/src/lib.rs', 13)}
+   7 s
+== reel_locations
+  DEVIATION [reel locs --jsonl (record against the text)] the location is not extracted (path contains a space)
+    first example: {'block': 'building\nerror[E0308]: pnbnggf\n  --> my dir/x.rs:334:1\n   |\ndone\n', 'got': []}
+  DEVIATION [reel last | seam --lens=loc --locate=nul] the location is not offered or differs (path contains a space)
+    first example: {'block': 'building\nerror[E0308]: pnbnggf\n  --> my dir/x.rs:334:1\n   |\ndone\n', 'got': [''], 'want': ('my dir/x.rs', 334, 1)}
+  DEVIATION [reel locs --jsonl (record against the text)] the location is not extracted (`error: path:line:col: text`, as `lake build` prints it)
+    first example: {'block': 'building\nerror: ././././src/é.rs:4565:5: xdvwrfh\ndone\n', 'got': []}
+  DEVIATION [reel locs --jsonl | stride pick --jsonl --show path,line,text | __collet_edit_loc] the editor is never started
+    first example: {'block': 'building\nsrc/é.rs:3668:5: error: brcttvt\ndone\n', 'screen': '                   \r\r\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r$TMP/o1-locs-9l7mukxy/w  main\r\n▸ \r▸ ', 'editor_called_with': [], 'expected': ('$TMP/o1-locs-9l7mukxy/w/src/é.rs', 3668)}
+   74 s
+== reel_blocks
+  DEVIATION [seam <(reel out -2) <(reel out -1)] run a second time, it compares its own empty block instead of the same two commands
+    first example: {'a': 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...', 'b': 'é日本 x\ntab\there\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...', 'got': "['Ã©æ\\x97¥æ\\x9c¬ x\\ntab\\there\\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx..."}
+  DEVIATION [seam <(reel out -2) <(reel out -1)] the two outputs are not what seam receives (output is not UTF-8)
+    first example: {'a': 'q\'"\\\né日本 x\nq\'"\\\n  lead\né日本 x\n  lead\né日本 x\nq\'"\\\n', 'b': 'caf\udce9 latin-1\n', 'got': '[{\'seam\': [\'/dev/fd/63\', \'/dev/fd/62\'], \'files\': [\'q\\\'"\\\\\\nÃ©æ\\x97¥æ\\x9c¬ x\\nq\\\'"\\\\\\n  lead\\nÃ©æ\\x97¥æ\\x9c¬ x\\n  lead\\nÃ©æ\\x97¥æ\\x9c¬ x\\nq\\\'"\\\\\\n\', \'cafï¿½ latin-1\\n\'], \'stdin\': None, \'jrc\': 0, \'json\': \'{"data":{"algorit...'}
+  DEVIATION [reel last after repeating a command line] the repeated command is not recorded: the earlier output is returned (with HISTCONTROL=ignoreboth)
+    first example: {'rc': 'HISTCONTROL=ignoreboth', 'want': 'second wpngxqq\n', 'got': 'first hzdzpgf\n'}
+   70 s
+== widgets
+  DEVIATION [fd --print0 | stride pick --read0 --print0 --multi (Ctrl-T)] the inserted words are not the picked files (file name is not UTF-8)
+    first example: {'before': 'rec ', 'want': ["'\\udcff\\udcfe.txt'", "'plain.txt.b'"], 'got': ['./plain.txt.b', './��.txt'], 'screen': 'lain.txt.b ./��.txt\r\n\r$TMP/o1-wid-qdwlezl7/w14  main\r\n▸ \r▸ \x07\r▸ exit\r\n\rexit\r\n'}
+  DEVIATION [Alt-C: fd -t d -0 | stride pick --read0 --print0 -> cd] the directories below the current one are not offered
+    first example: {'dir': 'xlbsdmk', 'pwd': ['$TMP/o1-wid-qdwlezl7/c0'], 'screen': '                                 \r\n                                                                                                                        \r\n                                                                                                                        \r\n   ↵  cd   Esc  close                                                                                        frecency   \r'}
+  DEVIATION [z / zi] z does not change to the recorded directory (name ends in a newline)
+    first example: {'want': '$TMP/o1-wid-qdwlezl7/z/rnxcjwpends with newline\n', 'got': b'$TMP/o1-wid-qdwlezl7', 'err': b'sh: line 178: cd: $TMP/o1-wid-qdwlezl7/z/rnxcjwpends with newline: No such file or directory\n'}
+  DEVIATION [z / zi] zi does not change to the chosen directory (name ends in a newline)
+    first example: {'want': '$TMP/o1-wid-qdwlezl7/z/rnxcjwpends with newline\n', 'got': [{'rec': ['$TMP/o1-wid-qdwlezl7'], 'stdin': None}], 'screen': 'ecency   \r\r\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\rbash: line 193: cd: $TMP/o1-wid-qdwlezl7/z/rnxcjwpends with newline: No such file or directory\r\n'}
+   111 s
+== pick_bounds
+  DEVIATION [stride pick: limits of the input] records beyond 200 000 are dropped without a message; the last one is "no match"
+    first example: {'records': 200001, 'rc': 1, 'err': ''}
+  DEVIATION [stride pick: limits of the input] records beyond 32 MiB are dropped without a message; the last one is "no match"
+    first example: {'bytes': 33556432, 'rc': 1, 'err': ''}
+   1 s
+== viewers
+   3 s
+
+=== RESULT BY PIPELINE
+gauge --ports --jsonl | stride pick | gauge signal
+    generated cases run: 43
+    DEVIATION x2: a port row without an owner (pid null) is refused as malformed JSON, not reported as a target that cannot be signalled
+gauge --procs --jsonl | stride pick | gauge signal
+    generated cases run: 40; no deviation found
+gauge --ports --jsonl | stride pick | gauge signal (--multi)
+    generated cases run: 2
+    DEVIATION x2: one row without an owner stops the signal to the other marked rows
+git diff | seam
+    generated cases run: 300
+    DEVIATION x165: a path that git quotes (non-ASCII, quote, backslash, tab, newline) is shown with the escapes, not as the path
+git diff --color=always | seam
+    generated cases run: 300
+    DEVIATION x165: a path that git quotes (non-ASCII, quote, backslash, tab, newline) is shown with the escapes, not as the path
+git show | seam
+    generated cases run: 300; no deviation found
+seam --pick-hunk | git apply --cached
+    generated cases run: 90
+    DEVIATION x1: seam shows no hunk where git diff shows one (the edit adds or removes the newline at the end of the file)
+    DEVIATION x10: git apply refuses the emitted patch (tab or newline in the file name)
+    DEVIATION x2: the index differs from the worktree after staging every hunk (tab or newline in the file name)
+    DEVIATION x3: the index differs from the worktree after staging every hunk (Latin-1 text in the file)
+    DEVIATION x2: seam shows no hunk where git diff shows one (file name is not UTF-8)
+    DEVIATION x6: git apply refuses the emitted patch (Latin-1 text in the file)
+    DEVIATION x2: git apply refuses the emitted patch (the edit adds or removes the newline at the end of the file)
+    DEVIATION x4: git apply refuses the emitted patch (file name is not UTF-8)
+    DEVIATION x1: the index differs from the worktree after staging every hunk (the edit adds or removes the newline at the end of the file)
+git log | stride pick --emit 1 | xargs -r seam
+    generated cases run: 34
+    DEVIATION x33: what seam shows is not the picked commit, but the difference from that commit to the worktree
+gls
+    generated cases run: 33
+    DEVIATION x1: the root commit is not shown: seam refuses `oid~1..oid`
+gls (loop)
+    generated cases run: 32
+    DEVIATION x32: the query is not preserved from one pick to the next
+rg --json | seam --locate=nul | __collet_edit_loc (rgs)
+    generated cases run: 91
+    DEVIATION x6: the editor gets a path that does not exist (file name is not UTF-8)
+rg --json | seam --locate=nul | __collet_edit_loc (rgs) column
+    generated cases run: 14; no deviation found
+seam --locate=nul | __collet_edit_loc (seame)
+    generated cases run: 109
+    DEVIATION x43: the editor gets a path that does not exist (run in a subdirectory of the repository)
+    DEVIATION x4: the editor gets a path that does not exist (file name is not UTF-8)
+    DEVIATION x4: an editor setting with an argument is not started
+cargo check --message-format=json | seam --locate=nul | __collet_edit_loc (cks)
+    generated cases run: 32
+    DEVIATION x16: the editor gets a path that does not exist (run below the workspace root)
+reel locs --jsonl (record against the text)
+    generated cases run: 80
+    DEVIATION x13: the location is not extracted (path contains a space)
+    DEVIATION x39: the location is not extracted (`error: path:line:col: text`, as `lake build` prints it)
+reel last | seam --lens=loc --locate=nul
+    generated cases run: 80
+    DEVIATION x13: the location is not offered or differs (path contains a space)
+reel locs --jsonl | stride pick --jsonl --show path,line,text | __collet_edit_loc
+    generated cases run: 28
+    DEVIATION x28: the editor is never started
+reel locs --jsonl | seam --lens=loc
+    generated cases run: 28; no deviation found
+seam <(reel out -2) <(reel out -1)
+    generated cases run: 65
+    DEVIATION x5: run a second time, it compares its own empty block instead of the same two commands
+    DEVIATION x6: the two outputs are not what seam receives (output is not UTF-8)
+reel list --jsonl | stride pick --jsonl --show seq,exit,cmd | reel out --stdin-jsonl --raw | seam
+    generated cases run: 50; no deviation found
+marks of stride init bash -> reel (record of cmd, cwd, exit)
+    generated cases run: 108; no deviation found
+reel last after repeating a command line
+    generated cases run: 24
+    DEVIATION x8: the repeated command is not recorded: the earlier output is returned (with HISTCONTROL=ignoreboth)
+ring -> stride doctor
+    generated cases run: 3; no deviation found
+fd --print0 | stride pick --read0 --print0 --multi (Ctrl-T)
+    generated cases run: 60
+    DEVIATION x4: the inserted words are not the picked files (file name is not UTF-8)
+Alt-C: fd -t d -0 | stride pick --read0 --print0 -> cd
+    generated cases run: 8
+    DEVIATION x8: the directories below the current one are not offered
+z / zi
+    generated cases run: 32
+    DEVIATION x1: z does not change to the recorded directory (name ends in a newline)
+    DEVIATION x1: zi does not change to the chosen directory (name ends in a newline)
+stride pick: limits of the input
+    generated cases run: 6
+    DEVIATION x2: records beyond 200 000 are dropped without a message; the last one is "no match"
+    DEVIATION x1: records beyond 32 MiB are dropped without a message; the last one is "no match"
+stride pick --jsonl (records unchanged)
+    generated cases run: 300; no deviation found
+gauge JSON | seam
+    generated cases run: 10; no deviation found
+generated JSON | seam --inline
+    generated cases run: 120; no deviation found
+hyperfine JSON | seam --inline
+    generated cases run: 1; no deviation found
+man | seam --man
+    generated cases run: 5; no deviation found
+stride theme apply -> git
+    generated cases run: 14; no deviation found
+stride history/doctor/jump JSON -> pick or seam (merely possible)
+    generated cases run: 3; no deviation found
+not yet run: stride theme apply -> tmux, yazi, ghostty, alacritty, eza, glamour, fastfetch, Windows Terminal: these programs were not started; to run: load each file in its program
+not yet run: stride pick --json -> any Collet reader (merely possible): the facts name no reader
+
+34 kinds of deviation
+exit status: 1

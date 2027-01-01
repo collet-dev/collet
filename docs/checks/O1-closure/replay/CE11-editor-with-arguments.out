@@ -1,0 +1,5 @@
+--- record of the stub at the end:
+bash: line 224: nvim -f: command not found
+status of seame: 0
+RESULT: NOT as documented: the editor is not started, and seame returns 0
+exit status: 1

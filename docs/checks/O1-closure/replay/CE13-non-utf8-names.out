@@ -1,0 +1,6 @@
+--- record of the stub at the end:
+   c   a   f 351   .   t   x   t  \0
+   c   a   f 357 277 275   .   t   x   t  \0
+editor started in r with: [+1] [caf�.txt]
+RESULT: NOT as documented: the emitted path names no file
+exit status: 1
