@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Milestone:** M3 / M4 (Cross-Tool Design Language & Universal Presentation)
 - **Tracking:** Refs #6, #26, #27
-- **Amended by:** [RFC-0015](0015-loop-cut-ownership-charter.md) (§3, generators for removed tools), [RFC-0016](0016-design-source-and-first-party-conformance.md) (§3, where generators live), [RFC-0017](0017-lap-benchmark-runner.md) (§4, `hyperfine` projection)
+- **Amended by:** [RFC-0015](0015-loop-cut-ownership-charter.md) (§3, generators for removed tools, `BAT_THEME` included), [RFC-0016](0016-design-source-and-first-party-conformance.md) (§3, where generators live), [RFC-0017](0017-pace-benchmark-runner.md) (§4, `hyperfine` projection)
 - **Crates & Binaries:** `collet-term` (`tokens`, `contrast`, `bridges`), `collet-diff` (`syntax_contrast`, `hex`, `json_doc`, `render_inline`), `bins/stride` (`stride theme`), `bins/seam` (`--paging=never`, `--inline`, `--hex`), `lean/Collet/Term.lean`
 
 ## 1. Motivation
