@@ -6,6 +6,7 @@
 - **Tracking:** #40
 - **Depends on:** [RFC-0008](0008-unified-experience-charter.md) (invariant E6; findings A8, A9, A10, A17), [ADR-0002](../decisions/0002-strike-stride-toml.md)
 - **Amends:** RFC-0001 §2 (new crate, DAG), §3.2 (exit codes); RFC-0002 §3.4, RFC-0003 §7.3, RFC-0004 §6.5 (CLI surfaces)
+- **Amended by:** [RFC-0016](0016-design-source-and-first-party-conformance.md) (§2.3, design-version flag)
 - **Crates:** new `crates/collet-cli`; `collet-schema` (`envelope`); `collet-index` (`complete_specs`); `bins/{gauge,seam,stride,libstride}`
 
 ---
