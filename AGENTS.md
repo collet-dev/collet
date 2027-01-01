@@ -33,6 +33,17 @@ Read [docs/rfcs/0001-monorepo-architecture.md](docs/rfcs/0001-monorepo-architect
   4. `cargo clippy --workspace --all-targets -- -D warnings`
   5. `cargo test --workspace` (unit tests, `proptest` suites, `tests/lean_differential.rs`, and `tests/pty_smoke.rs`)
 
+## Project flow
+
+Collet follows the flow of the tauten repository, from "why build it" to proved code and back. The method and its skills live there, under `skills/`: `project-flow`, `world-charter`, `objective-check`, `rust-architecture`, and `second-opinion` (on `main`; not in a release yet). `skills/project-flow` says which step a piece of work is at: read it before new work.
+
+- **Brief:** none written. The nearest are [docs/tier-1-admission.md](docs/tier-1-admission.md) and [docs/terminal-basis.md](docs/terminal-basis.md).
+- **Inventory:** none kept. The charter cites the code at the commit it names.
+- **Charter:** [docs/world-charter.md](docs/world-charter.md), accepted by the owner on 2027-01-01. It is older than the flow's template and is re-cut to it at its first amendment, not before.
+- **Never:** an agent does not record a proposal as the owner's answer.
+- **Never:** an agent does not accept an RFC.
+- **Never:** an agent does not remove a feature on its own.
+
 ## Decision history, RFCs, and GitHub workflow
 
 - **RFC-first for major boundaries & tools:** New Tier 1 candidates, new workspace crates, or new/modified Lean 4 domain laws require an RFC in `docs/rfcs/NNNN-<slug>.md` (following [docs/tier-1-admission.md](docs/tier-1-admission.md)) before implementation crates or code land.
