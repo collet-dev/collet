@@ -4,8 +4,10 @@
 For each model:
   1. Run every command and compare the result with its `expect`. The `Attack_*` runs are the
      witnesses that an attack is attempted and refused; the limits of each protocol are runs too.
-  2. Run tauten's alloy-referee, which generates its own mutants, with the accepted dead
-     clauses of referee-allow.json, each with a reason. Any finding fails this script.
+  2. Plant each fault of mutants.json in a copy of the model and run all its checks. The
+     checks named there must fail, and no others.
+  3. Run tauten's alloy-referee, which generates its own mutants, with the accepted findings
+     of referee-allow.json, each with a reason. Any other finding fails this script.
 
 Needs Python 3.10+ and Alloy 6.2. Alloy is $ALLOY, or `alloy` on PATH. Several hundred solver
 runs can starve a machine: set $ALLOY to tauten's tools/alloy-referee/alloy-capped, which bounds
@@ -51,24 +53,32 @@ def expectations(model):
     return found
 
 
-def run_commands(alloy, model, out, args):
-    """Return the list of problems after running every command of the model."""
-    expected = expectations(model)
+def execute(alloy, model, out, args):
+    """Run the commands of a model and return {command name: satisfiable}."""
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     solver = ["-s", args.solver] if args.solver else []
     proc = subprocess.run([alloy, "exec", "-f", *solver, "-o", str(out), str(model)],
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     receipt = out / "receipt.json"
-    if proc.returncode != 0 or not receipt.exists():
+    # Alloy exits 1 when a result contradicts `expect`; a model that does not compile also
+    # exits 1, but leaves no receipt.
+    if proc.returncode not in (0, 1) or not receipt.exists():
         die(f"{model.name}: Alloy failed (exit {proc.returncode})\n{proc.stdout[-2000:]}")
     results = json.loads(receipt.read_text())["commands"]
+    return {name: "solution" in result for name, result in results.items()}
+
+
+def run_commands(alloy, model, out, args):
+    """Return the list of problems after running every command of the model."""
+    expected = expectations(model)
+    results = execute(alloy, model, out, args)
     problems = []
     for name, sat in expected.items():
         if name not in results:
             problems.append(f"{name}: no result")
             continue
-        got = "solution" in results[name]
+        got = results[name]
         mark = "ok" if got == sat else "WRONG"
         print(f"  {mark:5} {name}: {'SAT' if got else 'UNSAT'}")
         if got != sat:
@@ -76,10 +86,38 @@ def run_commands(alloy, model, out, args):
     return problems
 
 
+def run_mutants(alloy, model, out, mutants, args):
+    """Return the list of problems after planting each fault meant for this model."""
+    source = model.read_text()
+    checks = set(re.findall(r"^check\s+(\w+)", source, re.M))
+    problems = []
+    for mutant in mutants:
+        text = source
+        for old, new in mutant["edits"]:
+            if text.count(old) != 1:
+                die(f"mutant {mutant['name']}: the text to replace occurs {text.count(old)} times")
+            text = text.replace(old, new)
+        # Only the checks: the witnesses say nothing about a faulty model.
+        text = re.sub(r"^run\s+\w+\s*\{.*?^\}[^\n]*$", "", text, flags=re.M | re.S)
+        folder = out / mutant["name"]
+        folder.mkdir(parents=True, exist_ok=True)
+        planted = folder / model.name
+        planted.write_text(text)
+        results = execute(alloy, planted, folder / "out", args)
+        caught = {name for name in checks if results.get(name)}
+        good = caught == set(mutant["caught_by"]) and checks <= set(results)
+        print(f"  {'ok' if good else 'WRONG':5} fault {mutant['name']}: caught by "
+              f"{', '.join(sorted(caught)) or 'nothing'}")
+        if not good:
+            problems.append(f"fault {mutant['name']}: expected {', '.join(mutant['caught_by'])}")
+    return problems
+
+
 def run_referee(alloy, referee, model, out, allow, args):
     """Return the list of problems from a referee run."""
     out.mkdir(parents=True, exist_ok=True)
-    clauses = [entry for entry in allow if entry["model"] == model.stem]
+    clauses = [{k: v for k, v in entry.items() if k != "model"}
+               for entry in allow if entry["model"] == model.stem]
     allow_file = out / "allow.json"
     allow_file.write_text(json.dumps(clauses, indent=2))
     solver = ["--solver", args.solver] if args.solver else []
@@ -100,7 +138,7 @@ def main():
     parser.add_argument("--jobs", type=int, default=1, help="parallel Alloy processes of the referee")
     parser.add_argument("--timeout", type=int, default=900, help="seconds per command in the referee")
     parser.add_argument("--solver", help="SAT solver, such as glucose (default: Alloy's own)")
-    parser.add_argument("--skip-referee", action="store_true", help="only run the commands")
+    parser.add_argument("--skip-referee", action="store_true", help="only run the commands and the faults")
     args = parser.parse_args()
     sys.stdout.reconfigure(line_buffering=True)
 
@@ -112,11 +150,12 @@ def main():
     if not args.skip_referee and not referee.is_file():
         die(f"no referee at {referee}: set $ALLOY_REFEREE")
     allow = json.loads((HERE / "referee-allow.json").read_text())
+    mutants = json.loads((HERE / "mutants.json").read_text())
 
     available = {p.stem: p for p in sorted(HERE.glob("*.als"))}
-    for entry in allow:
+    for entry in allow + mutants:
         if entry["model"] not in available:
-            die(f"referee-allow.json names an unknown model: {entry['model']}")
+            die(f"referee-allow.json or mutants.json names an unknown model: {entry['model']}")
     unknown = set(args.models) - set(available)
     if unknown:
         die(f"unknown model: {', '.join(sorted(unknown))}")
@@ -125,6 +164,8 @@ def main():
     for name in args.models or available:
         print(f"{name}", flush=True)
         problems = run_commands(alloy, available[name], args.out.resolve() / name / "base", args)
+        problems += run_mutants(alloy, available[name], args.out.resolve() / name / "faults",
+                                [m for m in mutants if m["model"] == name], args)
         if not problems and not args.skip_referee:
             problems = run_referee(alloy, referee, available[name],
                                    args.out.resolve() / name / "referee", allow, args)

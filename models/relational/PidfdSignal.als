@@ -1,28 +1,39 @@
 /*
- * Reified effects (C5) and race-free `pidfd` signalling (`gauge signal`).
+ * `gauge signal`: which process a pidfd-verified signal reaches.
  *
- * Prose:  docs/terminal-basis.md §1 (C5), docs/rfcs/0002-gauge-process-observatory.md §2.7
- * Code:   bins/gauge/src/pidfd.rs (`send_one_verified`, `fanout_verified`)
+ * World:  docs/world-charter.md §4.2 (safety, outcome "the wrong process signalled", actor (a):
+ *         kernel and time). This covers the pidfd path only and is not tied to the binary.
+ * Prose:  docs/rfcs/0002-gauge-process-observatory.md §2.7
+ * Code:   bins/gauge/src/pidfd.rs (`send_one_verified`; `fanout_verified` in part, see below)
  *
  * Modelled
- *   - An H surface confirms a batch of effects. An M morphism consumes them one at a time:
- *     `git apply --cached` for a patch, the four syscall phases of `send_one_verified`
- *     (pidfd_open, read stat, read fdinfo + verify, pidfd_send_signal) for a signal.
- *     A batch of several signal effects is the fan-out over marked rows or a process group.
+ *   - A confirmed batch of signal effects, consumed one at a time through the four syscall
+ *     phases of `send_one_verified`: pidfd_open, read stat, read fdinfo + verify,
+ *     pidfd_send_signal. A batch of several is the fan-out over marked rows or a process group.
  *   - The adversary is the kernel's process table. In EVERY step, including the steps in which
  *     the driver makes a syscall, any set of processes may exit and any set of new processes
  *     may start, reusing freed PIDs at once. The initial process table is arbitrary.
- *   - Emission stands for the snapshot row the user confirmed, so staleness of the snapshot is
- *     covered by turnover between emission and `pidfd_open`.
  *
- * Assumption, named once: `StartTicksIdentifyLifetime`. It is a premise of the two asserts that
- * need it, not a fact. `SameTickReuseDefeatsTheProtocol` shows that it is needed: when a PID is
- * reused within one USER_HZ tick before `pidfd_open`, the impostor is signalled although all
- * checks pass.
+ * Premises. The first two are premises of the asserts that need them, and a run shows what
+ * happens without each. The third is built into the state.
+ *   1. `StartTicksIdentifyLifetime`: no PID is reused within the clock tick in which its
+ *      previous holder started.
+ *   2. `RefsNameLiveProcesses`: each confirmed (pid, start_ticks) was read from a process that
+ *      was live at that moment. True of a snapshot row in the TUI. Not guaranteed on
+ *      `gauge signal --stdin-jsonl` or `--start-ticks`, where the caller supplies the pair.
+ *   3. A pidfd never retargets: `Driver.fd` is one process lifetime.
  *
- * Not modelled: the guarded `cgroup.kill` path, permission and I/O errors, unparsable `stat`
- * text, zombies (a process is live until reaped), liveness (that a driver run ends), and the
- * view state of the TUI. Bounded check, not a proof: see the scopes at the commands.
+ * Not modelled
+ *   - C5. That confirming changes nothing is how `confirm` is written here, not a result; the
+ *     reducer behind it is not in the model, and neither is the staging of patches.
+ *   - How a fan-out ends. In the code an I/O or "unsupported" error stops the remaining members
+ *     and loses the counts so far, and a member refused for permission is not counted
+ *     (`fanout_verified`). Here every member gets `Sent` or `Gone`, or is never consumed.
+ *   - `Gone` for a live process when its `stat` or fdinfo text cannot be parsed.
+ *   - The `cgroup.kill` path, which checks no identity; threads, whose IDs share the PID space;
+ *     zombies (a process is live until reaped); and liveness (that a batch is ever finished).
+ *
+ * A bounded check, not a proof: the scopes are at the commands.
  */
 module PidfdSignal
 
@@ -39,18 +50,14 @@ sig Proc {
   birth: one Ticks       // `start_ticks`, field 22 of /proc/<pid>/stat
 }
 
-sig Patch {}
-
-abstract sig Effect {}
-sig PatchEffect extends Effect { patch: one Patch }
-// `ProcessRef(pid, start_ticks)`: all that the machine plane knows about the target.
-sig SignalEffect extends Effect { refPid: one Pid, refTicks: one Ticks }
+// A confirmed `ProcessRef(pid, start_ticks)`: all that the driver knows about the target.
+sig SignalEffect { refPid: one Pid, refTicks: one Ticks }
 
 pred names[e: SignalEffect, p: Proc] {
   e.refPid = p.pid and e.refTicks = p.birth
 }
 
-// ASSUMPTION: no PID is reused within the tick in which its previous holder started.
+// PREMISE 1.
 pred StartTicksIdentifyLifetime {
   all disj p, q: Proc | p.pid = q.pid implies p.birth != q.birth
 }
@@ -60,8 +67,7 @@ pred StartTicksIdentifyLifetime {
 // ---------------------------------------------------------------------------
 
 var sig live in Proc {}           // kernel process table
-var sig staged in Patch {}        // git index
-var sig pending in Effect {}      // effects emitted by H and not yet consumed by M
+var sig pending in SignalEffect {} // confirmed and not yet consumed by the driver
 
 // Events of the step that led to this state (meaningless in the first state).
 var lone sig hit in Proc {}            // process that received a signal (`Sent`)
@@ -80,8 +86,13 @@ one sig Driver {
 
 fun at[x: Pid]: set Proc { live & pid.x }
 
-fun emitted: set Effect { pending' - pending }
-fun consumed: set Effect { pending - pending' }
+fun emitted: set SignalEffect { pending' - pending }
+fun consumed: set SignalEffect { pending - pending' }
+
+// PREMISE 2.
+pred RefsNameLiveProcesses {
+  always all e: emitted | some p: live | names[e, p]
+}
 
 // ---------------------------------------------------------------------------
 // The adversary: process turnover, in every step
@@ -108,21 +119,9 @@ pred driverUnchanged {
   Driver.seen' = Driver.seen
 }
 
-// H plane: the user confirms a batch of effects, or nothing (then only the process table
-// moves). Every signal effect names a process of the snapshot.
-pred hEmit {
+// The user confirms a batch of effects, or nothing (then only the process table moves).
+pred confirm {
   pending in pending'
-  all e: emitted & SignalEffect | some p: live | names[e, p]
-  staged' = staged
-  noVerdict
-  driverUnchanged
-}
-
-// M plane: `git apply --cached`.
-pred mApplyPatch[e: PatchEffect] {
-  e in pending
-  pending' = pending - e
-  staged' = staged + e.patch
   noVerdict
   driverUnchanged
 }
@@ -132,7 +131,6 @@ pred refuse[e: SignalEffect] {
   gone' = e
   no hit'
   Driver.phase' = Idle
-  staged' = staged
 }
 
 // Phase 1: pidfd_open(pid).
@@ -143,7 +141,6 @@ pred mOpen[e: SignalEffect] {
   some p: at[e.refPid] | Driver.fd' = p
   Driver.target' = e
   Driver.phase' = Opened
-  staged' = staged
   noVerdict
 }
 pred mOpenFails[e: SignalEffect] {
@@ -162,7 +159,6 @@ pred mReadStat {
   Driver.target' = Driver.target
   Driver.phase' = StatRead
   pending' = pending
-  staged' = staged
   noVerdict
 }
 pred mReadStatFails {
@@ -181,7 +177,6 @@ pred mVerify {
   Driver.target' = Driver.target
   Driver.phase' = Verified
   pending' = pending
-  staged' = staged
   noVerdict
 }
 pred mVerifyFails {
@@ -199,7 +194,6 @@ pred mSend {
   no gone'
   Driver.phase' = Idle
   pending' = pending
-  staged' = staged
 }
 pred mSendFails {
   Driver.phase = Verified
@@ -212,8 +206,7 @@ fact Traces {
   no pending
   Driver.phase = Idle
   always (
-    hEmit
-    or (some e: PatchEffect | mApplyPatch[e])
+    confirm
     or (some e: SignalEffect | mOpen[e] or mOpenFails[e])
     or mReadStat or mReadStatFails
     or mVerify or mVerifyFails
@@ -222,63 +215,58 @@ fact Traces {
 }
 
 // ---------------------------------------------------------------------------
-// Properties, over the index, the process table, the outbox and the verdicts only
+// Properties, over the process table, the outbox and the verdicts only
 // ---------------------------------------------------------------------------
 
-// C5: state changes only by consuming an effect. The index changes only by the patch of an
-// effect consumed in the same step. Every verdict, delivery included, uses up a consumed
-// signal effect of its own: one effect never yields two deliveries, and a `Gone` names the
-// effect consumed. That the process reached is the right one is the next assert.
-assert C5_EveryMutationConsumesItsOwnEffect {
-  always (
-    (staged' != staged implies some e: consumed & PatchEffect | staged' = staged + e.patch)
-    and
-    (some hit' implies (no hit + gone) since (some consumed & SignalEffect))
-    and
-    (all e: gone' | (no hit + gone) since (e in consumed))
-  )
+// Each verdict is about the effect consumed for it: since that effect was consumed there was
+// no other verdict, and the signalled process is the one it names. Needs neither premise.
+assert VerdictIsForTheEffectConsumed {
+  always {
+    all p: hit' | (no hit + gone) since (some e: consumed | names[e, p])
+    all e: gone' | (no hit + gone) since (e in consumed)
+  }
 }
 
-// A signalled process was live when an effect naming it was emitted and has been live ever
-// since: it is the process the user saw, never one that took over its PID.
-assert DeliveryReachesOnlyTheProcessTheUserSaw {
-  StartTicksIdentifyLifetime implies always all p: hit' |
-    (p in live) since (p in live and some e: emitted & SignalEffect | names[e, p])
+// A signalled process was live when an effect naming it was confirmed and has been live ever
+// since: it is a process the user saw, never one that took over its PID.
+assert DeliveryReachesOnlyAProcessTheUserSaw {
+  (StartTicksIdentifyLifetime and RefsNameLiveProcesses) implies always all p: hit' |
+    (p in live) since (p in live and some e: emitted | names[e, p])
 }
 
-// `Gone` is true: when it is reported, the named process no longer exists.
+// When `Gone` is reported, the named process no longer exists.
 assert GoneIsReportedOnlyForDeadTargets {
-  StartTicksIdentifyLifetime implies always all e: gone' | no p: live | names[e, p]
+  (StartTicksIdentifyLifetime and RefsNameLiveProcesses) implies always all e: gone' |
+    no p: live | names[e, p]
 }
 
-// Fan-out accounting: the driver never drops a consumed effect. No second signal effect is
-// consumed before the first one has its verdict (`sent_count + gone_count` = members).
-assert NoConsumedEffectIsDropped {
-  always ((some consumed & SignalEffect and no hit' + gone') implies
-    after ((some hit' + gone') releases (no consumed & SignalEffect)))
+// The driver serves one effect at a time: after consuming one it consumes no other until the
+// first has its verdict. This does not say that every confirmed effect is consumed.
+assert OneEffectInServiceAtATime {
+  always ((some consumed and no hit' + gone') implies
+    after ((some hit' + gone') releases (no consumed)))
 }
 
 // Two full deliveries with a confirmation before each take 11 states. Exactly 12 states also
-// cover every shorter run: a run can always be padded with confirmations of nothing.
-check C5_EveryMutationConsumesItsOwnEffect for 3 but 4 Proc, 4 Ticks, 12 .. 12 steps expect 0
-check DeliveryReachesOnlyTheProcessTheUserSaw for 3 but 4 Proc, 4 Ticks, 12 .. 12 steps expect 0
+// cover every shorter run, whose loop can be unrolled to that length.
+check VerdictIsForTheEffectConsumed for 3 but 4 Proc, 4 Ticks, 12 .. 12 steps expect 0
+check DeliveryReachesOnlyAProcessTheUserSaw for 3 but 4 Proc, 4 Ticks, 12 .. 12 steps expect 0
 check GoneIsReportedOnlyForDeadTargets for 3 but 4 Proc, 4 Ticks, 12 .. 12 steps expect 0
-check NoConsumedEffectIsDropped for 3 but 4 Proc, 4 Ticks, 12 .. 12 steps expect 0
+check OneEffectInServiceAtATime for 3 but 4 Proc, 4 Ticks, 12 .. 12 steps expect 0
 
 // ---------------------------------------------------------------------------
 // Witnesses
 // ---------------------------------------------------------------------------
 
-// One confirmation, two deliveries to two processes, and a staged patch.
-run FanOutDeliversTwiceAndStagesAPatch {
+// One confirmation and two deliveries to two processes.
+run FanOutDeliversTwice {
   StartTicksIdentifyLifetime
   some disj p, q: Proc, d, e: SignalEffect {
     names[d, p] and names[e, q]
     emitted = d + e
     eventually (hit' = p and after eventually hit' = q)
-    always emitted in PatchEffect + d + e
+    always emitted in d + e
   }
-  eventually staged' != staged
 } for 3 but 4 Proc, 4 Ticks, 12 steps expect 1
 
 // Attack refused: `victim` is the confirmed target of e, `impostor` takes its PID.
@@ -329,7 +317,7 @@ run Attack_RecycledTwice {
   }
 } for 3 but 4 Proc, 4 Ticks, 12 steps expect 1
 
-// LIMIT of the protocol: without the assumption an impostor is signalled, all checks passing.
+// LIMIT: without premise 1 an impostor is signalled, all checks passing.
 run SameTickReuseDefeatsTheProtocol {
   some e: SignalEffect, disj v, i: Proc {
     names[e, v]
@@ -338,5 +326,16 @@ run SameTickReuseDefeatsTheProtocol {
     i not in live
     emitted = e
     eventually (mVerify and after hit' = i)
+  }
+} for 3 but 4 Proc, 4 Ticks, 12 steps expect 1
+
+// LIMIT: without premise 2 the pair may name nobody yet, and reach a process that starts later.
+run RefFromACallerReachesALaterProcess {
+  StartTicksIdentifyLifetime
+  some e: SignalEffect, p: Proc {
+    names[e, p]
+    emitted = e
+    p not in live
+    eventually hit' = p
   }
 } for 3 but 4 Proc, 4 Ticks, 12 steps expect 1

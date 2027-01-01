@@ -1,25 +1,30 @@
 /*
- * Projected selection of `stride pick` (Law L-IVa: whole-record membership in input order).
+ * `stride pick`: the loop that writes the chosen records (Law L-IVa).
  *
+ * World:  docs/world-charter.md §4.3 (faithfulness of what is written to what was chosen)
  * Prose:  docs/terminal-basis.md §1 (sigma), docs/rfcs/0010-universal-lenses.md (L-IVa)
- * Code:   crates/collet-index/src/pick_record.rs (`select_records`)
+ * Code:   crates/collet-index/src/pick_record.rs (`select_records`), and nothing else
  *
- * The picker is modelled as the loop it is: one pass over the input that copies a record when
- * its index occurs in the vector of chosen indices. The specification does not mention the
- * loop: the k-th record written equals the k-th chosen record of the input, and as many are
- * written as were chosen. That is the one strictly increasing embedding of the output into the
- * input whose image is the choice, so order, multiplicity and equality of records all follow.
+ * The code is modelled as the loop it is: one pass over the input that copies a record when its
+ * index occurs in the vector of chosen indices. The specification does not mention the loop: the
+ * k-th record written equals the k-th chosen record of the input, and as many are written as
+ * were chosen. That is the one strictly increasing embedding of the output into the input whose
+ * image is the choice, so order, multiplicity and equality of records all follow.
  *
- * Adversary: the vector of chosen indices is arbitrary. Rows are marked in any order and are
- * shown in rank order, not input order; the vector may repeat an index or point past the input,
- * and the input may contain equal records.
+ * Adversary: the vector of chosen indices is arbitrary. It may be in any order, repeat an index
+ * or point past the input, and the input may contain equal records.
  *
- * An empty choice (cancel, or an empty list) is the case of zero chosen records: nothing is
- * written. Pressing Enter without a mark is not an empty choice; it chooses the cursor row.
+ * An empty vector (cancel, or an empty list) writes nothing.
  *
- * Not modelled: field projection (L-IVb), fuzzy ranking, rendering, byte framing (`--print0`),
- * and the read-only pager of `seam`. Lean (`lean/Collet/Lens.lean`) proves L-IVa for all
- * lengths; this file checks the loop against the specification at small lengths.
+ * Lean (`lean/Collet/Lens.lean`) proves L-IVa for all lengths. This file adds only a check of the
+ * loop against a specification stated by rank, at small lengths.
+ *
+ * Not modelled
+ *   - How the vector is made from the user's marks. Enter without a mark chooses the cursor row;
+ *     marks on rows that the filter hides are dropped.
+ *   - `stride pick --json`, which does not use this loop and lists records in rank order.
+ *   - Field projection (L-IVb), ranking, rendering, framing (`--print0`), and changes to the
+ *     bytes of a record when the input is read.
  */
 module PickSelection
 

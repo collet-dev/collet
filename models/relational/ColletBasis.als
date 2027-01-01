@@ -2,23 +2,26 @@
  * Tier 1 as a basis: is each of `gauge`, `seam`, `stride`, `reel` needed, and do the four
  * suffice, for a sample of the task catalogue?
  *
+ * World:  docs/world-charter.md §5 (coverage and minimality, which the charter did NOT choose as
+ *         objectives). Nothing here is evidence for closure (§4.1).
  * Prose:  docs/terminal-basis.md, docs/rfcs/0007-basis-revision-and-tier1-audit.md
  * Tables: docs/basis/tools.toml, docs/basis/tasks.toml (copied by hand, same carriers)
  *
- * SCOPE. This is a search over a finite table, not a proof about the product. It covers 11
- * capabilities: 9 of the 26 catalogue tasks and 2 observations (the shell's address space and
- * the PTY master), with the 24 operators those tasks involve. The whole catalogue, all
- * operators included, is checked by `tests/basis.rs`, which reads the TOML files; that test,
- * not this model, is the evidence for "26 of 26".
- * What this model adds is the exact necessity matrix for the sample, including the two
- * observations that have no carrier in the catalogue, and the closures C1, C2, C4 and the
- * bound k <= 3 shown to be doing work.
+ * SCOPE. This searches a finite table written by hand. It has no mechanism and no adversary, and
+ * it runs no tool: it shows what follows from the rows, not that any pipeline works. The charter
+ * lists documented pipelines that fail today and that this table counts as fine. It covers 11
+ * capabilities: 9 of the 26 catalogue tasks and 2 observations (the shell's address space, and
+ * every byte of the terminal), with the 24 operators those tasks involve. `tests/basis.rs` makes
+ * the same kind of search over the whole catalogue.
+ * What this model adds is the exact necessity matrix for the sample, including the observations,
+ * which have no carrier in the catalogue, and the effect of dropping C1, C2, C4 or the bound k <= 3.
  *
- * DEFINITION, not a result: which position can reach which file descriptor (`positionTable`).
- * It states how Linux address spaces and PTYs work. Nothing here derives it.
+ * INPUT, not results: what each position reaches, where each tool sits, and every operator with
+ * its carriers and closure flags. `bat` is retired (ADR-0013), but its rejected pager row is
+ * still in tools.toml as the example for C4, so it is here too.
  *
- * Not modelled: C3 (latency), and C4 beyond a flag on the operator. C5 and signalling are in
- * PidfdSignal.als, L-IVa in PickSelection.als, and the recorder of `reel` in ReelRing.als.
+ * Not modelled: C3 (latency), C5, C4 beyond a flag, and whether a carrier name means the same
+ * bytes on both sides of a pipe.
  */
 module ColletBasis
 
@@ -39,17 +42,21 @@ one sig Inside, Below, Above extends Position {}
 abstract sig Tool { position: set Position }
 abstract sig Tier1 extends Tool {}
 one sig Gauge, Seam, Stride, Reel extends Tier1 {}
-one sig Borrowed extends Tool {}          // all borrowed tools, and glue such as `strop.open_loc`
+abstract sig Borrowed extends Tool {}
+one sig Tmux, OtherBorrowed extends Borrowed {}    // OtherBorrowed: every other borrowed tool
 
 fact positionTable {
+  // What a position reaches: how Linux address spaces and PTYs work.
   Inside.reaches = BashAddressSpace + PtySlave
   Below.reaches = PtySlave + ExplicitPipeOrProc
   Above.reaches = PtyMaster + ExplicitPipeOrProc
+  // Where a tool sits: `position` in tools.toml. A design choice, not a fact about Linux.
   Stride.position = Inside + Below
   Seam.position = Below
   Gauge.position = Below
   Reel.position = Above
-  Borrowed.position = Below
+  Tmux.position = Above
+  OtherBorrowed.position = Below
 }
 
 // ---------------------------------------------------------------------------
@@ -93,26 +100,26 @@ pred row[o: Operator, t: Tool, a, b: Carrier, bad: set Closure] {
 fact operatorTable {
   row[gauge_ports_jsonl, Gauge, KernelPort, JsonlPorts, none]
   row[gauge_ports_json, Gauge, KernelPort, JsonPortsEnvelope, none]
-  row[jq_explode_ports, Borrowed, JsonPortsEnvelope, JsonlPorts, none]
+  row[jq_explode_ports, OtherBorrowed, JsonPortsEnvelope, JsonlPorts, none]
   row[stride_pick_ports, Stride, JsonlPorts, SignalTarget, none]
   row[gauge_signal_stdin, Gauge, SignalTarget, PipelineSignalApplied, none]
   row[seam_pick_hunk, Seam, GitWorktree, UnifiedPatch, none]
-  row[git_apply_cached, Borrowed, UnifiedPatch, IndexUpdated, none]
-  row[rg_json, Borrowed, SearchQuery, JsonlRg, none]
+  row[git_apply_cached, OtherBorrowed, UnifiedPatch, IndexUpdated, none]
+  row[rg_json, OtherBorrowed, SearchQuery, JsonlRg, none]
   row[seam_lens_rg_loc, Seam, JsonlRg, Loc, none]
-  row[manual_retype_rg_loc, Borrowed, JsonlRg, Loc, C2]
-  row[strop_open_loc, Borrowed, Loc, EditorSession, none]
+  row[manual_retype_rg_loc, OtherBorrowed, JsonlRg, Loc, C2]
+  row[strop_open_loc, OtherBorrowed, Loc, EditorSession, none]
   row[stride_search_ctrl_r, Stride, ShellHistory, CommandText, none]
-  row[cargo_check_json, Borrowed, RustCrate, JsonlCargo, none]
+  row[cargo_check_json, OtherBorrowed, RustCrate, JsonlCargo, none]
   row[seam_lens_cargo_loc, Seam, JsonlCargo, Loc, none]
-  row[man_render, Borrowed, ManDb, ManStream, none]
+  row[man_render, OtherBorrowed, ManDb, ManStream, none]
   row[seam_styled_pager, Seam, ManStream, CoherentPagerView, none]
-  row[bat_man_pager_incoherent, Borrowed, ManStream, CoherentPagerView, C4]
+  row[bat_man_pager_incoherent, OtherBorrowed, ManStream, CoherentPagerView, C4]
   row[reel_locs, Reel, SessionTranscript, JsonlLoc, none]
   row[seam_lens_loc, Seam, JsonlLoc, Loc, none]
-  row[git_log_jsonl, Borrowed, GitHistory, CommitList, none]
+  row[git_log_jsonl, OtherBorrowed, GitHistory, CommitList, none]
   row[stride_pick_commit_record, Stride, CommitList, CommitRef, none]
-  row[cut_scrape_commit_hash, Borrowed, CommitList, CommitRef, C1]
+  row[cut_scrape_commit_hash, OtherBorrowed, CommitList, CommitRef, C1]
   row[seam_show_commit_range, Seam, CommitRef, CommitDiffView, none]
   row[seam_diff_pair, Seam, BytePair, DiffView, none]
 }
@@ -170,18 +177,21 @@ assert Tier1Suffices {
   all c: Capability | provided[c, Tier1, Closure]
 }
 
-// Removing one tool loses exactly these capabilities. Every tool occurs, so none is redundant.
+// Removing one tool loses exactly these capabilities. Every tool occurs, so none is redundant for
+// this sample. ObserveEveryByte does not occur: `tmux` sits Above too, so `reel` is not needed to
+// see every byte. `reel` is needed for T11, because no other operator reads the transcript.
 fun necessity: Capability -> Tier1 {
   T02 -> (Gauge + Stride) + T04 -> Seam + T05 -> Seam + T08 -> Stride + T09 -> Seam
   + T10 -> Seam + T11 -> (Reel + Seam) + T14 -> (Stride + Seam) + T22 -> Seam
-  + ObserveShellState -> Stride + ObserveEveryByte -> Reel
+  + ObserveShellState -> Stride
 }
 assert EachTier1ToolIsNecessary {
   all c: Capability, t: Tier1 |
     not provided[c, Tier1 - t, Closure] iff c -> t in necessity
 }
 
-// Without one closure, a borrowed shortcut replaces a Tier 1 tool. (With all three closures
+// Without one closure, a borrowed shortcut replaces a Tier 1 tool. The three shortcuts are rows
+// that tools.toml holds in order to be rejected. (With all three closures
 // the tool is necessary: that is the previous assert.)
 assert ClosuresAreNecessary {
   provided[T14, Tier1 - Stride, Closure - C1]
