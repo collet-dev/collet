@@ -1,0 +1,7 @@
+--- record of the stub at the end:
+-n  SEQ  EXIT   TIME  OUTPUT  COMMAND
+ 3    1     0    0ms      5B  echo one
+ 2    2     0    0ms      5B  echo two
+ 1    3     0  256ms    none  seam <(reel out -2) <(reel out -1)
+RESULT: NOT as documented: the seam pipeline is in the ring; -1 and -2 now name 'seam ...' and 'echo two', not the two commands
+exit status: 1

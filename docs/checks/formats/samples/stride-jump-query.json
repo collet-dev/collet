@@ -1,0 +1,1 @@
+{"data":{"items":[{"dir_path":"$TMP/work/alpha","frecency_q16":131072,"last_seen_unix_ms":1798790388179,"rank_score":34840,"visit_count":2}],"query_terms":["alpha"],"total_matched":1},"generated_at_unix_ms":1798790388194,"kind":"stride.jump.v1","schema_version":1,"tool":"stride"}

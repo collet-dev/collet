@@ -1,0 +1,1 @@
+{"data":{"failed_count":0,"results":[{"delivered":true,"detail":null,"pid":7,"signal":"TERM","start_ticks":1872063,"status":"sent"}],"sent_count":1},"generated_at_unix_ms":1798790387043,"kind":"gauge.signal.v1","schema_version":1,"tool":"gauge"}

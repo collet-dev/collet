@@ -1,0 +1,552 @@
+$ stride --help
+stride 0.7.0 — Zero-fork Bash prompt, inline fuzzy history, frecency jump & choice drawer
+
+USAGE
+  stride <COMMAND> [OPTIONS]
+  stride help [COMMAND]
+
+COMMANDS
+  prompt    Render sub-2ms zero-fork PS1 prompt
+  hook      Record command into SQLite WAL and render PS1 in one call
+  record    Record a command into SQLite WAL without rendering PS1
+  history   Query fuzzy shell history (plain, --json, --jsonl, or --inline)
+  search    Interactive Ctrl-R inline history drawer
+  jump      Frecency directory jumper (z / zi)
+  pick      Generic stdin fuzzy choice drawer (lines, JSONL & delimited records)
+  complete  Tier 2 native Rust shell completions (0 forks)
+  theme     Manage Sanzo Wada & Carbon Canon theme bridges
+  doctor    Audit shell integration, palette bridges, and terminal capabilities
+            (0 forks)
+  import    Import bash_history or Atuin SQLite history into stride
+  init      Emit Bash Stage A + optional Stage B (libstride.so) integration
+            script
+
+GLOBAL OPTIONS
+      --theme <PALETTE>  Color palette
+                         (strop-copper|alder-olive|alder-dark|collet-dark|alder-light|collet-light|ansi-inherited)
+      --color <WHEN>     Color output policy: auto | always | never
+      --no-color         Disable ANSI color output (alias for --color never)
+  -h, --help             Print help text and exit
+  -V, --version          Print stride version and exit
+
+ENVIRONMENT
+  COLLET_THEME  Canonical palette name (overridden by STRIDE_THEME or --theme)
+  STRIDE_STYLE  Prompt style: kiln | hairline
+  STRIDE_STAMP  Kiln hanko stamp label
+  STRIDE_CLOCK  Set to 1 to show zero-fork HH:MM clock
+  STRIDE_DB     Override SQLite WAL history database path
+  NO_COLOR      Disable ANSI color output when non-empty
+
+EXIT STATUS
+  0    Success
+  1    No match or empty input
+  2    Invalid command or flags
+  3    Runtime, database, or I/O failure
+  130  Interactive drawer cancelled (Esc / Ctrl-C)
+
+EXAMPLES
+  eval "$(stride init bash --with-z)"
+                                Activate stride in ~/.bashrc
+  fd | stride pick              Fuzzy select from stdin without AltScreen
+  stride history --json         Export deterministic history JSON envelope
+
+$ stride prompt --help
+stride prompt 0.7.0 — Render sub-2ms zero-fork PS1 prompt
+
+USAGE
+  stride prompt [OPTIONS]
+
+OPTIONS
+      --status <CODE>       Previous command exit code
+      --duration-ms <MS>    Previous command duration in milliseconds
+      --jobs <N>            Active background job count
+      --cwd <DIR>           Override current working directory
+      --cols <COLS>         Override terminal width in columns
+      --vi-normal           Render prompt in Vi Normal mode indicator
+      --compact             Single-line compact prompt layout
+      --style <STYLE>       Prompt style: kiln | hairline
+      --stamp <LABEL>       Kiln hanko stamp label
+      --clock <HH:MM>       Zero-fork wall clock stamp
+      --git-budget-us <US>  Git probe time budget in microseconds
+
+OUTPUT
+      --json  Emit canonical Collet v1 JSON envelope
+
+GLOBAL OPTIONS
+      --theme <PALETTE>  Color palette
+                         (strop-copper|alder-olive|alder-dark|collet-dark|alder-light|collet-light|ansi-inherited)
+      --color <WHEN>     Color output policy: auto | always | never
+      --no-color         Disable ANSI color output (alias for --color never)
+  -h, --help             Print help text and exit
+
+$ stride hook --help
+stride hook 0.7.0 — Record command into SQLite WAL and render PS1 in one call
+
+USAGE
+  stride hook [OPTIONS]
+
+OPTIONS
+      --cmd <COMMAND>       Command line text to record into SQLite WAL
+      --session <ID>        Shell session identifier (typically $$)
+      --max-events <N>      Maximum history events retained in WAL
+      --status <CODE>       Previous command exit code
+      --duration-ms <MS>    Previous command duration in milliseconds
+      --jobs <N>            Active background job count
+      --cwd <DIR>           Override current working directory
+      --cols <COLS>         Override terminal width in columns
+      --vi-normal           Render prompt in Vi Normal mode indicator
+      --compact             Single-line compact prompt layout
+      --style <STYLE>       Prompt style: kiln | hairline
+      --stamp <LABEL>       Kiln hanko stamp label
+      --clock <HH:MM>       Zero-fork wall clock stamp
+      --git-budget-us <US>  Git probe time budget in microseconds
+
+OUTPUT
+      --json  Emit canonical Collet v1 JSON envelope
+
+GLOBAL OPTIONS
+      --theme <PALETTE>  Color palette
+                         (strop-copper|alder-olive|alder-dark|collet-dark|alder-light|collet-light|ansi-inherited)
+      --color <WHEN>     Color output policy: auto | always | never
+      --no-color         Disable ANSI color output (alias for --color never)
+  -h, --help             Print help text and exit
+
+$ stride record --help
+stride record 0.7.0 — Record a command into SQLite WAL without rendering PS1
+
+USAGE
+  stride record [OPTIONS]
+
+OPTIONS
+      --cmd <COMMAND>       Command line text to record into SQLite WAL
+      --session <ID>        Shell session identifier (typically $$)
+      --max-events <N>      Maximum history events retained in WAL
+      --status <CODE>       Previous command exit code
+      --duration-ms <MS>    Previous command duration in milliseconds
+      --jobs <N>            Active background job count
+      --cwd <DIR>           Override current working directory
+      --cols <COLS>         Override terminal width in columns
+      --vi-normal           Render prompt in Vi Normal mode indicator
+      --compact             Single-line compact prompt layout
+      --style <STYLE>       Prompt style: kiln | hairline
+      --stamp <LABEL>       Kiln hanko stamp label
+      --clock <HH:MM>       Zero-fork wall clock stamp
+      --git-budget-us <US>  Git probe time budget in microseconds
+
+OUTPUT
+      --json  Emit canonical Collet v1 JSON envelope
+
+GLOBAL OPTIONS
+      --theme <PALETTE>  Color palette
+                         (strop-copper|alder-olive|alder-dark|collet-dark|alder-light|collet-light|ansi-inherited)
+      --color <WHEN>     Color output policy: auto | always | never
+      --no-color         Disable ANSI color output (alias for --color never)
+  -h, --help             Print help text and exit
+
+$ stride history --help
+stride history 0.7.0 — Query fuzzy shell history (plain, --json, --jsonl, or --inline)
+
+USAGE
+  stride history [OPTIONS] [QUERY...]
+
+ARGUMENTS
+  [QUERY...]  Optional fuzzy filter query terms
+
+MODES
+      --inline  Open interactive Ctrl-R inline fuzzy drawer on /dev/tty
+
+OPTIONS
+  -q, --query <TEXT>   Initial fuzzy filter query
+      --scope <SCOPE>  History scope: global | cwd | repo | session
+      --exit-zero      Filter to exit-0 commands only
+      --session <ID>   Filter to a specific shell session ID
+  -n, --limit <N>      Maximum history rows returned [default: 50]
+      --height <ROWS>  Inline drawer height in rows [default: 14]
+
+OUTPUT
+      --json   Emit canonical Collet v1 JSON envelope
+      --jsonl  Emit streaming Collet v1 JSONL records
+
+GLOBAL OPTIONS
+      --theme <PALETTE>  Color palette
+                         (strop-copper|alder-olive|alder-dark|collet-dark|alder-light|collet-light|ansi-inherited)
+      --color <WHEN>     Color output policy: auto | always | never
+      --no-color         Disable ANSI color output (alias for --color never)
+  -h, --help             Print help text and exit
+
+$ stride search --help
+stride search 0.7.0 — Interactive Ctrl-R inline history drawer
+
+USAGE
+  stride search [OPTIONS] [QUERY...]
+
+ARGUMENTS
+  [QUERY...]  Optional fuzzy filter query terms
+
+MODES
+      --inline  Open interactive Ctrl-R inline fuzzy drawer on /dev/tty
+
+OPTIONS
+  -q, --query <TEXT>   Initial fuzzy filter query
+      --scope <SCOPE>  History scope: global | cwd | repo | session
+      --exit-zero      Filter to exit-0 commands only
+      --session <ID>   Filter to a specific shell session ID
+  -n, --limit <N>      Maximum history rows returned [default: 50]
+      --height <ROWS>  Inline drawer height in rows [default: 14]
+
+OUTPUT
+      --json   Emit canonical Collet v1 JSON envelope
+      --jsonl  Emit streaming Collet v1 JSONL records
+
+GLOBAL OPTIONS
+      --theme <PALETTE>  Color palette
+                         (strop-copper|alder-olive|alder-dark|collet-dark|alder-light|collet-light|ansi-inherited)
+      --color <WHEN>     Color output policy: auto | always | never
+      --no-color         Disable ANSI color output (alias for --color never)
+  -h, --help             Print help text and exit
+
+$ stride jump --help
+stride jump 0.7.0 — Frecency directory jumper (z / zi)
+
+USAGE
+  stride jump <add|query|list|interactive> [OPTIONS]
+
+COMMANDS
+  add          Record a directory visit in the frecency table
+  query        Resolve the best matching directory by frecency terms
+  list         List tracked directories ordered by frecency
+  interactive  Open interactive inline directory jumper drawer (zi)
+
+GLOBAL OPTIONS
+  -h, --help  Print help text and exit
+
+$ stride jump add --help
+stride jump add 0.7.0 — Record a directory visit in the frecency table
+
+USAGE
+  stride jump add <DIR>
+
+ARGUMENTS
+  <DIR>  Directory path to record
+
+GLOBAL OPTIONS
+  -h, --help  Print help text and exit
+
+$ stride jump query --help
+stride jump query 0.7.0 — Resolve the best matching directory by frecency terms
+
+USAGE
+  stride jump query [TERMS...] [--json]
+
+ARGUMENTS
+  [TERMS...]  Subsequence query terms
+
+OUTPUT
+      --json  Emit canonical Collet v1 JSON envelope
+
+GLOBAL OPTIONS
+  -h, --help  Print help text and exit
+
+$ stride jump list --help
+stride jump list 0.7.0 — List tracked directories ordered by frecency
+
+USAGE
+  stride jump list [--limit <N>] [--json]
+
+OPTIONS
+  -n, --limit <N>  Maximum directories returned [default: 50]
+
+OUTPUT
+      --json  Emit canonical Collet v1 JSON envelope
+
+GLOBAL OPTIONS
+  -h, --help  Print help text and exit
+
+$ stride jump interactive --help
+stride jump interactive 0.7.0 — Open interactive inline directory jumper drawer (zi)
+
+USAGE
+  stride jump interactive [--query <TEXT>] [--height <ROWS>] [QUERY...]
+
+ARGUMENTS
+  [QUERY...]  Initial query terms
+
+OPTIONS
+  -q, --query <TEXT>   Initial fuzzy filter query
+      --height <ROWS>  Inline drawer height in rows [default: 10]
+
+GLOBAL OPTIONS
+      --theme <PALETTE>  Color palette
+                         (strop-copper|alder-olive|alder-dark|collet-dark|alder-light|collet-light|ansi-inherited)
+      --color <WHEN>     Color output policy: auto | always | never
+      --no-color         Disable ANSI color output (alias for --color never)
+  -h, --help             Print help text and exit
+
+$ stride pick --help
+stride pick 0.7.0 — Generic stdin fuzzy choice drawer (lines, JSONL & delimited records)
+
+USAGE
+  <cmd> | stride pick [OPTIONS] [QUERY...]
+
+ARGUMENTS
+  [QUERY...]  Optional fuzzy filter query terms
+
+MODES
+      --filter[=QUERY]   Non-interactive batch filter mode (no /dev/tty)
+      --jsonl            Parse stdin as JSONL records, emitting byte-exact
+                         original lines
+  -d, --delimiter <STR>  Split delimited stdin records by delimiter string
+
+OPTIONS
+  -m, --multi          Enable multi-select (Tab to mark items)
+  -1, --select-1       Auto-select immediately when exactly 1 candidate matches
+  -q, --query <TEXT>   Initial fuzzy filter query
+      --show <FIELDS>  Comma-separated JSONL field paths or 1-based delimited
+                       columns to display/match
+      --emit <COLS>    Comma-separated 1-based delimited columns to emit (or
+                       'all' for full line)
+      --read0          Split stdin records on NUL (\0) bytes instead of newlines
+      --height <ROWS>  Inline drawer height in rows [default: 10]
+
+OUTPUT
+      --print0  Terminate emitted records with NUL (\0) bytes instead of
+                newlines
+      --json    Emit canonical Collet v1 JSON envelope
+
+GLOBAL OPTIONS
+      --theme <PALETTE>  Color palette
+                         (strop-copper|alder-olive|alder-dark|collet-dark|alder-light|collet-light|ansi-inherited)
+      --color <WHEN>     Color output policy: auto | always | never
+      --no-color         Disable ANSI color output (alias for --color never)
+  -h, --help             Print help text and exit
+
+EXIT STATUS
+  0    Selection confirmed
+  1    Empty input or zero matches
+  2    Invalid flags
+  130  Cancelled by user (Esc / Ctrl-C)
+
+EXAMPLES
+  fd --type f | stride pick --multi
+                                Fuzzy pick one or more files from stdin
+
+$ stride complete --help
+stride complete 0.7.0 — Tier 2 native Rust shell completions (0 forks)
+
+USAGE
+  stride complete [--line <LINE>] [--cursor <BYTE>] [--limit <N>] [--json]
+
+ARGUMENTS
+  [ARGS...]  Optional Bash complete -C arguments
+
+OPTIONS
+      --line <LINE>    Command line buffer (defaults to COMP_LINE)
+      --cursor <BYTE>  Cursor byte offset (defaults to COMP_POINT)
+  -n, --limit <N>      Maximum completion candidates [default: 50]
+
+OUTPUT
+      --json  Emit canonical Collet v1 JSON envelope
+
+GLOBAL OPTIONS
+  -h, --help  Print help text and exit
+
+$ stride theme --help
+stride theme 0.7.0 — Manage Sanzo Wada & Carbon Canon theme bridges
+
+USAGE
+  stride theme <env|apply|adopt|osc|check|list> [OPTIONS]
+
+COMMANDS
+  env    Emit shell export statements for palette bridges
+  apply  Write sentinel-guarded palette bridge files atomically
+  adopt  Plan or write bridge theme adoption (dry-run by default; refuses
+         symlinks)
+  osc    Emit OSC 4/10/11/12 live terminal palette escape sequences
+  check  Audit WCAG contrast and ANSI-16 invariants for a palette
+  list   List all built-in compiled palettes and aliases
+
+GLOBAL OPTIONS
+  -h, --help  Print help text and exit
+
+$ stride theme env --help
+stride theme env 0.7.0 — Emit shell export statements for palette bridges
+
+USAGE
+  stride theme env [--theme <PALETTE>] [--dir <PATH>] [PALETTE]
+
+ARGUMENTS
+  [PALETTE]  Optional palette name (alternative to --theme)
+
+OPTIONS
+      --dir <PATH>  Bridge theme output directory
+
+GLOBAL OPTIONS
+  -t, --theme <PALETTE>  Color palette
+                         (strop-copper|alder-olive|alder-dark|collet-dark|alder-light|collet-light|ansi-inherited)
+  -h, --help             Print help text and exit
+
+$ stride theme apply --help
+stride theme apply 0.7.0 — Write sentinel-guarded palette bridge files atomically
+
+USAGE
+  stride theme apply [--theme <PALETTE>] [--dir <PATH>] [--dry-run] [PALETTE]
+
+ARGUMENTS
+  [PALETTE]  Optional palette name (alternative to --theme)
+
+OPTIONS
+      --dir <PATH>  Bridge theme output directory
+      --dry-run     Preview target paths without writing files
+
+GLOBAL OPTIONS
+  -t, --theme <PALETTE>  Color palette
+                         (strop-copper|alder-olive|alder-dark|collet-dark|alder-light|collet-light|ansi-inherited)
+  -h, --help             Print help text and exit
+
+$ stride theme adopt --help
+stride theme adopt 0.7.0 — Plan or write bridge theme adoption (dry-run by default; refuses symlinks)
+
+USAGE
+  stride theme adopt [--write] [--theme <PALETTE>] [--dir <PATH>] [PALETTE]
+
+ARGUMENTS
+  [PALETTE]  Optional palette name (alternative to --theme)
+
+OPTIONS
+      --write       Write theme slots under ~/.config/collet/theme/ (never
+                    overwrites symlinks)
+      --dir <PATH>  Bridge theme output directory
+
+GLOBAL OPTIONS
+  -t, --theme <PALETTE>  Color palette
+                         (strop-copper|alder-olive|alder-dark|collet-dark|alder-light|collet-light|ansi-inherited)
+  -h, --help             Print help text and exit
+
+$ stride theme osc --help
+stride theme osc 0.7.0 — Emit OSC 4/10/11/12 live terminal palette escape sequences
+
+USAGE
+  stride theme osc [--theme <PALETTE>] [PALETTE]
+
+ARGUMENTS
+  [PALETTE]  Optional palette name (alternative to --theme)
+
+GLOBAL OPTIONS
+  -t, --theme <PALETTE>  Color palette
+                         (strop-copper|alder-olive|alder-dark|collet-dark|alder-light|collet-light|ansi-inherited)
+  -h, --help             Print help text and exit
+
+$ stride theme check --help
+stride theme check 0.7.0 — Audit WCAG contrast and ANSI-16 invariants for a palette
+
+USAGE
+  stride theme check [--theme <PALETTE>] [--json] [PALETTE]
+
+ARGUMENTS
+  [PALETTE]  Optional palette name (alternative to --theme)
+
+OUTPUT
+      --json  Emit canonical Collet v1 JSON envelope
+
+GLOBAL OPTIONS
+  -t, --theme <PALETTE>  Color palette
+                         (strop-copper|alder-olive|alder-dark|collet-dark|alder-light|collet-light|ansi-inherited)
+  -h, --help             Print help text and exit
+
+$ stride theme list --help
+stride theme list 0.7.0 — List all built-in compiled palettes and aliases
+
+USAGE
+  stride theme list [--json]
+
+OUTPUT
+      --json  Emit canonical Collet v1 JSON envelope
+
+GLOBAL OPTIONS
+  -h, --help  Print help text and exit
+
+$ stride doctor --help
+stride doctor 0.7.0 — Audit shell integration, palette bridges, and terminal capabilities (0 forks)
+
+USAGE
+  stride doctor [--json] [--theme <PALETTE>] [--color <WHEN>] [--no-color]
+
+OUTPUT
+      --json  Emit canonical Collet v1 JSON envelope
+
+GLOBAL OPTIONS
+      --theme <PALETTE>  Color palette
+                         (strop-copper|alder-olive|alder-dark|collet-dark|alder-light|collet-light|ansi-inherited)
+      --color <WHEN>     Color output policy: auto | always | never
+      --no-color         Disable ANSI color output (alias for --color never)
+  -h, --help             Print help text and exit
+
+EXIT STATUS
+  0  All applicable checks passed (fail == 0)
+  1  One or more applicable checks failed (fail > 0)
+  2  Invalid flags
+
+EXAMPLES
+  stride doctor         Render Carbon Canon workstation conformance table
+  stride doctor --json  Emit canonical stride.doctor.v1 JSON envelope
+
+$ stride import --help
+stride import 0.7.0 — Import bash_history or Atuin SQLite history into stride
+
+USAGE
+  stride import --bash <FILE>
+  stride import --atuin <DB>
+
+MODES
+      --bash <FILE>  Import history entries from a bash_history file
+      --atuin <DB>   Import history entries from an Atuin SQLite database
+
+GLOBAL OPTIONS
+  -h, --help  Print help text and exit
+
+$ stride init --help
+stride init 0.7.0 — Emit Bash Stage A + optional Stage B (libstride.so) integration script
+
+USAGE
+  stride init bash [--with-z] [--verbs] [--cmd <NAME>]
+
+ARGUMENTS
+  <SHELL>  Target shell (currently: bash)
+
+OPTIONS
+      --with-z      Emit z / zi frecency directory jumper shell functions
+      --verbs       Emit opt-in shell verbs (seame, rgs, cks, gls),
+                    __collet_edit_loc, and Ctrl-T/Alt-C bindings
+      --cmd <NAME>  Emit a cd wrapper function with the given name
+
+GLOBAL OPTIONS
+  -h, --help  Print help text and exit
+
+EXAMPLES
+  eval "$(stride init bash --with-z)"
+                                Enable stride prompt, Ctrl-R, Stage B builtin,
+                                and z/zi
+
+$ stride init bash --help
+stride init 0.7.0 — Emit Bash Stage A + optional Stage B (libstride.so) integration script
+
+USAGE
+  stride init bash [--with-z] [--verbs] [--cmd <NAME>]
+
+ARGUMENTS
+  <SHELL>  Target shell (currently: bash)
+
+OPTIONS
+      --with-z      Emit z / zi frecency directory jumper shell functions
+      --verbs       Emit opt-in shell verbs (seame, rgs, cks, gls),
+                    __collet_edit_loc, and Ctrl-T/Alt-C bindings
+      --cmd <NAME>  Emit a cd wrapper function with the given name
+
+GLOBAL OPTIONS
+  -h, --help  Print help text and exit
+
+EXAMPLES
+  eval "$(stride init bash --with-z)"
+                                Enable stride prompt, Ctrl-R, Stage B builtin,
+                                and z/zi
+

@@ -1,0 +1,100 @@
+$ gauge --help
+gauge 0.7.0 — Linux & WSL2 process, cgroups v2, PSI, ports & grove observatory
+
+USAGE
+  gauge [OPTIONS]
+  gauge --summary [--json] [--sample-ms <MS>]
+  gauge --ports [--json | --jsonl]
+  gauge --procs --jsonl [--sample-ms <MS>]
+  gauge signal --pid <PID> --start-ticks <TICKS> [--sig <SIGNAL>] [--json]
+
+COMMANDS
+  signal  Deliver a 3-step pidfd-verified signal to (pid, start_ticks) target(s)
+
+MODES
+      --summary  One-shot 6-line terminal health summary (default --sample-ms
+                 25)
+      --ports    One-shot listening TCP / bound UDP port table with owning
+                 ProcessRef
+      --procs    One-shot process list (pair with --jsonl for per-process JSONL
+                 records)
+
+OPTIONS
+      --sample-ms <MS>    CPU delta sample window in ms (0 disables wait)
+  -i, --interval-ms <MS>  Sampling interval in ms for --jsonl or TUI (default:
+                          1000)
+  -n, --count <N>         Maximum frames to emit in --jsonl mode
+      --filter <QUERY>    Pre-fill live process filter
+      --grove <NAME>      Filter processes to a specific Podman grove name
+      --tree              Start in F5 parent-child process tree view
+      --group-by-grove    Start in G group-by-grove rollup view
+      --sort <COL>        Sort column: cpu | mem | io | pid | time | grove
+      --threads           Show user-space threads (TIDs)
+      --verbose           Show unavailable optional telemetry notes in --summary
+
+OUTPUT
+      --json   Emit deterministic gauge.snapshot.v1 (or summary/ports) JSON
+               envelope
+      --jsonl  Stream newline-delimited gauge.snapshot.v1 JSON envelopes
+
+GLOBAL OPTIONS
+      --theme <PALETTE>  Color palette
+                         (strop-copper|alder-olive|alder-dark|collet-dark|alder-light|collet-light|ansi-inherited)
+      --color <WHEN>     Color output policy: auto | always | never
+      --no-color         Disable ANSI color output (alias for --color never)
+  -h, --help             Print help text and exit
+  -V, --version          Print gauge version and exit
+
+ENVIRONMENT
+  COLLET_THEME  Canonical palette name (overridden by GAUGE_THEME or --theme)
+  NO_COLOR      Disable ANSI color output when non-empty
+  CONTAINER_ID  Active Podman grove name highlighted in the observatory
+
+EXIT STATUS
+  0    Success
+  2    Invalid command-line flags or arguments
+  3    Runtime, /proc, or signal delivery failure
+  130  Interrupted by user
+
+EXAMPLES
+  gauge                 Interactive AltScreen observatory on /dev/tty
+  gauge --summary       6-line host, CPU, memory, PSI & disk summary
+  gauge --ports --json  Emit bound TCP/UDP ports with owning ProcessRef
+
+$ gauge signal --help
+gauge signal 0.7.0 — Deliver a 3-step pidfd-verified signal to (pid, start_ticks) target(s)
+
+USAGE
+  gauge signal --pid <PID> --start-ticks <TICKS> [--sig TERM] [--json]
+  gauge signal --stdin-jsonl [--sig TERM] [--json]
+
+MODES
+      --stdin-jsonl  Read {pid, start_ticks[, sig]} JSONL targets from stdin
+
+OPTIONS
+      --pid <PID>            Target Linux process ID (paired with --start-ticks)
+      --start-ticks <TICKS>  Expected /proc/<pid>/stat field 22 starttime ticks
+  -s, --sig <SIGNAL>         Signal to send: TERM | KILL | INT | HUP | STOP |
+                             CONT | USR1 | USR2
+
+OUTPUT
+      --json  Emit deterministic gauge.signal.v1 JSON envelope
+
+GLOBAL OPTIONS
+      --theme <PALETTE>  Color palette
+                         (strop-copper|alder-olive|alder-dark|collet-dark|alder-light|collet-light|ansi-inherited)
+      --color <WHEN>     Color output policy: auto | always | never
+      --no-color         Disable ANSI color output (alias for --color never)
+  -h, --help             Print help text and exit
+
+EXIT STATUS
+  0  All requested signals delivered
+  2  Invalid command-line flags or target combination
+  3  Target gone, start_ticks mismatch, EPERM, or I/O error
+
+EXAMPLES
+  gauge signal --pid 1234 --start-ticks 98765 --sig TERM
+                                Send race-free SIGTERM verified via pidfd
+  gauge signal --stdin-jsonl --sig TERM --json
+                                Deliver batch signals from JSONL stdin
+

@@ -1,0 +1,14 @@
+--- record of the stub at the end:
+763944a second
+f8575be first
+drawer opened
+seam called with: f8575be~1..f8575be
+seam: commit has no parent
+seam called with: 763944a~1..763944a
+────────────────────────────────────────────────────────────────────────────────────────────────────
+f  (+1 −0)
+@@ -1,1 +1,2 @@
+   1    1  first
+        2 +second
+RESULT: NOT as documented: picking 'first': seam refuses it; Enter on the reopened drawer picks another commit
+exit status: 1

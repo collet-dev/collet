@@ -1,0 +1,4 @@
+--- record of the stub at the end:
+seq 200001 | stride pick --filter=200001: status 0 1
+RESULT: NOT as documented: the record exists on stdin; the answer is 'no match' and stderr is empty
+exit status: 1

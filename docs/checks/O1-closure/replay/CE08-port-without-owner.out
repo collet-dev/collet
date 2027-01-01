@@ -1,0 +1,6 @@
+--- record of the stub at the end:
+{"comm":null,"command":null,"grove":null,"inode":7415525,"kind":"gauge.port.v1","local_addr":"0.0.0.0","local_port":41000,"pid":null,"proto":"tcp","start_ticks":null,"uid":0,"user":null}
+gauge: invalid JSONL signal target: invalid type: null, expected u32
+status 0 0 0 3
+RESULT: NOT as documented: the row emitted by gauge --ports is refused as malformed
+exit status: 1

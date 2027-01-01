@@ -1,0 +1,70 @@
+$ seam --help
+seam 0.7.0 — Native Rust git diff reviewer, streaming pager & hex/JSON presenter
+
+USAGE
+  seam [OPTIONS] [TARGET...]
+  seam --staged [-- PATH...]
+  seam <FILE_A> <FILE_B>
+  <cmd> | seam [OPTIONS]
+
+ARGUMENTS
+  [TARGET...]  Git revspec, single file, file pair <A> <B>, or '-' for stdin
+               (use '-- PATH...' for pathspecs)
+
+MODES
+  -s, --split              Start in Split diff layout (default when width >= 80)
+  -u, --unified            Start in Unified diff layout
+      --staged             Diff .git/index against HEAD in-process (0 forks)
+      --hex                Force O(1) 16-byte Hex inspector view
+      --man                Format manual page groff overstrike & SGR streams
+                           (MANPAGER)
+      --lens <LENS>        Select presentation lens: auto | diff | styled | man
+                           | hex | json | loc | rg-json | cargo-json | plain
+      --pick-hunk          Mark hunks (Space) and emit clean unified patch
+                           (Y/Enter) to stdout
+      --locate[=text|nul]  Print location (text path:line:col or NUL
+                           path\0line\0col\0) to stdout on Enter/e
+
+OPTIONS
+  -U, --unified-context <N>  Context lines around hunks [default: 3]
+  -w, --ignore-all-space     Ignore all ASCII whitespace differences
+      --ignore-cr            Ignore trailing CR line-ending differences
+  -F, --quit-if-one-screen   Print directly without AltScreen if output fits one
+                             viewport
+      --no-sidebar           Start with Changed Files sidebar hidden
+      --paging <MODE>        Control pager mode: never | auto | always
+      --exit-code            Exit 1 when differences exist, 0 when clean
+
+OUTPUT
+      --json[=compact|full]  Emit deterministic seam.diff.v1 JSON envelope and
+                             exit
+      --jsonl                Stream deterministic seam.file_diff.v1 JSONL and
+                             exit
+      --inline               Render directly to stdout without AltScreen or
+                             /dev/tty
+
+GLOBAL OPTIONS
+      --theme <PALETTE>  Color palette
+                         (strop-copper|alder-olive|alder-dark|collet-dark|alder-light|collet-light|ansi-inherited)
+      --color <WHEN>     Color output policy: auto | always | never
+      --no-color         Disable ANSI color output (alias for --color never)
+  -h, --help             Print help text and exit
+  -V, --version          Print seam version and exit
+
+ENVIRONMENT
+  COLLET_THEME  Canonical palette name (overridden by SEAM_THEME or --theme)
+  NO_COLOR      Disable ANSI color output when non-empty
+
+EXIT STATUS
+  0    Success (or clean diff with --exit-code)
+  1    Differences exist when --exit-code is set
+  2    Invalid command-line flags or arguments
+  3    Runtime, file I/O, repository, or revspec failure
+  130  Cancelled or interrupted by user
+
+EXAMPLES
+  seam                          Review unstaged worktree diff in Split layout
+  seam --pick-hunk | git apply --cached
+                                Interactively stage selected hunks
+  seam HEAD~1..HEAD --jsonl     Stream deterministic JSONL diff records
+

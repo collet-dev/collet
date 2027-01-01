@@ -1,0 +1,4 @@
+--- record of the stub at the end:
+first output
+RESULT: NOT as documented: the last command printed 'second output'; reel last returns the run before it
+exit status: 1

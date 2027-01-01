@@ -1,0 +1,4 @@
+--- record of the stub at the end:
+pipeline status: 0 0 0
+RESULT: NOT as documented: a location was picked, the status is 0, and the editor was never started
+exit status: 1

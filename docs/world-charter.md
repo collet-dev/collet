@@ -139,6 +139,8 @@ Four are proposed. An objective stays only if the owner has signed off its param
 
 **Statement.** For each pipeline the docs present, whatever the left command emits, the right command accepts, and the pipeline does what the text beside it says.
 
+**Status:** failing, checked on 0.7.0 on 1 January 2027: [report](checks/O1-closure.md), issues #91, #92, #94, #106, #120, #121, #122, #123, #124, #125, #126.
+
 **Parameter, D2: which compositions are intended.** (a) **Proposed:** the chains in terminal-basis §3, RFC-0010 §7 and RFC-0013 §6. (b) The 26 catalogue chains as well; proposed for later, once each has an executed command. (c) Every machine output into every Collet reader of the same carrier. **D3:** are git, rg, cargo and editors inside? Proposed yes, because the chains in (a) name them.
 
 **Failures it catches** (all open):
