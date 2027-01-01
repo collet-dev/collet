@@ -15,7 +15,7 @@ RFC-0001 §6 requires a numbered record when one of its foundational decisions i
 ## Decision
 
 1. Surfaces are classified as loop, stream, plumbing or host. A loop is first-party or it is not in the set. Nothing is bridged into a borrowed loop.
-2. A Drive rung sits between Present and Own: an owned interactive surface over a borrowed engine's documented machine interface.
+2. A Drive rung sits between Present and Own: an owned interactive surface that drives a borrowed engine, which is either the upstream binary through its documented machine interface or a linked library with no presentation of its own.
 3. `strop` is first-party and owns the editing, git and file-navigation loops. `lazygit`, `gitui`, `tuicr`, `gh-dash`, `hx`, `nvim`, `yazi`, `hexyl` and `fastfetch` leave the set.
 4. Multiplexers are neither owned nor bridged. The gap is recorded.
 5. RFC-0001 D2 is refined: the unit of admission is a surface, and a new binary needs an effect that no existing binary holds.

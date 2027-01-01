@@ -87,16 +87,21 @@ The ladder becomes **Borrow, Bridge, Present, Drive, Own**.
 | Rung | Meaning | Applies to | Example |
 | :--- | :--- | :--- | :--- |
 | **5. Own** | First-party surface and engine | Any class | `gauge`, `seam` on a diff |
-| **4. Drive** | An owned interactive surface over a borrowed engine, through its documented machine interface, in both directions | Loop | strop's git buffers over the `git` binary |
+| **4. Drive** | An owned interactive surface that drives a borrowed engine in both directions. The engine is an upstream binary or a presentation-free library | Loop | strop's git buffers over libgit2 and the `git` binary (§5) |
 | **3. Present** | A read-only, after-the-fact view of one stream | Stream | `rg --json \| seam` |
 | **2. Bridge** | Collet generates the tool's own configuration | Stream, Host; never Loop | `LS_COLORS`, `gitconfig-colors` |
 | **1. Borrow** | Used as shipped | Stream, Plumbing, Host | `jq` |
 
-A Drive surface must satisfy three constraints:
+The engine of a Drive surface is one of two things:
+
+- the **upstream binary**, through its documented machine interface; or
+- a **linked library** with no opinion about anything the human sees or presses (D9).
+
+One surface may use both. Whichever it uses, it must satisfy three constraints:
 
 1. the engine is invoked through reified effects (closure C5);
-2. only documented, stable interfaces are used. For git: porcelain v2, `-z` and `--format`;
-3. the surface can show the command it ran.
+2. only documented, stable interfaces are used. For the `git` binary: porcelain v2, `-z` and `--format`. For a library: its public API;
+3. the surface can show the command it ran where a command ran, and names the operation otherwise.
 
 **Drive is never hosted in `seam`.** RFC-0010 §2 item 6 and §10 items 1 and 5 stand: no re-execution, no mutation, and no subprocess in a pager that reads untrusted bytes.
 
@@ -136,7 +141,7 @@ A linked dependency is acceptable only if it has **no opinion about anything the
 
 1. **Upstream binary over its machine format**, for anything with a long domain tail.
 2. **Algorithm reuse, code rebuilt** under this repository's bar, for small kernels where proofs mean something.
-3. **Crate reuse**, only for I/O plumbing with no presentation.
+3. **Crate reuse**, only for I/O plumbing with no presentation. A library engine under D4 is this mode.
 
 Configuration schemas, which Bridge depends on, are the least stable boundary of all.
 
@@ -173,7 +178,7 @@ This replaces the inventory of RFC-0008 §4.1.
 | `gauge` | Loop; Stream under `--summary` | Own | |
 | `reel` queries (`last`, `out`, `list`, `locs`) | Stream, Plumbing | Own | No loop of its own (RFC-0013 §1.3) |
 | strop: editing, folder buffers | Loop | Own | First-party, own repository (D8) |
-| strop: git buffers | Loop | **Drive** over `git` | §5 |
+| strop: git buffers | Loop | **Drive** over git, by library and by binary | §5 |
 | Agent harness: `writfold` | Loop | Own | Conforms by audit (D12) |
 | Agent harness: `pi` | Loop | Borrow, recorded gap | Third-party. Listed so that it is counted; it cannot satisfy a task |
 | `rg`, `cargo` / `rustc`, `lake build` results | Stream, Plumbing | Present (`Locations`) | RFC-0010 §3.2, §3.3 |
@@ -205,6 +210,9 @@ What Collet relies on and what it promises:
 4. **Doors from the shell.** `strop <dir>` opens the folder view today. A direct door to git status is required; strop chooses its spelling. Both must exit back to the shell, and both need a measured cold-start budget. If a door feels like opening an editor, people will reach for the removed tool again.
 5. **Completeness is a task list, not parity.** strop's git and folder subsystems are complete when they cover the lists in its RFCs. Anything outside the git list stays plain `git` in the shell.
 6. **strop's growth is bounded by strop's rule.** A surface goes into strop only if its objects are text or locations and its verbs are the editor's verbs. Git and files pass. A process monitor, a prompt, a benchmark runner and a multiplexer do not; those stay here or outside.
+
+7. **Which git engine runs.** strop uses libgit2 on hot and read paths and for index staging. It uses the `git` binary for any operation whose result depends on hooks, signing, credential helpers or the user's git configuration, so that the operation behaves exactly as the same command typed in the shell. This is strop's rule for strop. Collet's own crates still may not link C `libgit2` (RFC-0001 §1, non-goal 2).
+8. **Where the code lives is strop's business.** The git and folder surfaces stay in strop the product and leave the `Editor` type, by whatever boundary strop's own architecture rules allow. Collet states no requirement about strop's crates.
 
 Collet builds no `LendTty`-style delegation to `yazi` or `lazygit`, and asks for none.
 
