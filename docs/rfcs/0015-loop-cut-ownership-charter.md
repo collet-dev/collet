@@ -210,7 +210,6 @@ What Collet relies on and what it promises:
 4. **Doors from the shell.** `strop <dir>` opens the folder view today. A direct door to git status is required; strop chooses its spelling. Both must exit back to the shell, and both need a measured cold-start budget. If a door feels like opening an editor, people will reach for the removed tool again.
 5. **Completeness is a task list, not parity.** strop's git and folder subsystems are complete when they cover the lists in its RFCs. Anything outside the git list stays plain `git` in the shell.
 6. **strop's growth is bounded by strop's rule.** A surface goes into strop only if its objects are text or locations and its verbs are the editor's verbs. Git and files pass. A process monitor, a prompt, a benchmark runner and a multiplexer do not; those stay here or outside.
-
 7. **Which git engine runs.** strop uses libgit2 on hot and read paths and for index staging. It uses the `git` binary for any operation whose result depends on hooks, signing, credential helpers or the user's git configuration, so that the operation behaves exactly as the same command typed in the shell. This is strop's rule for strop. Collet's own crates still may not link C `libgit2` (RFC-0001 §1, non-goal 2).
 8. **Where the code lives is strop's business.** The git and folder surfaces stay in strop the product and leave the `Editor` type, by whatever boundary strop's own architecture rules allow. Collet states no requirement about strop's crates.
 
