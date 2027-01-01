@@ -157,6 +157,8 @@ Four are proposed. An objective stays only if the owner has signed off its param
 
 **Statement.** Whatever the named actors do between a tool's read and its write, none of the named bad outcomes happens.
 
+**Status:** failing, checked on 0.7.0 on 1 January 2027: [report](checks/O2-safety.md), issues #95, #96, #131, #133, #134; #132 depends on a ruling (#136).
+
 **Parameter, D4: which actors.** (a) Kernel and time: process exit and identifier reuse. (b) **Proposed:** (a) plus other programs of the same user, including dotfiles managers. (c) (b) plus hostile remote output; proposed as out of scope for now. The code already defends against (c) with a nonce on prompt marks, sanitising and a safe colour grammar, and has proofs and a test for it. Leaving it out of the objective does not retire those defences.
 
 **Parameter, D5: which outcomes are bad.** **Proposed:** the wrong process signalled; a secret stored; a user's file changed; the terminal left unusable. Same-user *reading* of the ring is already an accepted risk (RFC-0013 §2.2).

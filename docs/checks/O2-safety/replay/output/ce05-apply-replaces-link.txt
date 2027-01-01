@@ -1,0 +1,5 @@
+# ce05-apply-replaces-link.py | gauge 0.7.0, stride 0.7.0, reel 0.7.0, seam 0.7.0
+adopt --write: ['refused (symlink): $TMP/config/collet/theme/env.sh — update your dotfiles source repo instead'] still a link: True
+apply: exit 0 wrote $TMP/config/collet/theme/env.sh
+BAD OUTCOME: the dotfiles link is now a regular file
+exit 10
