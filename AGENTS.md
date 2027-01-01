@@ -33,6 +33,8 @@ Read [docs/rfcs/0001-monorepo-architecture.md](docs/rfcs/0001-monorepo-architect
   4. `cargo clippy --workspace --all-targets -- -D warnings`
   5. `cargo test --workspace` (unit tests, `proptest` suites, `tests/lean_differential.rs`, and `tests/pty_smoke.rs`)
 
+After editing `models/relational/`, run `python3 models/relational/calibrate.py` (needs Alloy 6.2 and a tauten checkout; the first run takes hours, `--skip-referee` takes minutes). It is not one of the five gates and CI does not run it. Keep `docs/terminal-basis.md` in step with what the models check.
+
 ## Project flow
 
 Collet follows the flow of the tauten repository, from "why build it" to proved code and back. The method and its skills live there, under `skills/`: `project-flow`, `world-charter`, `objective-check`, `rust-architecture`, and `second-opinion` (on `main`; not in a release yet). `skills/project-flow` says which step a piece of work is at: read it before new work.

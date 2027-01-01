@@ -34,7 +34,7 @@ Developers and operators on Linux workstations, WSL2, SSH servers, and container
 
 1. **Interactive Build / LSP / Agent Runaway Triage (`gauge`):** Identifying which `rustc`, `rust-analyzer`, `lake`, test binary, or subagent process is saturating CPU cores, exhausting RAM/swap, or thrashing disk I/O—filtering live via `/`, inspecting its parent-child tree via `F5`, checking full `argv` / cgroup / PSS memory / open FD count via `Enter`, and terminating it cleanly without losing scroll context.
 2. **Grove, Container & Systemd Slice Attribution (`G` / `g`):** Answering *"How much total RAM and CPU is my `alder-dev` Podman grove (or `docker` build container, or `user.slice` background service) consuming right now?"*—collapsing 40 child processes into a single hierarchical cgroup v2 rollup row, or toggling `g` inside a `--pid host` grove to isolate only processes belonging to the active grove.
-3. **Race-Free Process & Subtree Teardown (`k` / `F9`):** Sending `SIGTERM`, `SIGKILL`, `SIGINT`, `SIGHUP`, or `SIGSTOP`/`SIGCONT` to a runaway process, process group (`PGID`), or an entire cgroup v2 subtree (`cgroup.kill`) with cryptographic-grade kernel handle assurance (`pidfd_open`) that a recycled PID is **never** signaled by mistake.
+3. **Verified Process & Subtree Teardown (`k` / `F9`):** Sending `SIGTERM`, `SIGKILL`, `SIGINT`, `SIGHUP`, or `SIGSTOP`/`SIGCONT` to a runaway process, process group (`PGID`), or an entire cgroup v2 subtree (`cgroup.kill`) with the target's identity verified on a kernel handle (`pidfd_open`) for processes and process groups, so that a recycled PID is not signaled by mistake under the premises of §2.7. `cgroup.kill` goes by path.
 4. **Instant Terminal Health Check (`gauge --summary`):** Running a zero-TUI, 6-line terminal health readout (`host`, `cpu`, `mem`, `disk`, `psi`, `groves`) over SSH or between builds in `<30 ms` wall time without entering `AltScreen`.
 5. **Composable Bash & Agent Telemetry (`gauge --json` / `gauge --jsonl`):** Piping deterministic, integer-unit system and process snapshots directly into `jq`, `nu -c`, Python/Polars scripts, or autonomous debugging agents without brittle `ps aux | awk` text scraping.
 
@@ -232,9 +232,9 @@ Because `/proc` is scanned directory-by-directory without freezing the kernel sc
 3. **3-Color Same-Tick Cycle Severing:** Notice that strict inequality $p.\text{start\_ticks} < c.\text{start\_ticks}$ already forbids cycles across distinct ticks; a cycle can only exist among nodes sharing the **exact same** `start_ticks` jiffy. Run a deterministic iterative 3-color (`Unvisited`, `Visiting`, `Visited`) traversal in ascending `ProcessRef` order over the `parent` pointers (`indegree <= 1` functional graph): any pointer reaching a `Visiting` node is severed (`parent = None`), promoting that cycle's least `ProcessRef` to a forest root in $O(P)$ time.
 4. **Sibling Sort & Iterative Bounded Flatten:** Within every parent (and at the root level), sort children by the active sort key (default: descending subtree/node `CPU%`, tie-broken by ascending `ProcessRef`). Flatten iteratively with an explicit work-stack (zero recursion stack-overflow hazard, enforcing `tauten` `max_nesting_depth = 4`), emitting `TreeRow { process: ProcessRef, depth: u16, connector: TreeConnector }` (`├─ `, `└─ `, `│  `).
 
-### 2.7 Race-Free Process, PGID & Cgroup v2 Signaling (`pidfd` + `cgroup.kill`)
+### 2.7 Process, PGID & Cgroup v2 Signaling (`pidfd` + `cgroup.kill`)
 
-`gauge` **eliminates TOCTOU PID-recycling signal races** across all three target granularities using `rustix` (`#![forbid(unsafe_code)]`):
+For a single process and for each member of a process group, `gauge` verifies the identity of the target on a `pidfd` before it signals, using `rustix` (`#![forbid(unsafe_code)]`). Under the two premises stated in item 1 below, a recycled PID is not signalled. The third granularity, `cgroup.kill`, goes by path and checks no process identity:
 
 ```mermaid
 sequenceDiagram
@@ -264,10 +264,13 @@ sequenceDiagram
     end
 ```
 
-1. **Why All Three Verification Steps Are Required (Sub-Jiffy Closure):**
-   - `pidfd_open(pid, 0)` (Linux 5.3+, WSL2 5.15+/6.6+) acquires an `OwnedFd` permanently bound to the kernel `struct pid`. Even if the process exits and is reaped `1 µs` later, `fd` **never** retargets a recycled PID.
-   - However, what if `target` was recycled *before* `pidfd_open` ran? Step 2 reads `/proc/<pid>/stat` while `fd` is open and verifies `live_start_ticks == target.start_ticks`.
-   - What if `pidfd_open` opened $P_1$ (`start_ticks = T`), and between Step 1 and Step 2 (within the *same* 10 ms `USER_HZ` tick `T`!), $P_1$ exited, was reaped, and $P_2$ recycled `<pid>` at the exact same `start_ticks = T`? Step 3 reads `/proc/self/fdinfo/<fd>`: once $P_1$ is reaped, `fdinfo` reports `Pid: -1` (or `0`), failing `fd_pid == target.pid`! Together, Steps 1–3 close **both** cross-tick and sub-jiffy TOCTOU windows without a single line of `unsafe`.
+1. **What Each Verification Step Contributes, and the Premises:**
+   - `pidfd_open(pid, 0)` (Linux 5.3+, WSL2 5.15+/6.6+) acquires an `OwnedFd` bound to the kernel `struct pid`. The kernel does not retarget it: after the process exits and is reaped, `fd` refers to nobody. Everything below relies on this.
+   - What if `target` was recycled *before* `pidfd_open` ran? Step 2 reads `/proc/<pid>/stat` while `fd` is open and verifies `live_start_ticks == target.start_ticks`. This is the check that keeps a signal from an impostor.
+   - What if `pidfd_open` opened $P_1$ and $P_1$ exited and was reaped before Step 4? The signal cannot reach whoever holds `<pid>` next, because `fd` does not retarget: `pidfd_send_signal` returns `ESRCH`. Step 3 reads `/proc/self/fdinfo/<fd>`, which reports `Pid: -1` (or `0`) once $P_1$ is reaped, and aborts earlier with the same `Gone`. Step 3 is **defence in depth**: it does not change who is signalled.
+   - **Premise 1, not closed by these steps:** a PID is not reused within the `USER_HZ` tick (10 ms) in which its previous holder *started*. If $P_1$ started in tick $T$, exited, and $P_2$ took `<pid>` in the same tick $T$ before `pidfd_open`, then `fd` is bound to $P_2$, `start_ticks` and `fdinfo` both match, and $P_2$ is signalled. `(pid, start_ticks)` cannot tell the two lifetimes apart. By default Linux hands out PIDs cyclically, so the PID range of the namespace would have to wrap within one tick; a process privileged over the namespace can also choose the next PID directly.
+   - **Premise 2:** `target` was read from a live process. This is so for a row confirmed in the TUI. `gauge signal --stdin-jsonl` and `--start-ticks` take the pair from the caller, and a pair that names nobody yet can match a process that starts later.
+   - `models/relational/PidfdSignal.als` takes the first bullet as given, checks the two after it against a process table that may change between any two syscalls, within the bounds stated in the file, and shows what happens without each premise. It is a model of the protocol, not a test of the binary, and it does not cover `cgroup.kill`.
 2. **Supported Signals (`SignalKind`):**
    - `SIGTERM` (`15`, default polite termination), `SIGKILL` (`9`, force kill), `SIGINT` (`2`, interrupt), `SIGHUP` (`1`, reload config), `SIGSTOP` (`19`, pause execution), `SIGCONT` (`18`, resume execution), `SIGUSR1` (`10`), `SIGUSR2` (`12`).
 3. **Process Group Delivery (`SignalScope::ProcessGroup { pgid }`):**
@@ -369,7 +372,7 @@ groves  alder-dev (3 procs · 2.5G) · work-wsl (1 proc · 164M)
 | `g` | Toggle **Current Grove / Scope Filter** (isolates active `$CONTAINER_ID` grove when inside a grove, or selected row's `GroupKey` on host) |
 | `H` | Toggle user-space thread (`TID`) expansion (`/proc/<pid>/task/<tid>`) |
 | `K` | Toggle kernel threads visibility (`[kthreadd]` children, hidden by default for signal-to-noise clarity) |
-| `k` or `F9` | Open inline **Race-Free Signal Confirmation Bar** for selected `ProcessRef` (`←`/`→` or digit shortcuts select signal/scope; **`Enter` required** to dispatch via `pidfd`; `Esc` cancels) |
+| `k` or `F9` | Open inline **Signal Confirmation Bar** for selected `ProcessRef` (`←`/`→` or digit shortcuts select signal/scope; **`Enter` required** to dispatch via `pidfd`; `Esc` cancels) |
 | `Enter` (when signal bar closed) | Toggle **Process Inspector** drawer for selected `ProcessRef` (or expand/collapse selected group in `G` mode) |
 | `Space` | Freeze / unfreeze live display updates (`[FROZEN]` badge in header; navigation, `/`, sort, and `Enter` inspector remain 100% interactive on the frozen snapshot!) |
 | `+` / `-` | Adjust sample interval (`250 ms`, `500 ms`, `1000 ms` default, `2000 ms`, `5000 ms`) |
@@ -766,7 +769,7 @@ All theorems in `lean/Collet/Proc.lean` obey RFC-0001's **Anti-Tautology Charter
 
 6. **`signal_rejected_on_pid_reuse`**:
    $$\forall\, (\text{target live} : \text{ProcessRef})\, (\text{fdOk} : \text{Bool}),\quad \text{target.pid} = \text{live.pid} \implies \text{target.startTicks} \ne \text{live.startTicks} \implies \text{verifySignal target (some live) fdOk} = \text{SignalDecision.gone}$$
-   *(A recycled PID is **never** signaled, even if an opened `pidfd` check reports `fdOk = true`.)*
+   *(When the start ticks differ, the decision is `gone`, even if an opened `pidfd` check reports `fdOk = true`. This is a law about the decision, not about the kernel.)*
 7. **`signal_deliver_iff_exact_match`**:
    $$\forall\, \text{target liveOpt fdOk},\quad \text{verifySignal target liveOpt fdOk} = \text{SignalDecision.deliver} \iff (\text{liveOpt} = \text{some target} \land \text{fdOk} = \text{true})$$
 8. **`rateJoin_disjoint_across_startTicks`**:
@@ -839,7 +842,7 @@ Refining or reversing any decision `DG1`–`DG6` below during implementation req
 ### DG3: Three-Step `rustix` `pidfd_open` + `stat` + `fdinfo` Delivery vs `libc::kill(pid, sig)`
 - **Decision:** Deliver all process and PGID signals exclusively through `rustix::process::pidfd_open` + `start_ticks` check + `/proc/self/fdinfo/<fd>` `Pid:` check + `pidfd_send_signal`, failing closed whenever identity cannot be established.
 - **Rejected Alternative:** Direct `kill(pid, sig)` or falling back to `kill(pid, sig)` when `pidfd_open` fails.
-- **Why:** Linux 5.3+ (2019) and all supported WSL2 kernels (5.15 / 6.6) support `pidfd_open` and `pidfd_send_signal` natively. Falling back to raw `kill(pid, sig)` reintroduces the exact TOCTOU PID-recycling hazard `ProcessRef` is designed to make structurally impossible.
+- **Why:** Linux 5.3+ (2019) and all supported WSL2 kernels (5.15 / 6.6) support `pidfd_open` and `pidfd_send_signal` natively. Falling back to raw `kill(pid, sig)` reintroduces the exact TOCTOU PID-recycling hazard `ProcessRef` is designed to prevent.
 
 ### DG4: Lazy Single-PID `smaps_rollup` & `fd/` Inspection vs Eager Per-Tick PSS/FD Scanning
 - **Decision:** Read `/proc/<pid>/{stat,statm,status,cgroup,io}` on the 1 Hz scan loop, and read `/proc/<pid>/smaps_rollup` + `/proc/<pid>/fd` entry count **only** for the single selected process when the `Enter` Process Inspector is open (or when the future Ports tab is active).

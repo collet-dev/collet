@@ -1,0 +1,38 @@
+[
+  {
+    "model": "PidfdSignal", "name": "another_pending_target",
+    "fault": "after verifying one effect, the driver signals the live target of another pending one",
+    "edits": [["  hit' = Driver.fd\n", "  some d: pending, p: live | names[d, p] and hit' = p\n"]],
+    "caught_by": ["VerdictIsForTheEffectConsumed"]
+  },
+  {
+    "model": "PidfdSignal", "name": "confirming_signals_directly",
+    "fault": "a confirmation signals the process the driver has open",
+    "edits": [["    confirm\n", "    confirm or (pending' = pending and some Driver.fd & live and Driver.phase != Idle and hit' = Driver.fd and no gone' and driverUnchanged)\n"]],
+    "caught_by": ["VerdictIsForTheEffectConsumed", "DeliveryReachesOnlyAProcessTheUserSaw"]
+  },
+  {
+    "model": "PidfdSignal", "name": "signal_by_pid",
+    "fault": "the last phase signals whoever holds the PID now, as kill(2) does",
+    "edits": [["  Driver.fd in live\n  hit' = Driver.fd\n", "  some at[Driver.target.refPid]\n  hit' = at[Driver.target.refPid]\n"]],
+    "caught_by": ["VerdictIsForTheEffectConsumed", "DeliveryReachesOnlyAProcessTheUserSaw"]
+  },
+  {
+    "model": "PickSelection", "name": "records_in_marking_order",
+    "fault": "records are written in the order of the chosen vector",
+    "edits": [["-> Call.input[Call.scan]", "-> Call.input[Call.chosen[ord/min[Idx - Call.output.Rec]]]"]],
+    "caught_by": ["LIVa_OutputIsTheChosenSubsequence"]
+  },
+  {
+    "model": "ReelRing", "name": "nonce_not_checked",
+    "fault": "the recorder accepts every mark",
+    "edits": [["{ { m: wire & Mark | m.key = Session.nonce } }", "{ wire & Mark }"]],
+    "caught_by": ["RI_BlocksAreTheCommandsTheShellRan", "RIII_PayloadIsTheOutputOfThatCommand"]
+  },
+  {
+    "model": "ReelRing", "name": "spaced_payload_kept",
+    "fault": "the payload of a command typed with a space is kept without a block",
+    "edits": [["Reel.ring' = Reel.ring + (Reel.recording - Spaced) -> Reel.buffer", "Reel.ring' = Reel.ring + Reel.recording -> Reel.buffer"]],
+    "caught_by": ["RIII_PayloadIsTheOutputOfThatCommand"]
+  }
+]

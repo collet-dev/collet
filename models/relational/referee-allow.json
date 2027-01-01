@@ -1,0 +1,37 @@
+[
+  {
+    "model": "ColletBasis",
+    "assert": "Tier1Suffices",
+    "flag": "core-partly-restates-assert",
+    "reason": "The two marked clauses are `o.from = a` and `o.to = b` of `row`, which fills the operator table. They share their text with the lookup in `stage`, which reads that table. The assert is about paths through up to three rows, and it does not imply the table: the referee's semantic test finds no restatement."
+  },
+  {
+    "model": "ColletBasis",
+    "assert": "EachTier1ToolIsNecessary",
+    "flag": "core-partly-restates-assert",
+    "reason": "The two marked clauses are `o.from = a` and `o.to = b` of `row`, which fills the operator table. They share their text with the lookup in `stage`, which reads that table. The assert says which paths are missing when a tool is removed, and it does not imply the table: the referee's semantic test finds no restatement."
+  },
+  {
+    "model": "ColletBasis",
+    "assert": "ClosuresAreNecessary",
+    "flag": "core-partly-restates-assert",
+    "reason": "The two marked clauses are `o.from = a` and `o.to = b` of `row`, which fills the operator table. They share their text with the lookup in `stage`, which reads that table. The assert says that a path appears when a closure is dropped, and it does not imply the table: the referee's semantic test finds no restatement."
+  },
+  {
+    "model": "ColletBasis",
+    "assert": "JsonlPortsKeepsT02WithinThreeStages",
+    "flag": "core-partly-restates-assert",
+    "reason": "The two marked clauses are `o.from = a` and `o.to = b` of `row`, which fills the operator table. They share their text with the lookup in `stage`, which reads that table. The assert says how long the shortest path is once one row is gone, and it does not imply the table: the referee's semantic test finds no restatement."
+  },
+  {
+    "model": "PidfdSignal",
+    "id": "mVerify#3",
+    "text": "Driver.fd in live",
+    "reason": "The fdinfo check is defence in depth, as RFC-0002 section 2.7 says: a pidfd never retargets, so without this check a reaped target still gets ESRCH from pidfd_send_signal and the same Gone verdict. It is kept because the code performs it."
+  },
+  {
+    "model": "PidfdSignal",
+    "id": "attackRefused",
+    "reason": "Shared setup of the Attack_* runs: the victim, the impostor on its PID, and the refusal. It constrains only those witnesses. The adversary itself is the fact ProcessTable, which every check is measured against."
+  }
+]

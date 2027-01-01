@@ -56,7 +56,7 @@ Stateless $\mathcal{M}$-morphisms (`ripgrep`, `fd`, `sd`, `jq`, `duckdb`, `xh`, 
 Completeness (via typed-morphism BFS reachability) and Tier 1 minimality (via irredundancy check) are verified mechanically by `tests/basis.rs` (embedding `docs/basis/{tools,tasks}.toml` via `include_str!` to keep `collet_tests` at `effects = []`, `M7` #39):
 
 ```sh
-# Port -> pick -> TOCTOU-free pidfd signal (k = 3, zero jq, M8)
+# Port -> pick -> verified pidfd signal (k = 3, zero jq, M8)
 gauge --ports --jsonl | stride pick --jsonl --show command,local_port | gauge signal --stdin-jsonl
 
 # Commit history -> pick -> diff viewer (k = 3, no seam log, M8; direct known commit is `git show HEAD~1 | seam` or `seam HEAD~2..HEAD~1`)
@@ -68,3 +68,16 @@ seam <(reel out -2) <(reel out -1)
 # Jump straight to a failing location from the previous command (k = 3, M9)
 reel locs --jsonl | stride pick --jsonl --show path,line,text | __collet_edit_loc
 ```
+
+### Relational models
+
+`models/relational/` holds four Alloy 6 models, each checked up to the sizes stated in its file. None is a proof and none runs a Collet binary. Three check one mechanism against an adversary; `ColletBasis.als` only searches a table. Each file states its premises and what it leaves out. For the objectives they relate to, see the [world charter](world-charter.md).
+
+| Model | What holds in it | What it does not show |
+| :--- | :--- | :--- |
+| `PidfdSignal.als` (charter §4.2) | The pidfd phases of `gauge signal`, with processes exiting and PIDs reused between any two syscalls: a signal goes to the process named by the effect consumed for it, which has lived since it was confirmed; `Gone` is reported only when that process is dead. Premises: no PID reuse within one clock tick, and every confirmed pair came from a live process | Either premise, and a run shows the wrong process signalled without each ([RFC-0002 §2.7](rfcs/0002-gauge-process-observatory.md)); `cgroup.kill`; C5; that every confirmed target is tried: in the code an I/O error ends a fan-out; `Gone` for a live process whose `stat` cannot be parsed |
+| `ReelRing.als` (charter §4.3) | Blocks and payloads match what the shell ran, whatever unnonced marks, output and screen switches others write. Premises: no other writer has the session nonce, and marks arrive whole | Either premise. A remote host does not have the nonce; a local program of the same user can read it. An unterminated `ESC ]` from any writer hides the next mark, which no model or Lean law covers; how a leading space is recognised |
+| `PickSelection.als` (charter §4.3) | The loop `select_records` writes the records at the chosen indices, in input order, each once, whatever the order of the indices. Lean proves this for all lengths | How marks become indices; `stride pick --json`, which lists in rank order; field projection (L-IVb) |
+| `ColletBasis.als` (charter §5, not an objective) | In a hand-copied part of `tools.toml` and `tasks.toml` (9 of 26 tasks, 2 observations): all are reachable, which Tier 1 tool each one needs, and what dropping C1, C2, C4 or $k \le 3$ changes. `reel` is needed to open a printed path (T11), not to see every byte: `tmux` sits Above too | That any pipeline works; the rows themselves, including positions and closure flags; the other 17 tasks |
+
+`models/relational/calibrate.py` runs every command, plants the faults of `mutants.json` and checks that they are caught, and runs tauten's `alloy-referee`, which disables each clause to see whether some check notices. It is run by hand, not in CI.
