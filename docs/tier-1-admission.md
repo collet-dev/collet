@@ -1,5 +1,7 @@
 # Tier 1 Tool Admission Charter
 
+> **Amended by** [RFC-0015](rfcs/0015-loop-cut-ownership-charter.md) (§1, §3, §6) and [RFC-0017](rfcs/0017-lap-benchmark-runner.md) (§1, §3). The text below is restated by the issues those RFCs track.
+
 Collet stays small on purpose. Every binary added to the monorepo carries permanent design, verification, and maintenance cost. Before any tool is admitted to Tier 1 and gets implementation crates in `collet-dev/collet`, it must pass a standalone **Admission RFC**.
 
 ## 1. Admission Criteria

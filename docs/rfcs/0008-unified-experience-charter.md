@@ -7,6 +7,7 @@
 - **Depends on:** [RFC-0007](0007-basis-revision-and-tier1-audit.md) (model)
 - **Governs:** [RFC-0009](0009-key-canon.md), [RFC-0010](0010-universal-lenses.md), [RFC-0011](0011-cli-grammar.md), [RFC-0012](0012-bridge-adoption-and-doctor.md), [RFC-0013](0013-reel-transcript-relay.md), [ADR-0002](../decisions/0002-strike-stride-toml.md)
 - **Amends:** [docs/tier-1-admission.md](../tier-1-admission.md)
+- **Amended by:** [RFC-0015](0015-loop-cut-ownership-charter.md) (§3, §4, §4.1, §5 conformance, §9 item 4, §10 item 1, §11 items 2–3), [RFC-0017](0017-lap-benchmark-runner.md) (§4.1 `hyperfine` row)
 
 ---
 

@@ -6,6 +6,7 @@
 - **Tracking:** #41, #42
 - **Depends on:** [RFC-0008](0008-unified-experience-charter.md) (invariants E2, E8; findings A1 – A7, A13, A15, A18)
 - **Amends:** RFC-0002 §3.4, RFC-0003 §7.3, RFC-0004 §6.4 (drawer rows only)
+- **Amended by:** [RFC-0015](0015-loop-cut-ownership-charter.md) (§2, §6.4, §7.1, §7.3, §11 step 5: key bridges are not built), [RFC-0016](0016-design-source-and-first-party-conformance.md) (§7.4 matrix columns)
 - **Crates & Proofs:** `collet-tui` (new `canon`, `field`), `collet-proc`, `collet-diff`, `collet-index`, `collet-term` (`bridges`), `bins/stride` (`stride keys`), `lean/Collet/Canon.lean`, `tests/`
 
 ---
