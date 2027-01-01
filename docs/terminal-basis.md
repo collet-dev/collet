@@ -68,3 +68,16 @@ seam <(reel out -2) <(reel out -1)
 # Jump straight to a failing location from the previous command (k = 3, M9)
 reel locs --jsonl | stride pick --jsonl --show path,line,text | __collet_edit_loc
 ```
+
+### Relational models
+
+`models/relational/` holds four bounded Alloy 6 models. Each checks one mechanism against an adversary, for small instances; none is a proof, and each file states its assumptions and what it leaves out.
+
+| Model | Checks | Does not check |
+| :--- | :--- | :--- |
+| `ColletBasis.als` | For 9 of the 26 tasks and two observations (shell state, PTY master): the four tools suffice, exactly which tool each one needs, and that C1, C2, C4 and $k \le 3$ matter | The other 17 tasks (`tests/basis.rs` checks all 26); which file descriptors a position can reach, which is an input table; C3 |
+| `PidfdSignal.als` | C5 for staged patches and signals; a signal reaches only the process the user saw, under turnover of processes between any two syscalls; `Gone` is true; no confirmed target is dropped | PID reuse within one clock tick, which defeats the protocol and is assumed away by name ([RFC-0002 §2.7](rfcs/0002-gauge-process-observatory.md)); `cgroup.kill` |
+| `PickSelection.als` | L-IVa for `stride pick`: the emitted records are the chosen ones, in input order, with their multiplicity, whatever the marking order | Field projection (L-IVb) and the read-only pager of `seam` |
+| `ReelRing.als` | Forged `OSC 133` marks neither open, split nor seal a block; a block holds exactly its command's output outside the alternate screen; `ignorespace` | A leaked nonce; that only the PTY master sees sibling output, which is a definition; chunking, truncation and eviction (Lean) |
+
+`models/relational/calibrate.py` runs every command and then tauten's `alloy-referee`, which mutates each clause to see whether some check notices. It is run by hand, not in CI.

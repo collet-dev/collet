@@ -234,7 +234,7 @@ Because `/proc` is scanned directory-by-directory without freezing the kernel sc
 
 ### 2.7 Race-Free Process, PGID & Cgroup v2 Signaling (`pidfd` + `cgroup.kill`)
 
-`gauge` **eliminates TOCTOU PID-recycling signal races** across all three target granularities using `rustix` (`#![forbid(unsafe_code)]`):
+`gauge` **eliminates TOCTOU PID-recycling signal races** across all three target granularities using `rustix` (`#![forbid(unsafe_code)]`), given the one assumption stated in item 1 below:
 
 ```mermaid
 sequenceDiagram
@@ -264,10 +264,12 @@ sequenceDiagram
     end
 ```
 
-1. **Why All Three Verification Steps Are Required (Sub-Jiffy Closure):**
+1. **What Each Verification Step Contributes, and the One Assumption:**
    - `pidfd_open(pid, 0)` (Linux 5.3+, WSL2 5.15+/6.6+) acquires an `OwnedFd` permanently bound to the kernel `struct pid`. Even if the process exits and is reaped `1 µs` later, `fd` **never** retargets a recycled PID.
-   - However, what if `target` was recycled *before* `pidfd_open` ran? Step 2 reads `/proc/<pid>/stat` while `fd` is open and verifies `live_start_ticks == target.start_ticks`.
-   - What if `pidfd_open` opened $P_1$ (`start_ticks = T`), and between Step 1 and Step 2 (within the *same* 10 ms `USER_HZ` tick `T`!), $P_1$ exited, was reaped, and $P_2$ recycled `<pid>` at the exact same `start_ticks = T`? Step 3 reads `/proc/self/fdinfo/<fd>`: once $P_1$ is reaped, `fdinfo` reports `Pid: -1` (or `0`), failing `fd_pid == target.pid`! Together, Steps 1–3 close **both** cross-tick and sub-jiffy TOCTOU windows without a single line of `unsafe`.
+   - However, what if `target` was recycled *before* `pidfd_open` ran? Step 2 reads `/proc/<pid>/stat` while `fd` is open and verifies `live_start_ticks == target.start_ticks`. This is the check that keeps a signal from an impostor.
+   - What if `pidfd_open` opened $P_1$ and $P_1$ exited and was reaped before Step 4? The signal still cannot reach whoever holds `<pid>` next, because `fd` does not retarget: `pidfd_send_signal` returns `ESRCH`. Step 3 reads `/proc/self/fdinfo/<fd>`, which reports `Pid: -1` (or `0`) once $P_1$ is reaped, and aborts earlier with the same `Gone`. Step 3 is **defence in depth**: it never changes who is signalled.
+   - **Assumption (not closed by these steps):** a PID is not reused within the `USER_HZ` tick (10 ms) in which its previous holder *started*. If $P_1$ started in tick $T$, exited, and $P_2$ took `<pid>` in the same tick $T$ before `pidfd_open`, then `fd` is bound to $P_2$, `start_ticks` and `fdinfo` both match, and $P_2$ is signalled. `(pid, start_ticks)` cannot tell the two lifetimes apart. Linux hands out PIDs cyclically, so this needs the whole PID range of the namespace to wrap within one tick.
+   - `models/relational/PidfdSignal.als` checks these statements against a process table that may change between any two syscalls, within the bounds stated in the file, and exhibits the same-tick case (`SameTickReuseDefeatsTheProtocol`). It does not cover `cgroup.kill`.
 2. **Supported Signals (`SignalKind`):**
    - `SIGTERM` (`15`, default polite termination), `SIGKILL` (`9`, force kill), `SIGINT` (`2`, interrupt), `SIGHUP` (`1`, reload config), `SIGSTOP` (`19`, pause execution), `SIGCONT` (`18`, resume execution), `SIGUSR1` (`10`), `SIGUSR2` (`12`).
 3. **Process Group Delivery (`SignalScope::ProcessGroup { pgid }`):**
