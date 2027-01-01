@@ -1,0 +1,4 @@
+{"comm":"bash","command":"bash --norc --noprofile $TMP/../cap/run.sh","cpu_bps":null,"grove":"host","kind":"gauge.proc.v1","pid":1,"ppid":null,"rss_kib":4024,"start_ticks":1872061,"state":"sleeping","threads":1,"user":"root"}
+{"comm":"sleep","command":"sleep 600","cpu_bps":null,"grove":"host","kind":"gauge.proc.v1","pid":7,"ppid":1,"rss_kib":8008,"start_ticks":1872063,"state":"sleeping","threads":1,"user":"root"}
+{"comm":"python3","command":"python3 -I -m http.server 8080 --bind 127.0.0.1 --directory $TMP/work","cpu_bps":null,"grove":"host","kind":"gauge.proc.v1","pid":8,"ppid":1,"rss_kib":22096,"start_ticks":1872063,"state":"sleeping","threads":1,"user":"root"}
+{"comm":"gauge","command":"gauge --procs --jsonl","cpu_bps":null,"grove":"host","kind":"gauge.proc.v1","pid":21,"ppid":1,"rss_kib":2928,"start_ticks":1872201,"state":"running","threads":1,"user":"root"}

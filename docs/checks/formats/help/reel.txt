@@ -1,0 +1,188 @@
+$ reel --help
+reel 0.7.0 — Above-shell zero-emulation PTY transcript relay & command output recall
+
+USAGE
+  reel exec [-- <CMD...>]
+  reel last [-n <K>] [--raw | --strip]
+  reel out <SEQ | -K | --stdin-jsonl> [--raw | --strip]
+  reel list [-n <N>] [--jsonl | --json]
+  reel locs [-n <K>] [--jsonl | --json]
+  reel status [--json]
+
+COMMANDS
+  exec    Run opt-in transparent PTY transcript relay wrapping $SHELL or a
+          command
+  last    Emit the last (or K-th previous) recorded command output to stdout
+  out     Emit output of block SEQ, relative offset -K, or --stdin-jsonl
+          selection
+  list    List recorded command blocks in the current PTY ring
+  locs    Extract file:line[:col] locations from a recorded block as
+          collet.loc.v1
+  status  Show active PTY transcript relay status and ring telemetry
+
+GLOBAL OPTIONS
+      --theme <PALETTE>  Color palette
+                         (strop-copper|alder-olive|alder-dark|collet-dark|alder-light|collet-light|ansi-inherited)
+      --color <WHEN>     Color output policy: auto | always | never
+      --no-color         Disable ANSI color output (alias for --color never)
+  -h, --help             Print help text and exit
+  -V, --version          Print reel version and exit
+
+ENVIRONMENT
+  COLLET_REEL        Set to 1 to have stride doctor expect a recording; reel
+                     exec starts one
+  COLLET_NO_REEL     Hard kill switch: set to 1 to bypass reel PTY relay
+                     unconditionally
+  COLLET_REEL_KEY    Active PTY ring key (<tty_nr>-<start_ticks>) propagated
+                     into pipelines
+  COLLET_REEL_NONCE  Per-session OSC 133 nonce isolating local marks from remote
+                     ssh output
+  XDG_RUNTIME_DIR    Volatile tmpfs root for 0700 session rings (never written
+                     to persistent disk)
+
+EXIT STATUS
+  0    Success
+  1    Requested block not found or zero locations extracted
+  2    Invalid command-line flags or target selector
+  3    No active reel session, nested relay, or runtime I/O failure
+  130  Interrupted by user
+
+EXAMPLES
+  reel last --raw | seam        Inspect the last command's output in seam
+  seam <(reel out -2) <(reel out -1)
+                                Diff the last two command outputs without
+                                re-running
+  reel locs --jsonl | stride pick --jsonl --show path,line,text
+                                Jump to a diagnostic path:line from the previous
+                                build
+
+$ reel exec --help
+reel exec 0.7.0 — Run opt-in transparent PTY transcript relay wrapping $SHELL or a command
+
+USAGE
+  reel exec [-- <CMD...>]
+
+ARGUMENTS
+  [CMD...]  Optional shell or command to run inside the relay (defaults to
+            $SHELL)
+
+GLOBAL OPTIONS
+  -h, --help  Print help text and exit
+
+EXAMPLES
+  reel exec -- /bin/bash -i  Wrap an interactive Bash session in a
+                             zero-emulation PTY relay
+
+$ reel last --help
+reel last 0.7.0 — Emit the last (or K-th previous) recorded command output to stdout
+
+USAGE
+  reel last [-n <K>] [--raw | --strip]
+
+OPTIONS
+  -n, --nth <K>  Select the K-th most recent block (1..=256, default: 1)
+
+OUTPUT
+      --raw    Emit raw recorded bytes preserving ANSI SGR escapes
+      --strip  Collapse VT overwrites and strip ANSI escapes via
+               collet-term::vt_line
+
+GLOBAL OPTIONS
+  -h, --help  Print help text and exit
+
+EXAMPLES
+  reel last --raw | seam  Inspect the previous command output with ANSI styling
+                          in seam
+
+$ reel out --help
+reel out 0.7.0 — Emit output of block SEQ, relative offset -K, or --stdin-jsonl selection
+
+USAGE
+  reel out <SEQ | -K> [--raw | --strip]
+  reel out --stdin-jsonl [--raw | --strip]
+
+ARGUMENTS
+  [TARGET]  Block sequence number SEQ or relative offset -K (1..=256)
+
+MODES
+      --stdin-jsonl  Read reel.block.v1 JSONL records from stdin and emit their
+                     outputs
+
+OUTPUT
+      --raw    Emit raw recorded bytes preserving ANSI SGR escapes
+      --strip  Collapse VT overwrites and strip ANSI escapes via
+               collet-term::vt_line
+
+GLOBAL OPTIONS
+  -h, --help  Print help text and exit
+
+EXAMPLES
+  seam <(reel out -2) <(reel out -1)
+                                Diff the outputs of the last two commands
+                                without re-running
+
+$ reel list --help
+reel list 0.7.0 — List recorded command blocks in the current PTY ring
+
+USAGE
+  reel list [-n <N>] [--jsonl | --json]
+
+OPTIONS
+  -n, --limit <N>  Maximum recent blocks to list (1..=256)
+
+OUTPUT
+      --json   Emit canonical Collet v1 JSON envelope
+      --jsonl  Emit streaming newline-delimited Collet v1 JSONL records
+
+GLOBAL OPTIONS
+      --theme <PALETTE>  Color palette
+                         (strop-copper|alder-olive|alder-dark|collet-dark|alder-light|collet-light|ansi-inherited)
+      --color <WHEN>     Color output policy: auto | always | never
+      --no-color         Disable ANSI color output (alias for --color never)
+  -h, --help             Print help text and exit
+
+EXAMPLES
+  reel list --jsonl | stride pick --jsonl --show seq,exit,cmd | reel out --stdin-jsonl --raw | seam
+                                Pick any prior command block and view its output
+                                in seam
+
+$ reel locs --help
+reel locs 0.7.0 — Extract file:line[:col] locations from a recorded block as collet.loc.v1
+
+USAGE
+  reel locs [-n <K>] [--jsonl | --json]
+
+OPTIONS
+  -n, --nth <K>  Select the K-th most recent block (1..=256, default: 1)
+
+OUTPUT
+      --jsonl  Emit streaming newline-delimited Collet v1 JSONL records
+      --json   Emit canonical Collet v1 JSON envelope
+
+GLOBAL OPTIONS
+  -h, --help  Print help text and exit
+
+EXAMPLES
+  reel locs --jsonl | stride pick --jsonl --show path,line,text
+                                Pick a compiler diagnostic location from the
+                                previous command
+
+$ reel status --help
+reel status 0.7.0 — Show active PTY transcript relay status and ring telemetry
+
+USAGE
+  reel status [--json]
+
+OUTPUT
+      --json  Emit canonical Collet v1 JSON envelope
+
+GLOBAL OPTIONS
+      --theme <PALETTE>  Color palette
+                         (strop-copper|alder-olive|alder-dark|collet-dark|alder-light|collet-light|ansi-inherited)
+      --color <WHEN>     Color output policy: auto | always | never
+      --no-color         Disable ANSI color output (alias for --color never)
+  -h, --help             Print help text and exit
+
+EXAMPLES
+  reel status --json  Inspect active ring telemetry in machine-readable JSON
+

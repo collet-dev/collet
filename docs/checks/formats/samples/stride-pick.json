@@ -1,0 +1,1 @@
+{"data":{"cancelled":false,"multi":false,"query":"alp","selected":[{"index":0,"line":"alpha","score":90}],"total_input":2},"generated_at_unix_ms":1798790388201,"kind":"stride.pick.v1","schema_version":1,"tool":"stride"}

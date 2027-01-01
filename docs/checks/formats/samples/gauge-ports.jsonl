@@ -1,0 +1,1 @@
+{"comm":"python3","command":"python3 -I -m http.server 8080 --bind 127.0.0.1 --directory $TMP/work","grove":"host","inode":5707113,"kind":"gauge.port.v1","local_addr":"127.0.0.1","local_port":8080,"pid":8,"proto":"tcp","start_ticks":1872063,"uid":0,"user":"root"}
