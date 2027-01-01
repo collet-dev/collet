@@ -451,6 +451,7 @@ fn scan_exec_dir(dir_path: &Path, out: &mut BTreeSet<String>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use tempfile::TempDir;
 
     #[test]
@@ -483,12 +484,27 @@ mod tests {
         let (_, spec_items) = complete_line_tier2("cargo ch", 8, &env, 20);
         assert_eq!(spec_items.first().map(|c| c.insert.as_str()), Some("check"));
 
-        let ws_env = Tier2Env {
-            cwd: Path::new(env!("CARGO_MANIFEST_DIR")),
-            ..env
-        };
+        // The repository is built here, never the one the test runs in: a CI checkout of a
+        // pull request has a detached HEAD and no local branch. The loose and packed refs
+        // give the time limit below a repository of ordinary size to hold against.
+        let git = td.path().join("repo/.git");
+        let sub = td.path().join("repo/bins/tool");
+        for dir in [&git.join("refs/heads/topic"), &sub] {
+            fs::create_dir_all(dir).expect("mkdir");
+        }
+        let oid = "0123456789abcdef0123456789abcdef01234567";
+        fs::write(git.join("HEAD"), "ref: refs/heads/main\n").expect("HEAD");
+        fs::write(git.join("refs/heads/main"), oid).expect("main");
+        let mut packed = String::new();
+        for n in 0..64 {
+            fs::write(git.join(format!("refs/heads/topic/{n}")), oid).expect("topic");
+            packed.push_str(&format!("{oid} refs/tags/v0.{n}.0\n"));
+        }
+        fs::write(git.join("packed-refs"), packed).expect("packed");
+
+        let repo_env = Tier2Env { cwd: &sub, ..env };
         let t0 = monotonic_us();
-        let (_, git_items) = complete_line_tier2("git switch ma", 13, &ws_env, 20);
+        let (_, git_items) = complete_line_tier2("git switch ma", 13, &repo_env, 20);
         let dt_us = monotonic_us().saturating_sub(t0);
         assert!(git_items.iter().any(|c| c.display == "main"));
         assert!(dt_us < 10_000, "git ref completion took {dt_us} us");
@@ -496,7 +512,6 @@ mod tests {
 
     #[test]
     fn linked_worktree_completes_the_branches_of_its_main_repository() {
-        use std::fs;
         let td = TempDir::new().expect("tempdir");
         let git = td.path().join("main/.git");
         let own = git.join("worktrees/topic");
