@@ -5,8 +5,9 @@
 - **Milestone:** `M11` (`v0.8.0`)
 - **Tracking:** #55 (§12)
 - **Depends on:** [RFC-0007](0007-basis-revision-and-tier1-audit.md) (basis, closure C4), [RFC-0008](0008-unified-experience-charter.md) (surfaces, invariants E1–E8), [RFC-0009](0009-key-canon.md) (key canon), [RFC-0010](0010-universal-lenses.md) (Present, location handoff)
-- **Governs:** [RFC-0016](0016-design-source-and-first-party-conformance.md), [RFC-0017](0017-lap-benchmark-runner.md)
-- **Amends:** [RFC-0001](0001-monorepo-architecture.md), [RFC-0005](0005-terminal-design-and-presentation.md), [RFC-0007](0007-basis-revision-and-tier1-audit.md), [RFC-0008](0008-unified-experience-charter.md), [RFC-0009](0009-key-canon.md), [RFC-0012](0012-bridge-adoption-and-doctor.md), [docs/tier-1-admission.md](../tier-1-admission.md); section by section in §8. Recorded in [ADR-0012](../decisions/0012-loops-are-first-party.md)
+- **Governs:** [RFC-0016](0016-design-source-and-first-party-conformance.md), [RFC-0017](0017-pace-benchmark-runner.md)
+- **Refined by:** [ADR-0013](../decisions/0013-first-party-coverage-and-pace.md) (D2 coverage rule, D6, D12, §10: `bat` and `pi` leave the set)
+- **Amends:** [RFC-0001](0001-monorepo-architecture.md), [RFC-0003](0003-seam-diff-pager.md), [RFC-0005](0005-terminal-design-and-presentation.md), [RFC-0007](0007-basis-revision-and-tier1-audit.md), [RFC-0008](0008-unified-experience-charter.md), [RFC-0009](0009-key-canon.md), [RFC-0010](0010-universal-lenses.md), [RFC-0012](0012-bridge-adoption-and-doctor.md), [docs/tier-1-admission.md](../tier-1-admission.md); section by section in §8. Recorded in [ADR-0012](../decisions/0012-loops-are-first-party.md)
 
 ---
 
@@ -70,6 +71,8 @@ These four classes decide ownership. The eight classes of RFC-0008 §3 (Line, Pi
 | **Plumbing** | Borrow untouched |
 | **Host** | D7 |
 
+**Use what we built.** In every class, where a first-party surface covers a function, the borrowed tool for that function leaves the set. "Covers" means the same job in the same place: `seam` prints a highlighted file at the prompt, so `bat` goes; a folder buffer inside strop does not print a listing at the prompt, so `eza` stays. Where the first-party surface is behind the tool it replaces, the difference is that surface's backlog. It is not a reason to keep two.
+
 ### D3. The stream-own test
 
 A stream is owned only when **all three** hold:
@@ -78,7 +81,7 @@ A stream is owned only when **all three** hold:
 2. its engine is small, with no long domain tail;
 3. few other programs depend on its flags.
 
-`hyperfine` passes ([RFC-0017](0017-lap-benchmark-runner.md)). `rg`, `fd`, `eza`, `dust`, `jq`, `sd`, `xh`, `duckdb` and `watchexec` do not, and stay exactly as they are.
+`hyperfine` passes ([RFC-0017](0017-pace-benchmark-runner.md)). `rg`, `fd`, `eza`, `dust`, `jq`, `sd`, `xh`, `duckdb` and `watchexec` do not, and stay exactly as they are.
 
 ### D4. A new rung: Drive
 
@@ -118,7 +121,9 @@ One surface may use both. Whichever it uses, it must satisfy three constraints:
 | `lazygit`, `gitui`, `tuicr`, `gh-dash` | Borrowed git loops | strop's git buffers (§5); `seam` for read-only review |
 | `hx`, `nvim` | Editors that are not the editor | `strop` |
 | `yazi` | Borrowed file-manager loop | strop's folder buffers (§5) |
-| `hexyl` | Redundant | `seam --hex` (task T23) |
+| `hexyl` | Covered by a first-party surface (D2) | `seam --hex` (task T23) |
+| `bat` | Covered by a first-party surface (D2): `seam` is the one front door for highlighted print | `seam --inline`; its gaps are listed in §10 (#64) |
+| `pi` | Borrowed agent-harness loop | the first-party harness (D12) |
 | `fastfetch` | Cosmetic; no catalogue task | nothing |
 
 The editor handoff $\mu$ stays **editor-agnostic**: `path:line:col` through `$EDITOR`, as in RFC-0010 §6.3. A person who sets `EDITOR=hx` still lands on the right line. What stops is generating themes or key bridges for other editors.
@@ -159,7 +164,13 @@ The 26 tasks include no rebase, stash, conflict or push task, and no bulk file t
 
 ### D12. The agent harness is a surface
 
-The agent harness (`writfold`, `pi`) joins the surface inventory. It is a loop. `writfold` is first-party on its own render stack and conforms by audit (RFC-0016 §5).
+The agent harness joins the surface inventory. It is a loop, so by D2 it is first-party only.
+
+- `writfold` exists today. It is first-party on its own render stack and conforms by audit (RFC-0016 §5).
+- `tally` is the owner's model-free, Git-native ledger of agents' judgments and receipts, with a gate at commit and merge. Its repository holds the specification and models; no code yet.
+- `heft` is named by the owner as planned. No repository exists yet.
+
+Which of them carries which part of the harness is not decided here.
 
 ### D13. The conformance metric counts experience
 
@@ -179,15 +190,15 @@ This replaces the inventory of RFC-0008 §4.1.
 | `reel` queries (`last`, `out`, `list`, `locs`) | Stream, Plumbing | Own | No loop of its own (RFC-0013 §1.3) |
 | strop: editing, folder buffers | Loop | Own | First-party, own repository (D8) |
 | strop: git buffers | Loop | **Drive** over git, by library and by binary | §5 |
-| Agent harness: `writfold` | Loop | Own | Conforms by audit (D12) |
-| Agent harness: `pi` | Loop | Borrow, recorded gap | Third-party. Listed so that it is counted; it cannot satisfy a task |
+| Agent harness: `writfold` today; `tally` and `heft` named | Loop | Own | First-party only. Conforms by audit (D12) |
 | `rg`, `cargo` / `rustc`, `lake build` results | Stream, Plumbing | Present (`Locations`) | RFC-0010 §3.2, §3.3 |
 | `git log`, `git show`, `git diff`, `man`, `--help` | Stream | Present | RFC-0010 §3.1, §8 |
 | `duckdb -json`, `xh`, `jq` output | Plumbing | Present (`JsonStream`) | |
 | `duckdb` REPL | Loop | Borrow, recorded gap | Cannot satisfy a task (D10) |
-| `eza`, `fd`, `dust`, `bat` | Stream | Bridge (colour) | `bat`: see §10 |
+| Highlighted file print: `seam --inline` | Stream | Own | The one front door (D2, D6, §10) |
+| `eza`, `fd`, `dust` | Stream | Bridge (colour) | |
 | `sd`, `watchexec`, `gh`, `strace`, `gcloud` | Stream, Plumbing | Borrow | |
-| Benchmark runner | Stream | Borrow (`hyperfine`), then Own | [RFC-0017](0017-lap-benchmark-runner.md) |
+| Benchmark runner | Stream | Borrow (`hyperfine`), then Own | [RFC-0017](0017-pace-benchmark-runner.md) |
 | `herdr`, `tuios`, `tmux` | Host | Borrow, recorded gap | D7 |
 | Terminal emulator, bash | Host | Bridge through standards | Palette, OSC 133 |
 
@@ -226,6 +237,8 @@ Collet builds no `LendTty`-style delegation to `yazi` or `lazygit`, and asks for
 | `dust.interactive` (T18) | named and treated as interactive | a stream. T18 still passes |
 | `yazi.interactive` (T19) | `violates_c4 = false` | flagged or removed. T19 re-routes through strop's folder buffers |
 | `lazygit.interactive`, `hx.open_loc` | `violates_c4 = false` | flagged or removed. No task's witness uses them |
+| `bat.highlight` | a borrowed stream operator | removed with the tool. No task's witness uses it. `seam`'s plain-file print has no operator today, so one is added |
+| `bat.man_pager_incoherent` | the one operator with `violates_c4 = true`; `tests/basis.rs` uses it to show that the search rejects an incoherent pager | `bat` leaves the set, but the gate keeps a counterexample: this one, marked as not in the set, or another |
 | `duckdb.query_json` (T24) | only operator for `duckdb` | kept as plumbing; the REPL is added as a borrowed loop |
 | `tmux.attach` (T26) | `violates_c4 = false`, expected to pass | no longer satisfies the task. T26 has no first-party route, so it becomes a recorded gap (D7) |
 | `tests/basis.rs` | asserts 26 of 26 and a fixed list of 17 borrowed tools | rejects any witness that passes through a borrowed loop; its expected counts are corrected to match |
@@ -246,10 +259,11 @@ The purpose is **not** to decide whether to drop them; D6 has decided. The log i
 
 | Document | Section | Change |
 | :--- | :--- | :--- |
-| RFC-0001 | §1, non-goal 1 | `yazi` and `fastfetch` leave the list of external tools in the set |
+| RFC-0001 | §1, non-goal 1; §6 D4 | `yazi`, `bat` and `fastfetch` leave the lists of external tools in the set |
 | | §6 D2 | Refined: the test for a new binary is its effect profile (D5) |
 | | §6 D1, D4 | **Upheld.** One monorepo; no rewrite of search, listing, JSON or stream tools |
-| RFC-0005 | §3 | `yazi-theme.toml`, `tmux-theme.conf` and `fastfetch.jsonc` are no longer generated |
+| RFC-0003 | §1.3 item 5 | `bat` is no longer the one-shot printer; `seam` is |
+| RFC-0005 | §3 | `yazi-theme.toml`, `tmux-theme.conf`, `fastfetch.jsonc` and `BAT_THEME` are no longer generated |
 | RFC-0007 | §3.2, and audit B6 | Minimality is counted in interaction grammars (D5) |
 | | §6, rows *Git console* and *File navigator* | Reversed in part. Collet still builds neither as a binary; both are first-party surfaces in strop, and `lazygit` and `yazi` leave the set |
 | | §6, row *Multiplexer* | Same verdict, different reason (D7) |
@@ -262,8 +276,10 @@ The purpose is **not** to decide whether to drop them; D6 has decided. The log i
 | | §11 items 2 and 3 | Multiplexers leave the score; the `strop` relationship is D8 |
 | RFC-0009 | §2, §6.4, §7.1, §7.3, §11 step 5 | The `tmux` and `yazi` key bridges, and `stride keys apply`, which exists only to write them, are not built |
 | | §7.4 | The matrix loses the columns of removed loops and of `tmux` (RFC-0016 §5) |
-| RFC-0012 | §2.2 | Rows `tmux`, `helix`, `yazi`, `lazygit`, `gitui`, `fastfetch` and `gh-dash` are struck, with the paragraph "New generators needed" |
-| | §2.4 | The `tmux` / `yazi` key check, the `herdr` check and multiplexer scoring are struck; the summary line is D13 |
+| RFC-0010 | §8 | The `BAT_PAGER` row is struck |
+| | §13 item 2 | Reversed: `seam` is the one-shot printer as well as the pager |
+| RFC-0012 | §2.2 | `BAT_THEME` leaves the `Env` row. Rows `tmux`, `helix`, `yazi`, `lazygit`, `gitui`, `fastfetch` and `gh-dash` are struck, with the paragraph "New generators needed" |
+| | §2.4 | The `tmux` / `yazi` key check, the `herdr` check, `BAT_PAGER` in the pager check and multiplexer scoring are struck; the summary line is D13 |
 | | §3 | A bridge target must be a stream or a host reached through a standard, never a loop |
 | | §8 steps 4 and 6 | Struck for the removed targets |
 | `docs/tier-1-admission.md` | §1 | Gains the experience clause (D5) and the stream-own test (D3) |
@@ -272,7 +288,7 @@ The purpose is **not** to decide whether to drop them; D6 has decided. The log i
 
 RFC-0007's rejection of a git console cited strop's ownership of mutation. That part was right, and D8 keeps it.
 
-`docs/terminal-basis.md` §2, the README and `AGENTS.md` restate these sections and are corrected with them (#56, #57). `stride keys` and the `helix`, `lazygit` and `gitui` generators were never shipped, so most of the change strikes obligations. Shipped code to remove: the `tmux`, `yazi` and `fastfetch` generators in `collet-term::bridges`, the `tmux` and `yazi` rows of `stride theme adopt`, and the `yazi_theme`, `tmux_conf` and `herdr_cursor` checks in `stride doctor`.
+`docs/terminal-basis.md` §2, the README and `AGENTS.md` restate these sections and are corrected with them (#56, #57). `stride keys` and the `helix`, `lazygit` and `gitui` generators were never shipped, so most of the change strikes obligations. Shipped code to remove: the `tmux`, `yazi` and `fastfetch` generators in `collet-term::bridges`, the `tmux` and `yazi` rows of `stride theme adopt`, `BAT_THEME`, `BAT_PAGER` and the `bat` row of `stride theme adopt`, and the `yazi_theme`, `tmux_conf` and `herdr_cursor` checks in `stride doctor`.
 
 ---
 
@@ -299,9 +315,28 @@ Nothing new beyond these is built until the trial shows a specific gap.
 4. No move of strop or writfold onto the Collet render kit (RFC-0016 §3).
 5. No decision here about strop's internal structure. Its own model decides that.
 
-### Open question
+### Decided: one front door for a highlighted file
 
-**One front door for a highlighted file.** `bat` and `seam` both print highlighted files, which gives two looks for one file. One should be the front door. RFC-0010 §13 item 2 and RFC-0003 §1.3 item 5 keep `bat` as the one-shot printer today; that stands until this is decided (#64).
+`bat` and `seam` both printed highlighted files, which gave two looks for one file. The owner decided on 2027-01-01: **`seam` is the front door and `bat` leaves the set** (D2, D6, [ADR-0013](../decisions/0013-first-party-coverage-and-pace.md)).
+
+What `seam` has: `--inline` or `--paging=never` prints any document to standard output without opening `/dev/tty` (RFC-0005 §4). `PAGER="seam -F"` and `MANPAGER="seam --man"` are routed (RFC-0010 §8). Binary files print as hex, and control bytes in a file never reach the terminal.
+
+Where `seam` 0.7.0 is behind `bat` 0.27.0, checked by running both on 2027-01-01:
+
+| Gap | `seam` today | `bat` |
+| :--- | :--- | :--- |
+| **Tab indentation** | tab characters are dropped, in `--inline`, in the pager and in diffs, so Go and Makefile sources lose their indentation | kept |
+| **Plain print** | `--inline` always draws line numbers and a divider; `--lens=plain` does not remove them | `--style=plain` |
+| **Output to a pipe** | `seam FILE \| cmd` opens the pager on `/dev/tty`; `seam --inline FILE \| cmd` sends the gutter down the pipe | the file's text, unchanged |
+| **Several files** | two files are a diff, and there is no concatenation | prints them in order |
+| **Languages** | 24, by 7-role lexer. No INI, Perl, PowerShell, git configuration, systemd unit, C#, Kotlin, Swift or Protocol Buffers | 188 entries in `--list-languages` |
+| **Naming the language** | only by file name or shebang, so piped source is uncoloured | `-l` |
+| **Streaming** | `--inline` reads all of standard input before it prints | prints as input arrives |
+| **JSON file** | prints as a table or tree; the source needs `--lens=plain` | prints the source |
+
+`bat`'s line ranges, line highlighting and git change marks have no use in the owner's shell configuration, so they are not on the list.
+
+These are `seam`'s backlog. #64 holds them as a checklist and says when the `bat` pin and the `cat` alias can go.
 
 ### Flip conditions
 
@@ -335,8 +370,8 @@ Nothing new beyond these is built until the trial shows a specific gap.
 | #59 | Requirement on the basis and Alloy work: git write tasks, file tasks, rung and surface class (D10, D11) |
 | #60 | Remove generators, key-bridge obligations and doctor checks for removed loops and multiplexers |
 | #61 | Restate the `stride doctor` conformance metric (D13) |
-| #62 | Surface inventory: agent harness (D12) |
+| #62 | Surface inventory: first-party agent harness (D12) |
 | #63 | The two-week trial (§7) |
-| #64 | Open question: `bat` or `seam` |
+| #64 | Retire `bat`: close `seam`'s print gaps (§10) |
 | #65 | What Collet needs from strop (§5) |
 | #66 | Wiki sync |

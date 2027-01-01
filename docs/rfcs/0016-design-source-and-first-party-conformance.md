@@ -37,7 +37,7 @@ Checked in the repositories on 2027-01-01:
 | :--- | :--- | :--- |
 | **1. Design data** | Palettes; semantic and syntax roles; glyph set; key-intent table; CLI grammar rules and exit codes; location grammar; bridge generators | Pure data and pure functions. **No opinion about the render stack** |
 | **2. Render and interaction kit** | Cell grid, widgets, canon resolver, tty driver | Belongs to Collet |
-| **3. Instruments** | `gauge`, `seam`, `stride`, `reel`, and `lap` (RFC-0017) | Depend on 1 and 2 |
+| **3. Instruments** | `gauge`, `seam`, `stride`, `reel`, and `pace` (RFC-0017) | Depend on 1 and 2 |
 
 Layer 1 is the part that satisfies RFC-0015 D9 for a consumer with its own view layer: it says *what* a focused row's role and colour are, and never *how* to draw one.
 

@@ -6,6 +6,7 @@
 - **Tracking:** #44, #45, #46
 - **Depends on:** [RFC-0007](0007-basis-revision-and-tier1-audit.md) (bridges $\sigma$, $\mu$; closure C2; root causes R1, R2), [RFC-0008](0008-unified-experience-charter.md) (rung *Present*; invariants E3, E4, E5; findings A11, A14, A16), [RFC-0009](0009-key-canon.md) (intents)
 - **Amends:** RFC-0003 §2.7, §7.3; RFC-0004 (`stride pick`, `stride init bash`); RFC-0005 §3 (`bridges::env_vars`)
+- **Amended by:** [RFC-0015](0015-loop-cut-ownership-charter.md) (§8 `BAT_PAGER` row; §13 item 2: `seam`, not `bat`, is the one-shot printer)
 - **Crates & Proofs:** `collet-diff` (consolidated 5-variant `DocumentKind` + `Locations` decoders), `collet-index` (`drawer`), `collet-term` (`sgr`), `bins/gauge`, `bins/seam`, `bins/stride`, `lean/Collet/Lens.lean`, `tests/`
 
 ---

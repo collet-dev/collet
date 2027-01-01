@@ -5,6 +5,7 @@
 - **Instrument:** `seam` (`crates/collet-diff` + `bins/seam` + `lean/Collet/Diff.lean`)
 - **Replaces:** `hunk`, `tuicr`, `delta` + `less -FRX` pipelines, and legacy diff pagers
 - **Upstream Baseline:** [RFC-0001: Monorepo Architecture](0001-monorepo-architecture.md) · [Tier 1 Tool Admission Charter](../tier-1-admission.md)
+- **Amended by:** [RFC-0015](0015-loop-cut-ownership-charter.md) (§1.3 item 5: `seam`, not `bat`, is the one-shot printer)
 - **Target Milestone:** `M2: seam (Diff Reviewer & Pager)` (Milestone #3)
 
 ---
