@@ -1,0 +1,7 @@
+# control-refusals.py | gauge 0.7.0, stride 0.7.0, reel 0.7.0, seam 0.7.0
+gauge signal, pid reused in a later tick, x20 refused  pid=5000 start_ticks=5147515 sig=TERM status=gone (process exited or start_ticks mismatch (0 signals sent))
+signal bar, pid reused                       refused  process already exited or PID recycled — 0 signals sent (Esc to clear)
+signal bar, pgid reused, no new sample       refused  process already exited or PID recycled — 0 signals sent (Esc to clear)
+history database is a symlink                refused  record exit 0 ''
+not reproduced: []
+exit 0

@@ -1,0 +1,12 @@
+# ce01-group-number-reused.py | gauge 0.7.0, stride 0.7.0, reel 0.7.0, seam 0.7.0
+bar before: SIGNAL   PGID 6 (pidfd start 5132202)   15 TERM    ←/→  sig   p  pgid                                                            ↵ send · Esc cancel
+group 6 (leader started 5132202) ended; new group 6, leader started 5132680, member 7
+bar just before Enter: SIGNAL   PGID 6 (pidfd start 5132202)   15 TERM    ←/→  sig   p  pgid                                                            ↵ send · Esc cancel
+after Enter: signal delivered to 2 task(s) (Esc to clear)
+13    pidfd_open(6, 0)                  = 11
+13    pidfd_send_signal(11, SIGTERM, NULL, 0) = 0
+13    pidfd_open(7, 0)                  = 11
+13    pidfd_send_signal(11, SIGTERM, NULL, 0) = 0
+
+BAD OUTCOME: new leader: killed by signal 15; its member: killed by signal 15
+exit 10

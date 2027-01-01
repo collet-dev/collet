@@ -1,0 +1,4 @@
+# ce07-edit-lost.py | gauge 0.7.0, stride 0.7.0, reel 0.7.0, seam 0.7.0
+line saved before the read is kept: True | line saved in the window is kept: False
+BAD OUTCOME: a saved edit disappeared, exit 0
+exit 10

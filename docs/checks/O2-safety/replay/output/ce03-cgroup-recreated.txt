@@ -1,0 +1,8 @@
+# ce03-cgroup-recreated.py | gauge 0.7.0, stride 0.7.0, reel 0.7.0, seam 0.7.0
+bar: SIGNAL   CGROUP.KILL /machine.sl… (pidfd start 5133557)   9 KILL    ←/→  sig   p  pgid   c  cgroup.kill                          ↵ send · Esc cancel
+cgroup inode 3035954 removed, 3036301 created at the same path with process 21
+after Enter: signal delivered to 1 task(s) (Esc to clear)
+14    openat(7, "machine.slice/libpod-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.scope/cgroup.kill", O_WRONLY|O_LARGEFILE|O_CLOEXEC) = 11
+
+BAD OUTCOME: process 21 in the new cgroup: killed by signal 9
+exit 10

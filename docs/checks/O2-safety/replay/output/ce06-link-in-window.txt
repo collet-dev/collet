@@ -1,0 +1,5 @@
+# ce06-link-in-window.py | gauge 0.7.0, stride 0.7.0, reel 0.7.0, seam 0.7.0
+link installed: /dotfiles/env.sh
+refusals printed: 0 | exit 0
+BAD OUTCOME: the link was replaced by a regular file, no refusal
+exit 10

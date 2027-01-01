@@ -1,0 +1,11 @@
+# ce02-left-the-group.py | gauge 0.7.0, stride 0.7.0, reel 0.7.0, seam 0.7.0
+bar: SIGNAL   PGID 6 (pidfd start 5133005)   15 TERM    ←/→  sig   p  pgid                                                            ↵ send · Esc cancel
+process 7 is now in group 7
+after Enter: signal delivered to 2 task(s) (Esc to clear)
+13    pidfd_open(6, 0)                  = 11
+13    pidfd_send_signal(11, SIGTERM, NULL, 0) = 0
+13    pidfd_open(7, 0)                  = 11
+13    pidfd_send_signal(11, SIGTERM, NULL, 0) = 0
+
+BAD OUTCOME: process 7, no longer in group 6: killed by signal 15
+exit 10

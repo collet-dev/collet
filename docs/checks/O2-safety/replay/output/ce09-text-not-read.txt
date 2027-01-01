@@ -1,0 +1,10 @@
+# ce09-text-not-read.py | gauge 0.7.0, stride 0.7.0, reel 0.7.0, seam 0.7.0
+plain text (control)               exit 0 user text kept: True mode 644 -> 644
+mode 0600                          exit 0 user text kept: True mode 600 -> 644
+one Latin-1 byte                   exit 0 user text kept: False mode 644 -> 644
+not readable                       exit 0 user text kept: False mode 0 -> 644
+glamour.json                       exit 0 user text kept: False mode 644 -> 644
+fastfetch.jsonc                    exit 0 user text kept: False mode 644 -> 644
+windows-terminal.json              exit 0 user text kept: False mode 644 -> 644
+BAD OUTCOME: user text destroyed in: ['one Latin-1 byte', 'not readable', 'glamour.json', 'fastfetch.jsonc', 'windows-terminal.json']
+exit 10

@@ -1,0 +1,43 @@
+# ce10-terminal-after-signal.py | gauge 0.7.0, stride 0.7.0, reel 0.7.0, seam 0.7.0
+bash  gauge   SIGTERM  alt-screen=1 mouse=1 cursor=0 raw=False LEFT DIRTY
+bash  gauge   SIGHUP   alt-screen=1 mouse=1 cursor=0 raw=False LEFT DIRTY
+bash  gauge   SIGINT   alt-screen=1 mouse=1 cursor=0 raw=False LEFT DIRTY
+bash  gauge   SIGQUIT  alt-screen=1 mouse=1 cursor=0 raw=False LEFT DIRTY
+bash  gauge   SIGKILL  alt-screen=1 mouse=1 cursor=0 raw=False LEFT DIRTY
+bash  seam    SIGTERM  alt-screen=1 mouse=1 cursor=0 raw=False LEFT DIRTY
+bash  seam    SIGHUP   alt-screen=1 mouse=1 cursor=0 raw=False LEFT DIRTY
+bash  seam    SIGINT   alt-screen=1 mouse=1 cursor=0 raw=False LEFT DIRTY
+bash  seam    SIGQUIT  alt-screen=1 mouse=1 cursor=0 raw=False LEFT DIRTY
+bash  seam    SIGKILL  alt-screen=1 mouse=1 cursor=0 raw=False LEFT DIRTY
+bash  stride  SIGTERM  alt-screen=0 mouse=0 cursor=1 raw=False ok
+bash  stride  SIGHUP   alt-screen=0 mouse=0 cursor=1 raw=False ok
+bash  stride  SIGINT   alt-screen=0 mouse=0 cursor=1 raw=False ok
+bash  stride  SIGQUIT  alt-screen=0 mouse=0 cursor=1 raw=False ok
+bash  stride  SIGKILL  alt-screen=0 mouse=0 cursor=1 raw=False ok
+bash  reel    SIGTERM  alt-screen=0 mouse=0 cursor=1 raw=False ok
+bash  reel    SIGHUP   alt-screen=0 mouse=0 cursor=1 raw=False ok
+bash  reel    SIGINT   alt-screen=0 mouse=0 cursor=1 raw=False ok
+bash  reel    SIGQUIT  alt-screen=0 mouse=0 cursor=1 raw=False ok
+bash  reel    SIGKILL  alt-screen=0 mouse=0 cursor=1 raw=False ok
+dash  gauge   SIGTERM  alt-screen=1 mouse=1 cursor=0 raw=True LEFT DIRTY
+dash  gauge   SIGHUP   alt-screen=1 mouse=1 cursor=0 raw=True LEFT DIRTY
+dash  gauge   SIGINT   alt-screen=1 mouse=1 cursor=0 raw=True LEFT DIRTY
+dash  gauge   SIGQUIT  alt-screen=1 mouse=1 cursor=0 raw=True LEFT DIRTY
+dash  gauge   SIGKILL  alt-screen=1 mouse=1 cursor=0 raw=True LEFT DIRTY
+dash  seam    SIGTERM  alt-screen=1 mouse=1 cursor=0 raw=True LEFT DIRTY
+dash  seam    SIGHUP   alt-screen=1 mouse=1 cursor=0 raw=True LEFT DIRTY
+dash  seam    SIGINT   alt-screen=1 mouse=1 cursor=0 raw=True LEFT DIRTY
+dash  seam    SIGQUIT  alt-screen=1 mouse=1 cursor=0 raw=True LEFT DIRTY
+dash  seam    SIGKILL  alt-screen=1 mouse=1 cursor=0 raw=True LEFT DIRTY
+dash  stride  SIGTERM  alt-screen=0 mouse=0 cursor=1 raw=True LEFT DIRTY
+dash  stride  SIGHUP   alt-screen=0 mouse=0 cursor=1 raw=True LEFT DIRTY
+dash  stride  SIGINT   alt-screen=0 mouse=0 cursor=1 raw=True LEFT DIRTY
+dash  stride  SIGQUIT  alt-screen=0 mouse=0 cursor=1 raw=True LEFT DIRTY
+dash  stride  SIGKILL  alt-screen=0 mouse=0 cursor=1 raw=True LEFT DIRTY
+dash  reel    SIGTERM  alt-screen=0 mouse=0 cursor=1 raw=False ok
+dash  reel    SIGHUP   alt-screen=0 mouse=0 cursor=1 raw=False ok
+dash  reel    SIGINT   alt-screen=0 mouse=0 cursor=1 raw=True LEFT DIRTY
+dash  reel    SIGQUIT  alt-screen=0 mouse=0 cursor=1 raw=True LEFT DIRTY
+dash  reel    SIGKILL  alt-screen=0 mouse=0 cursor=1 raw=True LEFT DIRTY
+BAD OUTCOME: 28 of 40 cases leave the terminal dirty, 22 of them by a signal a tool can catch
+exit 10

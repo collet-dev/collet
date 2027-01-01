@@ -1,0 +1,7 @@
+# ce04-same-tick-reuse.py | gauge 0.7.0, stride 0.7.0, reel 0.7.0, seam 0.7.0
+attempt 2 | record of the ended process: bps":null,"grove":"host","kind":"gauge.proc.v1","pid":5000,"ppid":1,"rss_kib":9396,"start_ticks":5134339,"state":"sleeping","threads":1,"user":"root"}
+new process 5000 start_ticks 5134339
+pid=5000 start_ticks=5134339 sig=TERM status=sent
+
+BAD OUTCOME: new process: killed by signal 15
+exit 10

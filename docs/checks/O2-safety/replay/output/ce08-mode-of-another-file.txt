@@ -1,0 +1,3 @@
+# ce08-mode-of-another-file.py | gauge 0.7.0, stride 0.7.0, reel 0.7.0, seam 0.7.0
+BAD OUTCOME: mode of dotfiles/env.sh: 0o600 before, 0o644 after
+exit 10
