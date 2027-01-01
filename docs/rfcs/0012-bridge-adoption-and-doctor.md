@@ -6,6 +6,7 @@
 - **Tracking:** #43
 - **Depends on:** [RFC-0008](0008-unified-experience-charter.md) (rung *Bridge*; invariants E1, E7; findings A12 – A16), [RFC-0009](0009-key-canon.md) §7 (key bridges), [RFC-0010](0010-universal-lenses.md) §7 – §8 (verbs, pager routing)
 - **Amends:** RFC-0005 §3 (`collet-term::bridges`, `stride theme`)
+- **Amended by:** [RFC-0015](0015-loop-cut-ownership-charter.md) (§2.2, §2.4, §3, §8 steps 4 and 6), [RFC-0016](0016-design-source-and-first-party-conformance.md) (§2.4, design-version check)
 - **Crates:** `collet-term` (`bridges`), `bins/stride` (`cmd_theme`, new `cmd_doctor`), `collet-schema`
 
 ---

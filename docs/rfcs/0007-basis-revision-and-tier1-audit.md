@@ -5,6 +5,7 @@
 - **Milestone:** `M7` (`v0.3.0` basis gate & prompt init), `M8` (`v0.4.0` lenses & record-preserving pick), `M9` (`v0.5.0` `reel`)
 - **Tracking:** #39, #42, #47, #48
 - **Amends:** [docs/terminal-basis.md](../terminal-basis.md), [docs/tier-1-admission.md](../tier-1-admission.md), wiki page *Terminal Completeness Basis*
+- **Amended by:** [RFC-0015](0015-loop-cut-ownership-charter.md) (§3.2 and B6 minimality; §6 git console, file navigator and multiplexer rows), [RFC-0017](0017-lap-benchmark-runner.md) (§3.3 benchmark lift; §6.1 `reel` as the final instrument)
 - **Companion RFCs:** [0008](0008-unified-experience-charter.md) (policy), [0009](0009-key-canon.md), [0010](0010-universal-lenses.md), [0011](0011-cli-grammar.md), [0012](0012-bridge-adoption-and-doctor.md), [0013](0013-reel-transcript-relay.md) (`reel` Tier 1 Admission)
 
 ---

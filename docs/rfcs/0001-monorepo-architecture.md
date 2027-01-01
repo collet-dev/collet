@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (Wave 1 Foundation Baseline)
 - **Date:** 2026-12-30
+- **Amended by:** [RFC-0015](0015-loop-cut-ownership-charter.md) (§1 non-goal 1; §6 D2, with [ADR-0012](../decisions/0012-loops-are-first-party.md)), [RFC-0016](0016-design-source-and-first-party-conformance.md) (§2.1–§2.3), [RFC-0017](0017-lap-benchmark-runner.md) (§2.1–§2.3)
 - **Scope:** Cargo workspace topology, shared pure crates, Tauten 2.1 (`v2.1.0`) boundaries, Lean 4 proof & differential execution harness, and Linux/WSL2 + Alder Linux packaging
 - **Downstream Admission RFCs:**
   - `docs/rfcs/0002-gauge-process-observatory.md` (`gauge`)
