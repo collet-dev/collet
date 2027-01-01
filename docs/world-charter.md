@@ -1,6 +1,6 @@
 # World Charter: Entities, Verbs and Objectives
 
-> **Draft, proposed by an agent, not accepted; only the owner accepts. Every "proposed" below is a choice for the owner.**
+> **Accepted by the owner on 1 January 2027, as proposed.** The choices marked "proposed" below are in force. Where this document records evidence against a choice, that choice is expected to be revised when the first checks are run; a revision is proposed to the owner, never made by an agent.
 
 This document states what exists in Collet's world, who changes it, what the shipped tools do to it, and which properties those tools should have. It is the statement later checks are written against.
 
