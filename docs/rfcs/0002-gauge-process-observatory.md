@@ -372,7 +372,7 @@ groves  alder-dev (3 procs · 2.5G) · work-wsl (1 proc · 164M)
 | `g` | Toggle **Current Grove / Scope Filter** (isolates active `$CONTAINER_ID` grove when inside a grove, or selected row's `GroupKey` on host) |
 | `H` | Toggle user-space thread (`TID`) expansion (`/proc/<pid>/task/<tid>`) |
 | `K` | Toggle kernel threads visibility (`[kthreadd]` children, hidden by default for signal-to-noise clarity) |
-| `k` or `F9` | Open inline **Race-Free Signal Confirmation Bar** for selected `ProcessRef` (`←`/`→` or digit shortcuts select signal/scope; **`Enter` required** to dispatch via `pidfd`; `Esc` cancels) |
+| `k` or `F9` | Open inline **Signal Confirmation Bar** for selected `ProcessRef` (`←`/`→` or digit shortcuts select signal/scope; **`Enter` required** to dispatch via `pidfd`; `Esc` cancels) |
 | `Enter` (when signal bar closed) | Toggle **Process Inspector** drawer for selected `ProcessRef` (or expand/collapse selected group in `G` mode) |
 | `Space` | Freeze / unfreeze live display updates (`[FROZEN]` badge in header; navigation, `/`, sort, and `Enter` inspector remain 100% interactive on the frozen snapshot!) |
 | `+` / `-` | Adjust sample interval (`250 ms`, `500 ms`, `1000 ms` default, `2000 ms`, `5000 ms`) |
