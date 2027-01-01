@@ -19,7 +19,7 @@ Every Admission RFC must explicitly name the catalogue tasks in `docs/basis/task
 
 | Instrument | Position | Bridge(s) / Role | Admission RFC | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **`gauge`** | Below | $\eta$ — Live `/proc`, cgroups v2, PSI, grove & port observatory + race-free `pidfd` signaling | [RFC-0002](rfcs/0002-gauge-process-observatory.md) | Shipped (`v0.2.1`) |
+| **`gauge`** | Below | $\eta$ — Live `/proc`, cgroups v2, PSI, grove & port observatory + identity-verified `pidfd` signaling | [RFC-0002](rfcs/0002-gauge-process-observatory.md) | Shipped (`v0.2.1`) |
 | **`seam`** | Below | $\sigma, \mu$ — Read-only diff reviewer, universal pager, safe SGR & unified `Locations` viewer | [RFC-0003](rfcs/0003-seam-diff-pager.md), [RFC-0010](rfcs/0010-universal-lenses.md) | Shipped (`v0.2.1`); Lenses `M8` |
 | **`stride`** | Inside + Below | $\sigma, \eta$ — Sub-2 ms Bash prompt (`libstride.so`), SQLite WAL history, record-preserving `pick`, `theme`, `doctor` | [RFC-0004](rfcs/0004-stride-shell-companion.md), [RFC-0012](rfcs/0012-bridge-adoption-and-doctor.md) | Shipped (`v0.2.1`); Canon/Doctor `M7` |
 | **`reel`** | **Above** | $\rho$ — Multiplexer-free, zero-emulation, zero-TUI PTY transcript relay (`last`, `out`, `list`, `locs`) | [RFC-0013](rfcs/0013-reel-transcript-relay.md) | **Admitted (`M9: v0.5.0`)** |
