@@ -1,0 +1,5 @@
+before: ['$TMP/work/alpha', '$TMP/work/beta', '$TMP/work/gamma']
+query "alpha" while they are away: exit 1 '' ''
+directories back: []
+BAD OUTCOME: one query deleted all three rows
+exit 10

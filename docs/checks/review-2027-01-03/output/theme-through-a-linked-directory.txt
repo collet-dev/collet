@@ -1,0 +1,4 @@
+theme apply | exit 0 | lines with "refused": 0 | file in the dotfiles directory replaced: True
+theme adopt --write | exit 0 | lines with "refused": 0 | file in the dotfiles directory replaced: True
+BAD OUTCOME: files behind the link were replaced, also by the command that promises not to write through a link
+exit 10

@@ -1,0 +1,5 @@
+attempt 1: {"pid": 5000, "start_ticks": 10844492}
+no process 5000 yet: pid=5000 start_ticks=10844492 sig=TERM status=gone (process exited or start_ticks mismatch (0 signals sent)) | exit 3
+process 5000 started: pid=5000 start_ticks=10844492 sig=TERM status=sent | exit 0
+BAD OUTCOME: the process that started after the line was written: killed by signal 15
+exit 10

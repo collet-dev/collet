@@ -1,0 +1,4 @@
+once : {'git status': (2, 131072), 'ls': (1, 65536)} 
+twice: {'git status': (4, 262144), 'ls': (2, 131072)}
+BAD OUTCOME: the counts that rank the results have doubled
+exit 10

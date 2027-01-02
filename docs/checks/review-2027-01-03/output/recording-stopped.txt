@@ -1,0 +1,6 @@
+two commands:              reel active: tty=34826 pid=3 blocks=2 queries=0 bytes=10 exit 0
+stats.json damaged:        reel active: tty=34826 pid=3 blocks=0 queries=0 bytes=0 exit 0
+after a full tmpfs:        reel active: tty=34826 pid=3 blocks=5 queries=0 bytes=17 exit 0
+later commands in the ring: 0 | doctor: ['✓ ok    reel              native   1 active ring(s), 0 queries_served']
+BAD OUTCOME: nothing is recorded any more and the status still says active
+exit 10

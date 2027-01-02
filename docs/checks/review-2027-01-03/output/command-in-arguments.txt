@@ -1,0 +1,5 @@
+another process saw, as arguments of `stride hook`: [('0o444', 'API_KEY=EXAMPLE_TOKEN_not_real true'), ('0o444', 'true')]
+the ring: ['API_KEY=<REDACTED> true', 'true']
+the history: ['API_KEY=<REDACTED> true', 'true']
+BAD OUTCOME: the value that is redacted in both stores was readable in /proc/<pid>/cmdline
+exit 10
