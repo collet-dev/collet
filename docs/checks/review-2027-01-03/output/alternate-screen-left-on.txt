@@ -1,0 +1,6 @@
+block (1, 'echo before', 0, b'before\r\n') | alt_screen_skipped: False
+block (2, "printf '\\033[?1049h'", 0, b'') | alt_screen_skipped: True
+block (3, 'echo after-one', 0, b'') | alt_screen_skipped: True
+block (4, 'echo after-two', 0, b'') | alt_screen_skipped: True
+BAD OUTCOME: later commands printed text, and their blocks are empty
+exit 10
