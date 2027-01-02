@@ -1,0 +1,4 @@
+block (1, "printf 'first-out\\n'", 0, b'first-out\r\n')
+block (2, 'echo second-out', 0, b'second-out\r\n')
+BAD OUTCOME: three commands ran, two blocks: the one with the open sequence is missing
+exit 10

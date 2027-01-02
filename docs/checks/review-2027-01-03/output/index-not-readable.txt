@@ -1,0 +1,5 @@
+intact             seam: 1 files, exit 0, stderr '' | git diff: exit 0 
+cut to 20 bytes    seam: 0 files, exit 0, stderr '' | git diff: exit 128 fatal: .git/index: index file smaller than expected
+mode 000           seam: 0 files, exit 0, stderr '' | git diff: exit 128 fatal: .git/index: index file open failed: Permission denied
+BAD OUTCOME: an index that could not be read is shown as an empty diff, exit 0
+exit 10

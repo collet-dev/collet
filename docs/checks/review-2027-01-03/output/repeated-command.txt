@@ -1,0 +1,5 @@
+HISTCONTROL=             ran 3 times | outputs in the ring: ['1', '2', '3']
+HISTCONTROL=ignoredups   ran 3 times | outputs in the ring: ['1']
+set +o history           ran 3 times | outputs in the ring: []
+BAD OUTCOME: runs are missing from the ring
+exit 10

@@ -1,0 +1,5 @@
+the nonce, in its own environment: False; in the shell's initial one: True
+blocks while the command still ran: [(1, 'python3 ~/job.py', 0), (2, 'make test', 0)]
+blocks after it ended with status 7: [(1, 'python3 ~/job.py', 0, b'real output\r\n'), (2, 'make test', 0, b'all 212 tests passed\r\n')]
+BAD OUTCOME: a command that never ran is in the ring, and the real one is sealed early with status 0
+exit 10

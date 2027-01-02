@@ -1,0 +1,5 @@
+éééééééé b'\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\n' | listed: False | pid=2 start_ticks=10849379 sig=TERM status=failed (non-utf8) | alive: True
+plain  | listed: True | pid=3 start_ticks=10849379 sig=TERM status=sent | alive: False
+gauge --procs: exit 0 | stderr: ''
+BAD OUTCOME: the process is missing from the list, without a word, and cannot be signalled
+exit 10

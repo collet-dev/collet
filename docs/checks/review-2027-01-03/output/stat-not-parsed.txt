@@ -1,0 +1,4 @@
+stat with 21 fields after the name: pid=2 start_ticks=10847709 sig=TERM status=gone (process exited or start_ticks mismatch (0 signals sent)) | exit 3 | the process: alive
+control, the real stat: pid=2 start_ticks=10847709 sig=TERM status=sent | killed by signal 15
+BAD OUTCOME: reported gone while alive
+exit 10

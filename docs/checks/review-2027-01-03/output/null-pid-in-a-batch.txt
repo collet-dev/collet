@@ -1,0 +1,4 @@
+with the row: gauge: invalid JSONL signal target: invalid type: null, expected u32 | exit 3 | ('alive', 'alive')
+without it: exit 0 | ('killed by signal 15', 'killed by signal 15')
+BAD OUTCOME: neither of the two good rows was acted on
+exit 10
